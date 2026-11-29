@@ -30,8 +30,19 @@
 #   QH2b Codex: a helper's first tool-stamp (agent_id present) also sets the helper state, once per agent.
 #   QH10 Free while the member's only open work runs in its helper: the approved answer, nothing sent.
 #   QH11 a progress report refused as busy (409, W8) is retried once; still busy, W8 and a failed exit.
-#   QH12 the roster and status show the Q1 availability word, which carries a comma.
+#   QH12 the roster and status show the Q1 availability word (comma-free since 2026-11-29).
 #   QH13 a member holding two pieces shows the service's two work lines (Q2) on the roster and status.
+#
+# QA ROUND 1 FIXES (G's F1 and F3, 2026-11-29), against a fake service that keeps the helper mark and
+# refuses a take, as migration 097 does, while no mark is set:
+#   QH14 F1: a helper stop refused busy (409) is retried once, so the mark is cleared and a take while the
+#        member's own session works is refused.
+#   QH15 F1: a stop still busy after the retry is remembered, and the member's own Stop with no helper
+#        running (background_tasks empty or absent) clears the mark; a running helper keeps it.
+#   QH16 F1: the helper call's client limit is above the server's 10-second lock wait, and the member's
+#        own Stop is wired to the reconcile on both hosts.
+#   QH2c F3: a lead's helper, or a member whose helper call was refused, is tried once per agent_id: two
+#        helper tool calls make exactly one roster read.
 
 setup() {
     HANDLERS="${BATS_TEST_DIRNAME}/../../hooks-handlers"
@@ -224,13 +235,17 @@ _run_queue_codex() {
     [[ "$output" == "1" ]] || { echo "control not sent: $(cat "$urls")"; return 1; }
 }
 
-@test "QH6: a refused or failed helper call still exits 0, prints the not-recorded line on stderr once, and keeps no local state" {
+@test "QH6: a refused or failed helper call still exits 0, prints the not-recorded line on stderr once, and keeps no running helper" {
     bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
     bin="$(_fake_curl_dir)"
     FAKE_ROSTER="$(_roster Wingman)" FAKE_CODE=500 FAKE_BODY='{"error":"boom"}' _hook start SubagentStart agentA
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [[ "$output" == *"$MMRY_QUEUE_HELPER_NOT_KEPT"* ]] || { echo "$output"; return 1; }
-    [[ ! -s "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}" ]] || { echo "state kept after a failure"; cat "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"; return 1; }
+    # Only the outcome record (QH2c) may remain: never agentA as a running helper.
+    if [[ -f "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}" ]]; then
+        run grep -cx 'agentA' "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"
+        [[ "$output" == "0" ]] || { echo "kept as running after a failure"; cat "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"; return 1; }
+    fi
 }
 
 # ---------------------------------------------------------------- QH7, QH8 the take
@@ -294,11 +309,11 @@ _stamp_payload() {
 }
 
 _run_check() {
-    # $1 host ("codex" or "claude"), $2 agent_id
+    # $1 host ("codex" or "claude"), $2 agent_id, $3 this session's role (default Wingman)
     local hostenv=(env -u MMRY_HOST)
     [[ "$1" == "codex" ]] && hostenv=(env MMRY_HOST=codex CODEX_SESSION_ID="$CLAUDE_SESSION_ID")
     _stamp_payload "$2" > "${BATS_TEST_TMPDIR}/payload.json"
-    PATH="${bin}:${PATH}" FAKE_ROSTER="$(_roster Wingman)" FAKE_BODY='{}' FAKE_URL_LOG="${BATS_TEST_TMPDIR}/urls" FAKE_BODY_LOG="${BATS_TEST_TMPDIR}/body" \
+    PATH="${bin}:${PATH}" FAKE_ROSTER="$(_roster "${3:-Wingman}")" FAKE_BODY='{}' FAKE_URL_LOG="${BATS_TEST_TMPDIR}/urls" FAKE_BODY_LOG="${BATS_TEST_TMPDIR}/body" \
         MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
         run "${hostenv[@]}" bash -c 'bash "$1" < "$2" 2>&1' _ "${HANDLERS}/formation-check.sh" "${BATS_TEST_TMPDIR}/payload.json"
 }
@@ -488,4 +503,239 @@ _show() {
         FAKE_ROSTER="$(_avail_roster 'working' '["a1x","b1x","c1x"]')" _show "$view"
         [[ "$output" != *"    a1x"* ]] || { echo "${view} three: $output"; return 1; }
     done
+}
+
+# ---------------------------------------------------------------- QH14..QH16 F1: the mark never outlives the helper
+
+# A fake SERVICE, not only a fake curl: it keeps the helper mark in ${FAKE_STATE}/mark. A helper PUT
+# answers the next code in FAKE_HELPER_CODES (the last repeated); a 2xx with "running":true sets the mark
+# and one with "running":false clears it, and a 409 changes nothing (the server's lock was not granted).
+# A take succeeds only while the mark is set and otherwise answers migration 097's refusal, which is what
+# the server does for a member whose own session is still doing its work. Each PUT's --max-time is logged.
+_server_curl_dir() {
+    local dir="${BATS_TEST_TMPDIR}/server-bin"
+    mkdir -p "$dir"
+    cat > "${dir}/curl" <<'FAKECURL'
+#!/usr/bin/env bash
+out=""; prev=""; url=""; method="GET"; data=""; maxt=""
+for arg in "$@"; do
+    [[ "$prev" == "-o" ]] && out="$arg"
+    [[ "$prev" == "-X" ]] && method="$arg"
+    [[ "$prev" == "--max-time" || "$prev" == "-m" ]] && maxt="$arg"
+    if [[ "$prev" == "--data-binary" || "$prev" == "-d" || "$prev" == "--data" ]]; then
+        if [[ "$arg" == @* ]]; then data="$(cat "${arg#@}")"; else data="$arg"; fi
+    fi
+    [[ "$arg" == http* ]] && url="$arg"
+    prev="$arg"
+done
+printf '%s %s\n' "$method" "$url" >> "${FAKE_STATE}/urls"
+if [[ "$method" == "GET" ]]; then
+    [[ -n "$out" ]] && printf '%s' "$FAKE_ROSTER" > "$out"
+    printf '200'; exit 0
+fi
+if [[ "$url" == */helper ]]; then
+    printf '%s\n' "$maxt" >> "${FAKE_STATE}/maxtime"
+    printf '%s\n' "$data" >> "${FAKE_STATE}/bodies"
+    n=0; [[ -f "${FAKE_STATE}/n" ]] && n="$(cat "${FAKE_STATE}/n")"
+    echo $(( n + 1 )) > "${FAKE_STATE}/n"
+    read -r -a codes <<< "${FAKE_HELPER_CODES:-200}"
+    i=$n; (( i < ${#codes[@]} )) || i=$(( ${#codes[@]} - 1 ))
+    code="${codes[$i]}"
+    if [[ "$code" == 2* ]]; then
+        if [[ "$data" == *'"running":true'* ]]; then : > "${FAKE_STATE}/mark"; else rm -f "${FAKE_STATE}/mark"; fi
+        [[ -n "$out" ]] && printf '{"memberId":505,"changed":1}' > "$out"
+    else
+        [[ -n "$out" ]] && printf '{"error":"This Formation is busy, so the helper state was not changed. Try again."}' > "$out"
+    fi
+    printf '%s' "$code"; exit 0
+fi
+if [[ "$url" == */take ]]; then
+    if [[ -f "${FAKE_STATE}/mark" ]]; then
+        [[ -n "$out" ]] && printf '{"id":3,"description":"Port the roster tests","state":"taken","takenByMemberId":505,"confirmation":"Taken."}' > "$out"
+        printf '200'
+    else
+        [[ -n "$out" ]] && printf '{"error":"You already hold work. Finish it, or report it Done or Abandoned, before taking a queued piece. Nothing was changed."}' > "$out"
+        printf '400'
+    fi
+    exit 0
+fi
+[[ -n "$out" ]] && printf '{}' > "$out"
+printf '200'
+FAKECURL
+    chmod +x "${dir}/curl"
+    printf '%s' "$dir"
+}
+
+_srv_setup() {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_server_curl_dir)"
+    export FAKE_STATE="${BATS_TEST_TMPDIR}/state"
+    mkdir -p "$FAKE_STATE"
+    : > "${FAKE_STATE}/urls"; : > "${FAKE_STATE}/maxtime"; : > "${FAKE_STATE}/bodies"
+    rm -f "${FAKE_STATE}/n" "${FAKE_STATE}/mark"
+    export FAKE_ROSTER; FAKE_ROSTER="$(_roster Wingman)"
+}
+
+_srv_codes() { # the next helper PUTs answer these codes, counted from now
+    export FAKE_HELPER_CODES="$*"; rm -f "${FAKE_STATE}/n"
+}
+
+_stop_payload() {
+    # $1: the background_tasks JSON (an array), or "absent" for a payload without the field.
+    if [[ "$1" == "absent" ]]; then
+        printf '{"session_id":"%s","hook_event_name":"Stop","stop_hook_active":false}' "$CLAUDE_SESSION_ID"
+    else
+        printf '{"session_id":"%s","hook_event_name":"Stop","stop_hook_active":false,"background_tasks":%s,"session_crons":[]}' "$CLAUDE_SESSION_ID" "$1"
+    fi
+}
+
+_own_stop() {
+    # The member's own Stop: formation-helper.sh reconcile, with the Stop payload on stdin.
+    local payload; payload="$(_stop_payload "$1")"
+    PATH="${bin}:${PATH}" MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+        run env -u MMRY_HOST bash -c 'printf "%s" "$1" | bash "$2" reconcile' _ "$payload" "${HANDLERS}/formation-helper.sh"
+}
+
+_helper_puts() { grep -c '/members/505/helper$' "${FAKE_STATE}/urls" || true; }
+
+@test "QH14: a helper stop refused busy is retried once; the mark is cleared, so a take while the member's own session works is refused" {
+    _srv_setup
+    _srv_codes 200
+    _hook start SubagentStart agentA
+    [[ -f "${FAKE_STATE}/mark" ]] || { echo "the start did not set the mark: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    : > "${FAKE_STATE}/urls"
+    _srv_codes 409 200
+    _hook stop SubagentStop agentA
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(_helper_puts)" == "2" ]] || { echo "stop PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    [[ ! -f "${FAKE_STATE}/mark" ]] || { echo "the mark outlived the helper"; return 1; }
+    # The helper has stopped and the member's own session is working: the take is refused (R4).
+    _run_queue take 3
+    [ "$status" -eq 1 ] || { echo "take was allowed: $output"; return 1; }
+    [[ "$output" == "Refused. ${HOLDS_WORK}" ]] || { echo "$output"; return 1; }
+}
+
+@test "QH14: a helper start refused busy is retried once too, and then kept" {
+    _srv_setup
+    _srv_codes 409 200
+    _hook start SubagentStart agentA
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(_helper_puts)" == "2" ]] || { echo "start PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    [[ -f "${FAKE_STATE}/mark" ]] || { echo "not set after the retry"; return 1; }
+    run grep -cx 'agentA' "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"
+    [[ "$output" == "1" ]] || { echo "set: $(cat "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}")"; return 1; }
+}
+
+@test "QH15: a stop still busy after the retry is cleared by the member's own Stop when no helper runs; then a take is refused" {
+    _srv_setup
+    _srv_codes 200
+    _hook start SubagentStart agentA
+    _srv_codes 409 409
+    _hook stop SubagentStop agentA
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ -f "${FAKE_STATE}/mark" ]] || { echo "the fake did not keep the mark on 409"; return 1; }
+    # Control: this is the defect G found. With the mark stuck, the service lets the take through.
+    _run_queue take 3
+    [ "$status" -eq 0 ] || { echo "control: the stuck mark should let a take through: $output"; return 1; }
+    # The member's own Stop with a running helper keeps the mark and sends nothing.
+    : > "${FAKE_STATE}/urls"
+    _srv_codes 200
+    _own_stop '[{"id":"agentZ","type":"subagent","status":"running","description":"x","agent_type":"general-purpose"}]'
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(_helper_puts)" == "0" ]] || { echo "sent while a helper runs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    [[ -f "${FAKE_STATE}/mark" ]] || { echo "cleared while a helper runs"; return 1; }
+    # The member's own Stop with no helper running clears it.
+    _own_stop '[]'
+    [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "$status $output"; return 1; }
+    [[ "$(_helper_puts)" == "1" ]] || { echo "reconcile PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    run tail -n 1 "${FAKE_STATE}/bodies"
+    [[ "$output" == *'"running":false'* ]] || { echo "$output"; return 1; }
+    [[ ! -f "${FAKE_STATE}/mark" ]] || { echo "the member's own Stop left the mark"; return 1; }
+    _run_queue take 3
+    [ "$status" -eq 1 ] || { echo "take was allowed: $output"; return 1; }
+    [[ "$output" == "Refused. ${HOLDS_WORK}" ]] || { echo "$output"; return 1; }
+    # Done: a later Stop sends nothing more.
+    : > "${FAKE_STATE}/urls"
+    _own_stop '[]'
+    [[ "$(_helper_puts)" == "0" ]] || { echo "a second Stop sent again: $(cat "${FAKE_STATE}/urls")"; return 1; }
+}
+
+@test "QH15: a Stop payload without background_tasks counts as no helper running; a helper whose SubagentStop never came is cleared" {
+    _srv_setup
+    _srv_codes 200
+    _hook start SubagentStart agentA
+    [[ -f "${FAKE_STATE}/mark" ]] || return 1
+    # No SubagentStop at all (the helper died). The member's own Stop, field absent, clears the mark.
+    : > "${FAKE_STATE}/urls"
+    _own_stop absent
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(_helper_puts)" == "1" ]] || { echo "reconcile PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    [[ ! -f "${FAKE_STATE}/mark" ]] || { echo "the mark outlived the helper"; return 1; }
+    # Control: a member with no helper ever and nothing stuck sends nothing on its own Stop.
+    rm -f "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"; : > "${FAKE_STATE}/urls"
+    _own_stop '[]'
+    [[ -z "$(cat "${FAKE_STATE}/urls")" ]] || { echo "sent with nothing to clear: $(cat "${FAKE_STATE}/urls")"; return 1; }
+}
+
+@test "QH16: the helper call's client limit is above the server's 10-second lock wait" {
+    _srv_setup
+    _srv_codes 200
+    _hook start SubagentStart agentA
+    _hook stop SubagentStop agentA
+    run cat "${FAKE_STATE}/maxtime"
+    [[ "$(printf '%s\n' "$output" | grep -c .)" == "2" ]] || { echo "max-time log: $output"; return 1; }
+    local t
+    for t in $output; do
+        [[ "$t" =~ ^[0-9]+$ ]] && (( t > 10 )) || { echo "client limit $t is not above the 10-second lock wait"; return 1; }
+    done
+}
+
+@test "QH16: the member's own Stop is wired to the helper reconcile on Claude Code and Codex, behind the helpers gate" {
+    run jq -r '.hooks.Stop[]?.hooks[]?.command' "${PLUGIN}/hooks/hooks.json"
+    [[ "$output" == *'.mmry-helpers-'*'formation-helper.sh'*'reconcile'* ]] || { echo "Claude Code Stop: $output"; return 1; }
+    run jq -r '.hooks.Stop[]?.hooks[]? | (.command // "")' "${PLUGIN}/hooks/codex-hooks.json"
+    [[ "$output" == *'.mmry-helpers-'*'formation-helper reconcile'* ]] || { echo "Codex Stop: $output"; return 1; }
+    run jq -r '.hooks.Stop[]?.hooks[]? | (.commandWindows // "")' "${PLUGIN}/hooks/codex-hooks.json"
+    [[ "$output" == *'formation-helper reconcile'* ]] || { echo "Codex Stop (Windows): $output"; return 1; }
+    # The existing first Codex Stop entry stays the waiting answer.
+    run jq -r '.hooks.Stop[0].hooks[0].command' "${PLUGIN}/hooks/codex-hooks.json"
+    [[ "$output" == *'formation-waiting --answer-hook'* ]] || { echo "$output"; return 1; }
+}
+
+# ---------------------------------------------------------------- QH2c F3: each agent_id is tried once
+
+@test "QH2c: Codex: a lead's helper makes exactly one roster read across two helper tool calls" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    local urls="${BATS_TEST_TMPDIR}/urls"
+    : > "$urls"; : > "${BATS_TEST_TMPDIR}/body"
+    _run_check codex agentL1 Lead
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _run_check codex agentL1 Lead
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    run grep -c '^GET http://fake.invalid/api/formations/45?' "$urls"
+    [[ "$output" == "1" ]] || { echo "roster reads: $(cat "$urls")"; return 1; }
+    run grep -c '/helper' "$urls"
+    [[ "$output" == "0" ]] || { echo "a lead was sent: $(cat "$urls")"; return 1; }
+    run grep -c '/tool-stamp' "$urls"
+    [[ "$output" == "2" ]] || { echo "stamps: $(cat "$urls")"; return 1; }
+}
+
+@test "QH2c: Codex: a member whose helper call was refused makes one roster read and one helper call across two helper tool calls" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    local urls="${BATS_TEST_TMPDIR}/urls"
+    : > "$urls"; : > "${BATS_TEST_TMPDIR}/body"
+    FAKE_CODE=403 _run_check codex agentR1
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    FAKE_CODE=403 _run_check codex agentR1
+    run grep -c '^GET http://fake.invalid/api/formations/45?' "$urls"
+    [[ "$output" == "1" ]] || { echo "roster reads: $(cat "$urls")"; return 1; }
+    run grep -c '/members/505/helper' "$urls"
+    [[ "$output" == "1" ]] || { echo "helper calls: $(cat "$urls")"; return 1; }
+    # A different helper is still tried (the record is per agent_id).
+    : > "$urls"
+    FAKE_CODE=200 _run_check codex agentR2
+    run grep -c '/members/505/helper' "$urls"
+    [[ "$output" == "1" ]] || { echo "a new agent was not tried: $(cat "$urls")"; return 1; }
 }
