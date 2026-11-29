@@ -1829,14 +1829,35 @@ mmry_get_related() {
     _mmry_request GET "/api/memories/$1/related"
 }
 
+# #34434 (DD-217): this computer's name, sent at registration so the lead's unread notice can say which
+# window to wake. COMPUTERNAME (Windows), else HOSTNAME; cleaned by the shared rule (mmry_text_clean_line,
+# #34563: control bytes go, a line break becomes a space), trimmed, and cut to at most 64 whole characters,
+# the column's size. Prints nothing when there is no name or nothing printable is left, so no field is sent.
+# Usage: _mmry_machine_name
+_mmry_machine_name() {
+    local raw="${COMPUTERNAME:-}" name=""
+    [[ -n "$raw" ]] || raw="${HOSTNAME:-}"
+    [[ -n "$raw" ]] || return 0
+    name="$(mmry_text_clean_line "$raw" 4000)"
+    name="${name#"${name%%[! ]*}"}"
+    name="${name%"${name##*[! ]}"}"
+    [[ -n "$name" ]] || return 0
+    name="$(mmry_text_clean_line "$name" 64)"
+    name="${name%"${name##*[! ]}"}"
+    printf '%s' "$name"
+}
+
 mmry_register_session() {
     # Usage: mmry_register_session SESSION_ID CLIENT_NAME [WORKING_DIR] [PROJECT_ID]
+    # Every caller (session-start.sh, formation-start.sh, formation-join.sh, on Claude Code and Codex alike)
+    # registers here, so each sends machineName the same way (#34434).
     local body
     body="$(_mmry_build_json \
         "sessionId" "$1" \
         "clientName" "$2" \
         "workingDirectory" "${3:-}" \
-        "#projectId" "${4:-}")"
+        "#projectId" "${4:-}" \
+        "machineName" "$(_mmry_machine_name)")"
     _mmry_request POST "/api/sessions" "$body"
 }
 
