@@ -1084,6 +1084,12 @@ _poll_once() {
     # Without the lists file neither form is shown at all.
     # Measured on Claude Code 2.1.330: a systemMessage from PostToolUse and UserPromptSubmit reaches the
     # person. The Stop wake (asyncRewake, exit 2) cannot carry one: a named limit.
+    # #34434 (DD-217): the service's UNREAD MESSAGE notice (no sender) also gives the person cmo-mmry's
+    # approved line, one per member line that has the fixed shape and names an app: "MMRY AI Formation:
+    # {member} ({app} on >>> {machine} <<<) has not picked up its work for {duration}. Type any message, such as
+    # continue, in that window." (or "({app})" with no machine). The member and machine pass through
+    # mmry_name_label. Any other line, the "that member's window" variant included, gives no person line.
+    # Claude Code only, as above; Codex has no person channel and the lead relays the notice.
     FORMATION_PERSON=""
     local person_on="" _MMRY_WAITING_SUBCOMMANDS="" _MMRY_WAITING_INTERPRETERS=""
     [[ "$_MMRY_HOST_V" != "codex" ]] && person_on=1
@@ -1125,6 +1131,15 @@ _poll_once() {
                  elif (.tool // "") != "" then " is waiting for approval to use the " + .tool + " tool."
                  else " is waiting on a permission prompt." end)
               + " Answer the prompt in that window.";
+        def unreadnote: system and (cbody | startswith("UNREAD MESSAGE. "));
+        def uperson:
+            cbody | split("\n")[]
+            | capture("^UNREAD MESSAGE\\. A message to Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)? has waited (?<dur>[0-9]+ (?:second|seconds|minute|minutes|hour|hours)(?: [0-9]+ (?:minute|minutes))?) without being shown to it\\. Check on that member, or give the work to someone else\\. To wake it, type any message, such as continue, in its (?<app>Claude Code|Codex|connected assistant) window(?: on >>> (?<machine>.*?) <<<)?\\.$")?
+            | ((.name // "") | mmry_name_label) as $n
+            | ((.machine // "") | mmry_name_label) as $m
+            | "MMRY AI Formation: " + (if $n != "" then $n else "Member " + .id end)
+              + " (" + .app + (if $m != "" then " on >>> " + $m + " <<<" else "" end) + ")"
+              + " has not picked up its work for " + .dur + ". Type any message, such as continue, in that window.";
         def sender:
             if (.senderMemberID // null) != null then
                 (if ((.senderName // "") | mmry_name_clean) != ""
@@ -1151,7 +1166,7 @@ _poll_once() {
                     | select(type == "number") | tostring] | join(",")),
               ([ .[] | select(waitnote | not) | render ] | join("\n")),
               ([ .[] | select(waitnote) | render ] | join("\n")),
-              (if $pon != "" then [ .[] | select(waitnote) | person ] | join("\n") else "" end)
+              (if $pon != "" then ([ .[] | select(waitnote) | person ] + [ .[] | select(unreadnote) | uperson ]) | join("\n") else "" end)
             ] | map(gsub("\u0000"; "") + "\u0000") | .[]
         else empty end' <<< "$MMRY_RESPONSE" 2>/dev/null)
 
