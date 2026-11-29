@@ -2190,6 +2190,24 @@ mmry_decline_formation_queue_piece() {
 }
 # ---- end #33849 ---------------------------------------------------------------------------------
 
+mmry_set_formation_member_helper() {
+    # Usage: mmry_set_formation_member_helper FORMATION_ID MEMBER_ID SESSION_ID true|false
+    #
+    # #34678 (DD-209 in MMRY-AI/mmry). This member's current work is (true) or is no longer (false)
+    # running in a helper agent. Only the member itself, from its own session, may say so; the server
+    # decides that from its own tables and answers anybody else 403. formation-helper.sh calls this at
+    # the first helper's start and the last helper's stop. It touches no local membership state, a
+    # refusal included.
+    local formation_id="${1:-}" member_id="${2:-}" session_id="${3:-}" running="${4:-}"
+    [[ "$formation_id" =~ ^[0-9]+$ && "$member_id" =~ ^[0-9]+$ && -n "$session_id" ]] || return 1
+    [[ "$running" == "true" || "$running" == "false" ]] || return 1
+    local _MMRY_FORMATION_KEEP_STATE=1
+    local body
+    body="$(_mmry_build_json "sessionId" "$session_id")"
+    body="${body%\}},\"running\":${running}}"
+    _mmry_request PUT "/api/formations/${formation_id}/members/${member_id}/helper" "$body"
+}
+
 mmry_update_formation_member_progress() {
     # Usage: mmry_update_formation_member_progress FORMATION_ID MEMBER_ID SESSION_ID PROGRESS [NOTE]
     #

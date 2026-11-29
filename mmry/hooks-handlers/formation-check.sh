@@ -467,6 +467,27 @@ if [[ -n "$hook_agent_id" ]]; then
             MMRY_HTTP_CONNECT_TIMEOUT=2 MMRY_HTTP_MAX_TIME=3
             mmry_stamp_formation_tool_work "$MMRY_FS_FORMATION" "$session_id"
         ) </dev/null >/dev/null 2>&1 || true
+        # #34678 (DD-209): THE CODEX FALLBACK FOR THE HELPER STATE. Codex lists SubagentStart, but whether
+        # it fires for a spawned agent is NOT measured (the probe is booked for a later session with Eric),
+        # so the first helper tool-stamp of each agent_id also tells formation-helper.sh the helper started.
+        # Idempotent: an agent_id already in this session's set costs one file read here and no process.
+        # TRIED ONCE (QA round 1, F3): formation-helper.sh records a lead's helper as lead:<id> and a refused
+        # one as notkept:<id>, and either counts as seen here, so neither pays a roster read per tool call.
+        # W5 from formation-helper.sh (stderr) is passed on; nothing else is printed.
+        if [[ "${MMRY_HOST:-}" == "codex" && "$hook_agent_id" =~ ^[A-Za-z0-9._-]{1,128}$ \
+              && "$session_id" =~ ^[A-Za-z0-9._-]{1,128}$ && -f "${HANDLER_DIR}/formation-helper.sh" ]]; then
+            _fc_seen=""
+            if [[ -f "${MMRY_TMPDIR}/.mmry-helpers-${session_id}" ]]; then
+                while IFS= read -r _fc_h || [[ -n "$_fc_h" ]]; do
+                    _fc_h="${_fc_h%$'\r'}"; _fc_h="${_fc_h#lead:}"; _fc_h="${_fc_h#notkept:}"
+                    [[ "$_fc_h" == "$hook_agent_id" ]] && { _fc_seen=1; break; }
+                done < "${MMRY_TMPDIR}/.mmry-helpers-${session_id}"
+            fi
+            if [[ -z "$_fc_seen" ]]; then
+                printf '{"session_id":"%s","hook_event_name":"SubagentStart","agent_id":"%s"}' "$session_id" "$hook_agent_id" \
+                    | bash "${HANDLER_DIR}/formation-helper.sh" start >/dev/null || true
+            fi
+        fi
     fi
     exit 0
 fi

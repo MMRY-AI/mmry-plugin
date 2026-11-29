@@ -156,8 +156,17 @@ case "$verb" in
         printf '%s\n' "$QUEUE_SAFETY_LINE"
         ;;
     take)
-        printf 'You took piece %s >>> %s <<<. It is now your assignment.\n%s\n' \
-            "$(field '.id')" "$(clean "$(field '.description')")" "$QUEUE_SAFETY_LINE"
+        # #34678 (DD-209): a member whose earlier work keeps running in its helper gets the server's
+        # confirmation (cmo-mmry's Q3) in place of "It is now your assignment."; it says so itself.
+        # Absent or null, the take reads exactly as before.
+        confirmation="$(clean "$(field '.confirmation')")"
+        if [[ -n "$confirmation" ]]; then
+            printf 'You took piece %s >>> %s <<<.\n%s\n%s\n' \
+                "$(field '.id')" "$(clean "$(field '.description')")" "$confirmation" "$QUEUE_SAFETY_LINE"
+        else
+            printf 'You took piece %s >>> %s <<<. It is now your assignment.\n%s\n' \
+                "$(field '.id')" "$(clean "$(field '.description')")" "$QUEUE_SAFETY_LINE"
+        fi
         ;;
     decline)
         printf 'You declined piece %s. It is back in the queue for the next member, and the lead has been told.\n' "$(field '.id')"
