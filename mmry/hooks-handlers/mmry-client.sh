@@ -2031,13 +2031,13 @@ mmry_send_formation_transmission() {
 # Both values are encoded with the variable form, which starts no process: this runs before every
 # prompt (#31976).
 mmry_get_formation_transmissions() {
-    # Usage: mmry_get_formation_transmissions FORMATION_ID SESSION_ID [SINCE_ISO8601] [SHOWN_IDS] [TOOL_MARKER]
+    # Usage: mmry_get_formation_transmissions FORMATION_ID SESSION_ID [SINCE_ISO8601] [SHOWN_IDS] [TOOL_MARKER] [IDLE_MARKER]
     #
     # Both parameters are encoded, as its siblings on the claims endpoints already were. The
     # session id is not ours to assume the shape of, and "since" is an ISO timestamp whose colons
     # are reserved characters in a query string: an unencoded value is a request the server is
     # entitled to read differently from the one we meant to send (#31196 QA round 2).
-    local formation_id="$1" session_id="$2" since="${3:-}" shown="${4:-}" tool_marker="${5:-}"
+    local formation_id="$1" session_id="$2" since="${3:-}" shown="${4:-}" tool_marker="${5:-}" idle_marker="${6:-}"
     _mmry_urlencode_v "$session_id"; local path="/api/formations/${formation_id}/transmissions?sessionId=${_MMRY_URLENC}"
     if [[ -n "$since" ]]; then
         _mmry_urlencode_v "$since"
@@ -2051,6 +2051,10 @@ mmry_get_formation_transmissions() {
     # this session did real work, which the service counts as progress on its assignment. Only the
     # after-tool check passes it (formation-check.sh); anything else sends the request as before.
     [[ "$tool_marker" == "1" ]] && path="${path}&tool=1"
+    # IDLE_MARKER "1" (#34678 round 3, A2; DD-209 in MMRY-AI/mmry) adds idle=1 last: this check is the
+    # member's own session idle, which the service needs before it offers queued work to a member whose
+    # work runs in its helper. Only formation-check.sh's idle watch passes it, after the member's own Stop.
+    [[ "$idle_marker" == "1" ]] && path="${path}&idle=1"
     _mmry_request GET "$path"
 }
 

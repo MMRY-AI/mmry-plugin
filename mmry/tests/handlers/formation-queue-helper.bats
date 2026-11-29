@@ -43,6 +43,15 @@
 #        own Stop is wired to the reconcile on both hosts.
 #   QH2c F3: a lead's helper, or a member whose helper call was refused, is tried once per agent_id: two
 #        helper tool calls make exactly one roster read.
+#
+# QA ROUND 2 FIXES (round 3, 2026-11-29):
+#   QH13b R3 (B2): a member whose only open piece is in its helper shows that one line on the roster and
+#        status, on Claude Code and Codex.
+#   QH19 R4 (B1): a start the server commits but the plugin sees time out (or a 5xx) leaves clear:pending, so
+#        the member's own Stop clears the mark and a take is refused with 097's sentence; 400, 403 and 404
+#        leave nothing pending.
+#   QH17, QH18 A2 (lead's ruling): the idle watch says idle=1 and the prompt and after-tool checks never do; a
+#        working member's re-armed watch never says idle; the client's sixth argument.
 
 setup() {
     HANDLERS="${BATS_TEST_DIRNAME}/../../hooks-handlers"
