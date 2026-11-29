@@ -252,6 +252,7 @@ tests/structural/formation-check-prompt-budget.bats
 tests/structural/formation-check-timeout.bats
 tests/structural/formation-claim.bats
 tests/structural/formation-compaction-rearm.bats
+tests/structural/formation-control-bytes.bats
 tests/structural/formation-debrief.bats
 tests/structural/formation-delivery.bats
 tests/structural/formation-directed.bats
