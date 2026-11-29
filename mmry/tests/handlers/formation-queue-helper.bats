@@ -482,6 +482,8 @@ _show() {
         [[ "$output" =~ $re ]] || { echo "${view}: $output"; return 1; }
         FAKE_ROSTER="$(_avail_roster 'idle and ready; with work')" _show "$view"
         [[ "$output" != *"Availability: idle and ready; with work"* ]] || { echo "${view} showed punctuation: $output"; return 1; }
+        FAKE_ROSTER="$(_avail_roster 'idle and ready, with work in its helper')" _show "$view"
+        [[ "$output" != *"Availability: idle and ready, with work"* ]] || { echo "${view} showed a comma word: $output"; return 1; }
     done
 }
 
