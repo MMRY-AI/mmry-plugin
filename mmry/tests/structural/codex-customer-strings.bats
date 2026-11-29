@@ -175,6 +175,10 @@ _allowed_reason() {
         #     Claude Code or Codex, to build the person line. Not a message; the person line is
         #     built only on Claude Code (L-08 pins that Codex gets none). Single-quoted: no escapes.
         'formation-check.sh|| capture("^WAITING ON APPROVAL\\. Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)?(?: \\((?<app>Claude Code|Codex)\\))? has been waiting since [0-9]{2}:[0-9]{2} UTC (?:for approval to run the script (?<file>[-A-Za-z0-9_.]{1,64}) with (?<sprog>[-A-Za-z0-9_.:]{1,64})|for approval to run an inline (?<iprog>[-A-Za-z0-9_.:]{1,64}) script|for approval to run (?<prog>[-A-Za-z0-9_.:]{1,64})(?: (?<sub>[a-z][a-z0-9-]{0,23}))?|for approval to use the (?<tool>[-A-Za-z0-9_.:]{1,64}) tool|on a permission prompt)\\.$")?)') printf 'N'; return 0 ;;
+        # (O) #34434: the pattern that READS the service's UNREAD MESSAGE notice, whose app is Claude
+        #     Code, Codex or connected assistant, to build the person line. Not a message; the person
+        #     line is built only on Claude Code (UW-04 pins that Codex gets none). Single-quoted: no escapes.
+        'formation-check.sh|| capture("^UNREAD MESSAGE\\. A message to Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)? has waited (?<dur>[0-9]+ (?:second|seconds|minute|minutes|hour|hours)(?: [0-9]+ (?:minute|minutes))?) without being shown to it\\. Check on that member, or give the work to someone else\\. To wake it, type any message, such as continue, in its (?<app>Claude Code|Codex|connected assistant) window(?: on >>> (?<machine>.*?) <<<)?\\.$")?') printf 'O'; return 0 ;;
     esac
     return 1
 }
@@ -300,6 +304,7 @@ lib-foundation-key.sh|_MMRY_FND_CFG="${HOME}/.claude/mmry-config.json"
 lib-foundation-switch.sh|MMRY_FND_EMPTY_NOTICE="MMRY AI: this account's one Foundation directive is not chosen to be sent with every message, so there is none to apply to your prompts in this session. An account administrator chooses when each one is sent, on the Foundation Memories page in the MMRY AI portal. This is said once a session. Run ${1:-/mmry:foundation-status} at any time to check."
 lib-foundation-switch.sh|MMRY_FND_EMPTY_NOTICE="MMRY AI: none of this account's ${n} Foundation directives is chosen to be sent with every message, so there are none to apply to your prompts in this session. An account administrator chooses when each one is sent, on the Foundation Memories page in the MMRY AI portal. This is said once a session. Run ${1:-/mmry:foundation-status} at any time to check."
 formation-check.sh|| capture("^WAITING ON APPROVAL\\. Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)?(?: \\((?<app>Claude Code|Codex)\\))? has been waiting since [0-9]{2}:[0-9]{2} UTC (?:for approval to run the script (?<file>[-A-Za-z0-9_.]{1,64}) with (?<sprog>[-A-Za-z0-9_.:]{1,64})|for approval to run an inline (?<iprog>[-A-Za-z0-9_.:]{1,64}) script|for approval to run (?<prog>[-A-Za-z0-9_.:]{1,64})(?: (?<sub>[a-z][a-z0-9-]{0,23}))?|for approval to use the (?<tool>[-A-Za-z0-9_.:]{1,64}) tool|on a permission prompt)\\.$")?)
+formation-check.sh|| capture("^UNREAD MESSAGE\\. A message to Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)? has waited (?<dur>[0-9]+ (?:second|seconds|minute|minutes|hour|hours)(?: [0-9]+ (?:minute|minutes))?) without being shown to it\\. Check on that member, or give the work to someone else\\. To wake it, type any message, such as continue, in its (?<app>Claude Code|Codex|connected assistant) window(?: on >>> (?<machine>.*?) <<<)?\\.$")?
 KEYS
 
     [ -z "$missing" ] || {
