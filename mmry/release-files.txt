@@ -315,6 +315,7 @@ tests/unit/lib-host.bats
 tests/unit/lib-jq.bats
 tests/unit/platform-detection.bats
 tests/unit/print-error.bats
+tests/unit/session-machine-name.bats
 tests/unit/setup_suite.bash
 tests/unit/unicode-support.bats
 tests/unit/url-encoding-equivalence.bats
