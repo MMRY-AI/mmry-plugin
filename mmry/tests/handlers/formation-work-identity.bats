@@ -26,6 +26,7 @@ load '../helpers/test-helper'
 
 NOTICE_START="ASSIGNMENT. The formation lead has set what this session is working on."
 K4_SENTENCE="Say which work this report is for. Without it, the report is for the work in your latest assignment."
+K11_SENTENCE="--work needs a positive whole number: the work number shown as work: in your assignment. Nothing was sent."
 STALE_SENTENCE='That report was for earlier work, so it was not applied. Your current work is 8: >>> TEST DATA 34682 the parser <<<. Send your report for it when you have one.'
 
 setup() {
@@ -220,7 +221,7 @@ _puts() { grep -c '^PUT ' "$REQLOG" || true; }
     [ "$(_last_put)" = '{"sessionId":"'"$SID"'","progress":"Done","workNo":12}' ] || { cat "$REQLOG"; return 1; }
 }
 
-@test "WI-05 --work abc, --work 0, --work -3 and a bare --work are refused locally with the usage line, nothing sent" {
+@test "WI-05 --work abc, --work 0, --work -3 and a bare --work are refused locally with K11 and the usage line, nothing sent" {
     _deliver_cc "$(_notice 441 7 2026-11-29T12:00:00)"
     : > "$REQLOG"
     local bad
@@ -231,9 +232,10 @@ _puts() { grep -c '^PUT ' "$REQLOG" || true; }
             run bash "$HH/formation-progress.sh" Done --work
         fi
         [ "$status" -ne 0 ] || { echo "accepted --work '$bad': $output"; return 1; }
-        [[ "$output" == *"Usage: /mmry:formation progress"*"--work <n>"* ]] || { echo "no usage line for '$bad': $output"; return 1; }
-        [[ "$output" == *"$K4_SENTENCE"* ]] || { echo "no K4 for '$bad': $output"; return 1; }
-        [[ "$output" == *"Nothing was sent."* ]] || { echo "$output"; return 1; }
+        # cmo-mmry K11 (wording-drafts-34682-cmo.md), byte for byte, then the existing usage line on the next line.
+        [[ "${lines[0]}" == "$K11_SENTENCE" ]] || { echo "first line is not K11 for '$bad': $output"; return 1; }
+        [[ "${lines[1]}" == "Usage: /mmry:formation progress"*"--work <n>"* ]] || { echo "no usage line for '$bad': $output"; return 1; }
+        [[ "$output" != *"$K4_SENTENCE"* ]] || { echo "K4 repeated in the refusal for '$bad': $output"; return 1; }
     done
     [ ! -s "$REQLOG" ] || { echo "something was sent:"; cat "$REQLOG"; return 1; }
 }
