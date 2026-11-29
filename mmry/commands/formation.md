@@ -669,8 +669,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh" hold lift <memberI
 - `/mmry:formation hold`: Pause the helper agents you started. They take no further action until you resume them.
 - `/mmry:formation resume`: Let your paused helper agents continue.
 - `/mmry:formation stop-agents`: Stop the helper agents you started, then show what is still running.
-- `/mmry:formation hold <member>`: Put a member's helper agents on hold until you lift it. Only the lead can.
-- `/mmry:formation hold lift <member>`: Lift the hold so that member's helper agents can continue.
+- `/mmry:formation hold <memberId>`: Put a member's helper agents on hold until you lift it. Only the lead can.
+- `/mmry:formation hold lift <memberId>`: Lift the hold so that member's helper agents can continue.
 
 **Report what the script prints.** A hold pauses only the helper agents this session started; this session keeps working, talking and reporting. After `stop-agents`, do what the printed instruction says: stop each helper agent that is still running with the TaskStop tool, and never say they stopped. If there is no TaskStop tool, tell the person what the instruction says to tell them. What is still running is shown when the turn ends.
 

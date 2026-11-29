@@ -5,7 +5,8 @@
 # WHAT A HOLD IS. A file, .mmry-hold-<session> in ${TMPDIR:-/tmp}, holding who set it: self (this
 # member's own hold command), lead (the lead's HOLD notice, set by formation-check.sh), both (the lead's
 # HOLD reached a member already holding its own), or stop (set by stop-agents for as long as it takes
-# to see the agents gone). The member's resume never removes lead or both (H20); the lead's HOLD
+# to see the agents gone). The member's own hold turns stop into self and leaves lead and both (R1-1);
+# the member's resume never removes lead or both (H20); the lead's HOLD
 # LIFTED removes lead and turns both back into self. While it exists, the PreToolUse gate
 # below refuses every tool call a helper agent makes (a payload carrying agent_id), and passes every
 # call the member makes itself (no agent_id; a --agent session carries agent_type and no agent_id,
@@ -241,8 +242,13 @@ case "$_h_mode" in
         if (( $# == 1 )); then
             _h_own_sid
             _h_marker="$_h_dir/.mmry-hold-$_h_sid"
-            # A hold already set (by the lead) keeps its owner; otherwise it is this member's own.
-            [[ -f "$_h_marker" ]] || printf 'self\n' > "$_h_marker"
+            # A hold the lead set (lead, or both) keeps its owner. Otherwise it is this member's own: no
+            # marker, or the stop hold stop-agents set for itself, becomes self, so the Stop report's H8
+            # (which removes only a stop hold) cannot end a hold the member asked for (QA finding R1-1).
+            _h_who=""
+            [[ -f "$_h_marker" ]] && { IFS= read -r _h_who < "$_h_marker" || true; }
+            _h_who="${_h_who%$'\r'}"
+            [[ "$_h_who" == "lead" || "$_h_who" == "both" ]] || printf 'self\n' > "$_h_marker"
             printf '%s\n' "$MMRY_HOLD_HELD"
             exit 0
         fi
@@ -321,7 +327,9 @@ if ! command -v curl >/dev/null 2>&1; then
     exit 1
 fi
 
-clean() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177' | tr '\n\t' '  ' | cut -c1-100; }
+# One line, control characters removed, at most 300 characters, so a server sentence is printed whole
+# (cmo-mmry, wording-34465-hold-cmo.md F4 side note: the limit other handlers use for server sentences).
+clean() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177' | tr '\n\t' '  ' | cut -c1-300; }
 
 if [[ -n "$_h_lift" ]]; then
     mmry_lift_formation_member_hold "$formation_id" "$_h_member" "$session_id" && ok=1 || ok=0

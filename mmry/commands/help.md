@@ -54,8 +54,8 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation hold`: Pause the helper agents you started. They take no further action until you resume them.
   - `/mmry:formation resume`: Let your paused helper agents continue.
   - `/mmry:formation stop-agents`: Stop the helper agents you started, then show what is still running.
-  - `/mmry:formation hold <member>`: Put a member's helper agents on hold until you lift it. Only the lead can.
-  - `/mmry:formation hold lift <member>`: Lift the hold so that member's helper agents can continue.
+  - `/mmry:formation hold <memberId>`: Put a member's helper agents on hold until you lift it. Only the lead can.
+  - `/mmry:formation hold lift <memberId>`: Lift the hold so that member's helper agents can continue.
 - `/mmry:database <subcommand>` starts and uses a database in your AI database. Asking in plain words does the same. The subcommands:
   - `/mmry:database create "what to keep track of"` sets up a database, with fields named in your words.
   - `/mmry:database list` lists your databases, or one database in full with its fields.

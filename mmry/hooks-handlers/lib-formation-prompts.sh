@@ -188,8 +188,10 @@ MMRY_HOLD_CANNOT_STOP="Your helper agents could not be stopped from here. Type /
 MMRY_HOLD_CODEX_CANNOT_STOP="MMRY AI cannot stop your helper agents from here in Codex. Stop any that should not finish in the Codex window."
 MMRY_HOLD_HELP_LEAD_HOLD="Put a member's helper agents on hold until you lift it. Only the lead can."
 MMRY_HOLD_HELP_LEAD_LIFT="Lift the hold so that member's helper agents can continue."
-# H11: {member} is the member's cleaned display name, or "Member <id>" when it has none.
-MMRY_HOLD_LEAD_HELD_SUFFIX=" is on hold. Its helper agents take no further action until you lift the hold."
+# H11: {member} is the member's cleaned display name, or "Member <id>" when it has none. The held line is
+# cmo-mmry's F5 (v1.39/wording-34465-hold-cmo.md): it says only what the lead's side knows, since the
+# member's plugin applies the hold on its next check. The lifted line is unchanged.
+MMRY_HOLD_LEAD_HELD_SUFFIX=" is on hold until you lift it. It is told on its next check, and the roster shows it as on hold."
 MMRY_HOLD_LEAD_LIFTED_PREFIX="Hold lifted. "
 MMRY_HOLD_LEAD_LIFTED_SUFFIX="'s helper agents can continue."
 # H17 (1E): a lift when the member is not held (the service answers outcome NotHeld), instead of H11's
