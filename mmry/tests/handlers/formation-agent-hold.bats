@@ -478,3 +478,88 @@ _mcp_call() {  # tool, arguments JSON
     [ ! -e "$m" ] || { echo "marker kept: $out"; return 1; }
     [[ "$out" == *"$H5"* ]] || { echo "$out"; return 1; }
 }
+
+# ---------------------------------------------------------------------------------------------
+# cmo-mmry's build-phase strings (wording-34465-34434-cmo.md section 1E)
+# ---------------------------------------------------------------------------------------------
+
+H17_SUFFIX=" is not on hold, so there was nothing to lift."
+H18="There is no current member with that id in this Formation. Nothing was changed."
+H9_CODEX="MMRY AI cannot stop your helper agents from here in Codex. Stop any that should not finish in the Codex window."
+
+_roster_avail() {  # availability word, heldSince (a quoted time or null)
+    local now; now="$(date -u +%Y-%m-%dT%H:%M:%S)"
+    printf '{"formation":{"id":4242,"objective":"o","status":"Active"},"members":[{"id":12,"sessionId":null,"role":"Lead","displayName":"Lead","assignment":null,"progress":null,"leftDate":null,"availability":null},{"id":31,"sessionId":"%s","role":"Wingman","displayName":"Seat B","assignment":null,"progress":null,"leftDate":null,"availability":"%s","availabilitySince":"%s","heldSince":%s}]}' \
+        "$SID" "$1" "$now" "$2"
+}
+
+@test "AH-42 roster (1E): a held member that is idle and ready reads 'idle, on hold', never 'ready'" {
+    _fake_service
+    export FAKE_ROSTER_BODY
+    FAKE_ROSTER_BODY="$(_roster_avail "idle and ready" '"2026-11-29T09:00:00"')"
+    run bash "$HH/formation-roster.sh"
+    _end_service
+    [[ "$output" == *"Availability: idle, on hold."* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"ready, on hold"* ]] || { echo "$output"; return 1; }
+}
+
+@test "AH-43 roster (1E): idle and ready with no hold keeps its word; another held state keeps its word" {
+    _fake_service
+    export FAKE_ROSTER_BODY
+    FAKE_ROSTER_BODY="$(_roster_avail "idle and ready" null)"
+    run bash "$HH/formation-roster.sh"
+    [[ "$output" == *"Availability: idle and ready."* ]] || { _end_service; echo "$output"; return 1; }
+    FAKE_ROSTER_BODY="$(_roster_avail "no recent activity" '"2026-11-29T09:00:00"')"
+    run bash "$HH/formation-roster.sh"
+    _end_service
+    [[ "$output" == *"Availability: no recent activity, on hold."* ]] || { echo "$output"; return 1; }
+}
+
+@test "AH-44 lead (H17): a lift the service answers NotHeld says there was nothing to lift, not 'Hold lifted'" {
+    _fake_service
+    export FAKE_HOLD_BODY='{"formationId":4242,"memberId":7,"displayName":"Seat C","held":false,"heldSince":null,"outcome":"NotHeld","noticeSent":false}'
+    run bash "$HH/formation-hold.sh" hold lift 7
+    _end_service
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$output" = "Seat C${H17_SUFFIX}" ] || { echo "$output"; return 1; }
+}
+
+@test "AH-45 lead (H17): a lift the service answers Lifted keeps H11's lifted line" {
+    _fake_service
+    export FAKE_HOLD_BODY='{"formationId":4242,"memberId":7,"displayName":"Seat C","held":false,"heldSince":null,"outcome":"Lifted","noticeSent":true}'
+    run bash "$HH/formation-hold.sh" hold lift 7
+    _end_service
+    [ "$output" = "Hold lifted. Seat C's helper agents can continue." ] || { echo "$output"; return 1; }
+}
+
+@test "AH-46 lead (H18): a member id that is not a current member prints the service's sentence" {
+    _fake_service
+    export FAKE_HOLD_CODE=404 FAKE_HOLD_BODY='{"error":"'"$H18"'"}'
+    run bash "$HH/formation-hold.sh" hold 99
+    _end_service
+    [ "$status" -ne 0 ] || { echo "$output"; return 1; }
+    [ "$output" = "$H18" ] || { echo "$output"; return 1; }
+}
+
+@test "AH-47 Codex stop-agents (H9-Codex): H4, then the named limit; no TaskStop and no claim of a stop" {
+    local m="$TMPDIR/.mmry-hold-conv-hold-$$" r="$TMPDIR/.mmry-holdstop-conv-hold-$$"
+    run env MMRY_HOST=codex CODEX_SESSION_ID="conv-hold-$$" CODEX_HOME="$TEST_TMPDIR/codexhome" \
+        bash "$HH/formation-hold.sh" stop-agents
+    local held=0; [ -f "$m" ] && held=1
+    rm -f "$m" "$r"
+    [ "$status" -eq 0 ] && [ "$held" -eq 1 ] || { echo "status $status held $held: $output"; return 1; }
+    [ "$output" = "$H4 $H9_CODEX" ] || { echo "$output"; return 1; }
+    [[ "$output" != *TaskStop* ]] || { echo "$output"; return 1; }
+}
+
+@test "AH-48 the usage line hands each host its own commands: slash commands on Claude Code, tools on Codex" {
+    run bash "$HH/formation-hold.sh"
+    [ "$status" -ne 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"/mmry:formation hold lift <memberId>"* ]] || { echo "$output"; return 1; }
+    run env MMRY_HOST=codex CODEX_SESSION_ID="conv-hold-$$" CODEX_HOME="$TEST_TMPDIR/codexhome" bash "$HH/formation-hold.sh"
+    [[ "$output" != *"/mmry:"* ]] || { echo "$output"; return 1; }
+    local t
+    for t in formation_hold formation_resume formation_stop_agents formation_hold_member; do
+        [[ "$output" == *"the mmry_plugin $t tool"* ]] || { echo "missing $t: $output"; return 1; }
+    done
+}

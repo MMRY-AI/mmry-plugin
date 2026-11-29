@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-hold-$s\" ] || [ -f \"$d/.mmry-holdstop-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-hold-* \"$d\"/.mmry-holdstop-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" --session-start; fi; exit 0' mmry-hold-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh\"",
+            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-hold-$s\" ]; then m=1; fi; if [ -f \"$d/.mmry-holdstop-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-hold-* \"$d\"/.mmry-holdstop-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" --session-start; fi; exit 0' mmry-hold-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh\"",
             "timeout": 10
           }
         ]

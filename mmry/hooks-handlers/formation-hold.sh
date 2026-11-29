@@ -216,14 +216,16 @@ fi
 # ---- The commands -------------------------------------------------------------------------------
 HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _h_words
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-host.sh"
 
+# Each host is handed the command it can use: the slash commands on Claude Code, the mmry_plugin
+# tools on Codex (codex-customer-strings.bats, "every formation handler hands each host a command").
 _h_usage() {
-    echo "Usage: /mmry:formation hold | /mmry:formation resume | /mmry:formation stop-agents | /mmry:formation hold <memberId> | /mmry:formation hold lift <memberId>"
+    echo "Usage: $(mmry_host_formation_ref hold) | $(mmry_host_formation_ref resume) | $(mmry_host_formation_ref stop-agents) | $(mmry_host_formation_ref hold '<memberId>') | $(mmry_host_formation_ref hold lift '<memberId>')"
 }
 
 _h_own_sid() {
-    # shellcheck source=/dev/null
-    source "${HANDLER_DIR}/lib-host.sh"
     _h_sid="$(mmry_session_id)"
     if ! _h_sid_ok "$_h_sid"; then
         echo "This session has no id MMRY AI can use, so its helper agents cannot be held from here. Nothing was changed."
@@ -256,8 +258,9 @@ case "$_h_mode" in
         printf '0\n' > "$_h_dir/.mmry-holdstop-$_h_sid"
         if [[ "${MMRY_HOST:-}" == "codex" ]]; then
             # Codex: how a conversation stops its own sub-agents is what the probe measures (M6). Until
-            # then the helpers are held, and nothing is said about stopping them.
-            printf '%s\n' "$MMRY_HOLD_HELD"
+            # then the helpers are held (H4) and the limit is named (cmo-mmry 1E, H9-Codex): nothing
+            # is claimed stopped, and the person is told to stop them in the Codex window.
+            printf '%s %s\n' "$MMRY_HOLD_HELD" "$MMRY_HOLD_CODEX_CANNOT_STOP"
         else
             printf '%s\n' "$MMRY_HOLD_STOP_INSTRUCTION"
         fi
@@ -321,7 +324,12 @@ if (( ok == 0 )); then
     [[ -n "$server_said" ]] || server_said="${MMRY_RESPONSE:-}"
     case "$code" in
         400|403|409) echo "Refused. $(clean "$server_said")" ;;
-        404) echo "Formation ${formation_id} no longer exists, or it belongs to another account. Nothing was changed." ;;
+        # 404 carries H18 when the member id is not a current member; the Formation itself not being
+        # found is the service's short "Formation not found.", which is said in full here instead.
+        404) case "$server_said" in
+                 *"current member"*) clean "$server_said"; echo ;;
+                 *) echo "Formation ${formation_id} no longer exists, or it belongs to another account. Nothing was changed." ;;
+             esac ;;
         *)   echo "The hold did not answer (HTTP ${code}), so nothing is confirmed. Check $(mmry_host_formation_ref roster) before trying again." ;;
     esac
     exit 1
@@ -335,7 +343,15 @@ name="$(clean "$name")"
 name="${name#"${name%%[! ]*}"}"; name="${name%"${name##*[! ]}"}"
 [[ -n "$name" ]] || name="Member ${_h_member}"
 
-if [[ -n "$_h_lift" ]]; then
+outcome=""
+if [[ -n "${MMRY_JQ:-}" && -n "${MMRY_RESPONSE:-}" ]]; then
+    outcome="$(printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r '.outcome // empty' 2>/dev/null | tr -d '\r' || true)"
+fi
+
+if [[ -n "$_h_lift" && "$outcome" == "NotHeld" ]]; then
+    # H17: there was no hold, so nothing changed and no notice went to the member.
+    printf '%s%s\n' "$name" "$MMRY_HOLD_LEAD_NOT_HELD_SUFFIX"
+elif [[ -n "$_h_lift" ]]; then
     printf '%s%s%s\n' "$MMRY_HOLD_LEAD_LIFTED_PREFIX" "$name" "$MMRY_HOLD_LEAD_LIFTED_SUFFIX"
 else
     printf '%s%s\n' "$name" "$MMRY_HOLD_LEAD_HELD_SUFFIX"

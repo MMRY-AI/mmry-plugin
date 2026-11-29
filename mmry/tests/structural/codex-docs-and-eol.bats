@@ -446,6 +446,13 @@ _codex_tree() {
             progress-limit)
                 grep -q "\`formation_progress_limit\`" "$skill" || missing="${missing} progress_limit(tool)"
                 ! grep -q "formation-progress-limit.sh" "$skill" || missing="${missing} progress-limit(script-named)" ;;
+            # #34465: hold is four tools: formation_hold, formation_resume, formation_stop_agents, and the
+            # lead's formation_hold_member (one script, formation-hold.sh, serves all four).
+            hold)
+                for v in hold resume stop_agents hold_member; do
+                    grep -q "\`formation_${v}\`" "$skill" || missing="${missing} ${v}(tool)"
+                done
+                ! grep -q "formation-hold.sh" "$skill" || missing="${missing} hold(script-named)" ;;
             *)
                 grep -q "formation-${op}.sh" "$skill" || missing="${missing} ${op}" ;;
         esac

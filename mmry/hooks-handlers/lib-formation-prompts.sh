@@ -114,9 +114,13 @@ def mmry_availability_suffix:
         | (if $t == null then null else (((now - $t) / 60) | floor) end) as $m
         # 34465 (DD-218): cmo-mmry H15, on hold beside the word while the lead holds the helpers of the
         # member (heldSince set), as in Availability: working, on hold, for 3 minutes. The same text as
-        # MMRY_HOLD_ROSTER_SUFFIX below; formation-agent-hold.bats AH-38 pins it.
-        | "  Availability: " + $w
-          + (if (.heldSince // null) != null then ", on hold" else "" end)
+        # MMRY_HOLD_ROSTER_SUFFIX below; formation-agent-hold.bats AH-38 pins it. The 1E refinement:
+        # a held member that is idle and ready reads "idle, on hold", because a held member is not
+        # offered queued work, so "ready" would mislead (AH-42). Every other word keeps itself.
+        | ((.heldSince // null) != null) as $held
+        | "  Availability: "
+          + (if $held and $w == "idle and ready" then "idle" else $w end)
+          + (if $held then ", on hold" else "" end)
           + (if $m == null or $m < 1 then "" else ", for " + ($m | mmry_duration_words) end)
           + "."
       end;
@@ -176,12 +180,18 @@ MMRY_HOLD_REFUSAL_A="This step was not run because the member that started you h
 MMRY_HOLD_STILL_RUNNING_PREFIX="Your helper agents were asked to stop. Still running: "
 MMRY_HOLD_NONE_RUNNING="None of your helper agents are running."
 MMRY_HOLD_CANNOT_STOP="Your helper agents could not be stopped from here. Type /tasks in this window to stop them."
+# H9-Codex (1E), printed after H4 by stop-agents on Codex until the probe measures how Codex stops
+# sub-agents (M6). It names the limit, as Seat E's J-019@codex line requires.
+MMRY_HOLD_CODEX_CANNOT_STOP="MMRY AI cannot stop your helper agents from here in Codex. Stop any that should not finish in the Codex window."
 MMRY_HOLD_HELP_LEAD_HOLD="Put a member's helper agents on hold until you lift it. Only the lead can."
 MMRY_HOLD_HELP_LEAD_LIFT="Lift the hold so that member's helper agents can continue."
 # H11: {member} is the member's cleaned display name, or "Member <id>" when it has none.
 MMRY_HOLD_LEAD_HELD_SUFFIX=" is on hold. Its helper agents take no further action until you lift the hold."
 MMRY_HOLD_LEAD_LIFTED_PREFIX="Hold lifted. "
 MMRY_HOLD_LEAD_LIFTED_SUFFIX="'s helper agents can continue."
+# H17 (1E): a lift when the member is not held (the service answers outcome NotHeld), instead of H11's
+# lifted line. {member} as in H11.
+MMRY_HOLD_LEAD_NOT_HELD_SUFFIX=" is not on hold, so there was nothing to lift."
 MMRY_HOLD_NOTICE_HOLD="HOLD. The lead has paused your helper agents. They take no further action until the lead lifts the hold. Carry on with your own work and report to the lead."
 MMRY_HOLD_NOTICE_LIFT="HOLD LIFTED. The lead has lifted the hold. Your helper agents can continue."
 MMRY_HOLD_NOT_LEAD="Only the lead of this Formation, from its own session, can hold a member. Nothing was changed."

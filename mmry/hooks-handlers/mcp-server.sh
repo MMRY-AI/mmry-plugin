@@ -391,7 +391,7 @@ MMRY_MCP_TOOLS='[
     "title": "Stop your helper agents",
     "description": "Stop the helper agents you started, then show what is still running.",
     "inputSchema": {"type": "object", "properties": {}},
-    "annotations": {"title": "Stop your helper agents", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+    "annotations": {"title": "Stop your helper agents", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "formation_hold_member",
@@ -515,6 +515,9 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    elif $n == "formation_queue_list" then ["formation-queue.sh", "list"]
    elif $n == "formation_queue_take" then ["formation-queue.sh", "take", (int("piece_id") | need("piece_id"))]
    # 34465 (DD-218): hold, resume and stop the helpers of this conversation; the lead holds a member.
+   # None of the four is destructive (cmo-mmry 2026-11-29): a hold is lifted with one call, and on
+   # Codex formation_stop_agents only holds and names the limit until the probe measures how Codex
+   # stops sub-agents, so it ends nothing. A tool that really stops agents goes to cmo-mmry first.
    elif $n == "formation_hold" then ["formation-hold.sh", "hold"]
    elif $n == "formation_resume" then ["formation-hold.sh", "resume"]
    elif $n == "formation_stop_agents" then ["formation-hold.sh", "stop-agents"]
