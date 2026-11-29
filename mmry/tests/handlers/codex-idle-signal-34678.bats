@@ -28,6 +28,8 @@
 #   CI5  not in a Formation: nothing is sent
 #   CI6  control: Claude Code's idle watch still sends idle=1 (QH17 and QH18 stay as they are)
 #   CI7  the Stop check is held inside the registered Codex Stop budget
+#   CI8  pin: a Codex Stop that meets the Formation upgrade refusal keeps the membership, so the member's
+#        next prompt check says the sentence (the Stop has no channel to say it)
 
 load '../helpers/test-helper'
 
@@ -57,8 +59,13 @@ case "$method $url" in
     "GET "*/transmissions/sent*) resp='{"formationId":45,"member":true,"messages":[]}' ;;
     "GET "*/transmissions*) resp="${FAKE_BODY:-[]}" ;;
 esac
+code=200
+if [[ -n "${FAKE_REFUSE:-}" && "$url" == */api/formations/* ]]; then
+    code=403
+    resp='{"error":"Formation is an upgrade this account does not have yet, and an account administrator can add it on the account page at mmryai.com/account.","detail":null,"code":"formation_upgrade_required"}'
+fi
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
-printf '200'
+printf '%s' "$code"
 exit 0
 FAKECURL
     chmod +x "$BIN/curl"
@@ -225,4 +232,16 @@ _last_seen() { bash "$HH/formation-state.sh" get "$SID" | tr -d '\r'; }
     maxt="$(_checks | sed -n 's/.*--max-time \([0-9]*\)$/\1/p' | head -1)"
     [[ "$maxt" =~ ^[0-9]+$ ]] || { echo "no request limit seen: $(_checks)"; return 1; }
     (( maxt + 4 < budget )) || { echo "request limit ${maxt}s leaves no room in the ${budget}s registration"; return 1; }
+}
+
+@test "CI8 pin: a Codex Stop that meets the upgrade refusal keeps the membership, and the next prompt says the sentence" {
+    # Green on arrival (no Stop check before the change). Red if: the Codex Stop check clears the local
+    # membership on the refusal (the client's clear, or formation-check's own), so nobody is ever told.
+    _member
+    FAKE_REFUSE=1 _codex_hook Stop formation-check "$(_fixture main-stop)"
+    [ "$status" -eq 0 ] || { echo "status ${status}"; return 1; }
+    [[ "$output" != *"Formation is an upgrade"* ]] || { echo "the Stop printed the sentence, which Codex does not deliver: ${output}"; return 1; }
+    [[ "$(_last_seen)" == "45 "* ]] || { echo "the Stop cleared the membership: [$(_last_seen)]"; return 1; }
+    FAKE_REFUSE=1 _codex_hook UserPromptSubmit formation-check "$(_codex_prompt)"
+    [[ "$output" == *"Formation is an upgrade this account does not have yet"* ]] || { echo "the next prompt did not say it: ${output}"; return 1; }
 }
