@@ -8,6 +8,9 @@
 # prints it verbatim from the take answer, so it has no copy here. The busy sentences (W8) are the
 # server's too; the copy below is only the fallback when a busy answer carries no readable sentence.
 
+# The repository convention (structural/file-integrity.bats); every file that sources this one runs it.
+set -euo pipefail
+
 # The help line (the CMO's help-page sentence for formation-queue), on the command page (Claude Code)
 # and in the Codex skill. TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex'
 # joins this line (the CMO's {CODEX: and Codex} placeholder, left out until then).
