@@ -1079,7 +1079,7 @@ _poll_once() {
     # person. The Stop wake (asyncRewake, exit 2) cannot carry one: a named limit.
     # #34434 (DD-217): the service's UNREAD MESSAGE notice (no sender) also gives the person cmo-mmry's
     # approved line, one per member line that has the fixed shape and names an app: "MMRY AI Formation:
-    # {member} ({app} on {machine}) has not picked up its work for {duration}. Type any message, such as
+    # {member} ({app} on >>> {machine} <<<) has not picked up its work for {duration}. Type any message, such as
     # continue, in that window." (or "({app})" with no machine). The member and machine pass through
     # mmry_name_label. Any other line, the "that member's window" variant included, gives no person line.
     # Claude Code only, as above; Codex has no person channel and the lead relays the notice.
@@ -1131,7 +1131,7 @@ _poll_once() {
             | ((.name // "") | mmry_name_label) as $n
             | ((.machine // "") | mmry_name_label) as $m
             | "MMRY AI Formation: " + (if $n != "" then $n else "Member " + .id end)
-              + " (" + .app + (if $m != "" then " on " + $m else "" end) + ")"
+              + " (" + .app + (if $m != "" then " on >>> " + $m + " <<<" else "" end) + ")"
               + " has not picked up its work for " + .dur + ". Type any message, such as continue, in that window.";
         def sender:
             if (.senderMemberID // null) != null then

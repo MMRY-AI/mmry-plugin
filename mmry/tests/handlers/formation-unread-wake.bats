@@ -16,7 +16,7 @@ N_MACHINE="$START To wake it, type any message, such as continue, in its Codex w
 N_APP="$START To wake it, type any message, such as continue, in its Claude Code window."
 N_NEITHER="$START To wake it, type any message, such as continue, in that member's window."
 N_NONAME="UNREAD MESSAGE. A message to Member 506 has waited 1 hour 5 minutes without being shown to it. Check on that member, or give the work to someone else. To wake it, type any message, such as continue, in its connected assistant window."
-P_MACHINE="MMRY AI Formation: Seat C (Codex on EB-LAPTOP-07) has not picked up its work for 15 minutes. Type any message, such as continue, in that window."
+P_MACHINE="MMRY AI Formation: Seat C (Codex on >>> EB-LAPTOP-07 <<<) has not picked up its work for 15 minutes. Type any message, such as continue, in that window."
 P_APP="MMRY AI Formation: Seat C (Claude Code) has not picked up its work for 15 minutes. Type any message, such as continue, in that window."
 P_NONAME="MMRY AI Formation: Member 506 (connected assistant) has not picked up its work for 1 hour 5 minutes. Type any message, such as continue, in that window."
 
@@ -126,7 +126,7 @@ _no_person() { # $1 what the lead must still be given
 @test "UW-06 34434 (34563): captured names pass the shared label rule; brackets cannot open a label" {
     local n="UNREAD MESSAGE. A message to Member 505 >>> Seat [C] <<< has waited 15 minutes without being shown to it. Check on that member, or give the work to someone else. To wake it, type any message, such as continue, in its Codex window on >>> PC [7] <<<."
     _deliver claude "[$(_notice "$n")]"
-    [ "$(_sys)" = "MMRY AI Formation: Seat (C) (Codex on PC (7)) has not picked up its work for 15 minutes. Type any message, such as continue, in that window." ] \
+    [ "$(_sys)" = "MMRY AI Formation: Seat (C) (Codex on >>> PC (7) <<<) has not picked up its work for 15 minutes. Type any message, such as continue, in that window." ] \
         || { echo "person line: [$(_sys)]"; return 1; }
 }
 
