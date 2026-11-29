@@ -1231,7 +1231,7 @@ _mmry_request() {
         # Only a first 429 with a wait inside the cap is sent again (see WAIT AS TOLD, ONCE above).
         [[ "$http_code" == "429" && "$attempt" == "1" ]] || break
         _mmry_retry_after_v "$tmp_hdr" "$MMRY_RESPONSE"
-        [[ -n "$_MMRY_RETRY_AFTER" && "${#_MMRY_RETRY_AFTER}" -le 6 ]] || break
+        [[ -n "$_MMRY_RETRY_AFTER" ]] || _MMRY_RETRY_AFTER=1
         (( 10#$_MMRY_RETRY_AFTER >= 1 && 10#$_MMRY_RETRY_AFTER <= retry_cap )) || break
         sleep "$(( 10#$_MMRY_RETRY_AFTER ))"
         : > "$tmp_hdr"
