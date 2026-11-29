@@ -535,6 +535,91 @@ _show_host() {
     done
 }
 
+# ---------------------------------------------------------------- QH17, QH18 round 3 (A2): the own-session-idle signal
+#
+# The lead's ruling (about 6:07 AM PT, 2026-11-29): the offer and the take need the member's OWN session idle,
+# not only the helper mark. The plugin says so on its message check: the idle watch, which Claude Code starts
+# at the member's own Stop, asks with idle=1; the prompt and after-tool checks never do; and once the member's
+# own session has had a prompt or a tool call since its turn ended, no idle-mode poll says idle again until
+# its next Stop. The server offers a helper-marked member only on an idle=1 check (FormationOwnSessionIdle).
+
+_qh_directed() {
+    printf '[{"transmissionID":951,"senderRole":null,"senderSessionID":null,"senderUserID":null,"recipientMemberID":505,"content":"QUEUED WORK FOR YOU. a test line","sentDate":"2026-11-29T09:05:00"}]'
+}
+
+_qh_check() {
+    # $1 host (claude|codex), $2 hook event, $3 response body, $4 extra payload fields (",\"source\":\"compact\"")
+    local payload
+    payload="$(printf '{"session_id":"%s","hook_event_name":"%s"%s}' "$CLAUDE_SESSION_ID" "$2" "${4:-}")"
+    local hostenv=(env -u MMRY_HOST)
+    [[ "$1" == "codex" ]] && hostenv=(env MMRY_HOST=codex CODEX_SESSION_ID="$CLAUDE_SESSION_ID")
+    PATH="${bin}:${PATH}" FAKE_CODE=200 FAKE_BODY="$3" FAKE_URL_LOG="$urls" \
+        MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+        MMRY_FORMATION_LISTEN_MINUTES=1 MMRY_IDLE_POLL_SECONDS=2 MMRY_IDLE_POLL_INTERVAL=1 \
+        run "${hostenv[@]}" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "${HANDLERS}/formation-check.sh"
+}
+
+_qh_polls() { tr -d '\r' < "$urls" | grep ' http://fake.invalid/api/formations/45/transmissions?' || true; }
+
+@test "QH17 (round 3, A2): the member's own idle watch (Stop) asks with idle=1; its prompt and after-tool checks never do, on Claude Code or Codex" {
+    # Seen red: no check sent idle=1, so the server could not tell a member's idle session from a working one.
+    # Mutation: drop the idle marker from formation-check.sh (or from the client), and this goes red.
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh17-urls"
+    : > "$urls"
+    _qh_check claude Stop "$(_qh_directed)"
+    [[ -n "$(_qh_polls)" ]] || { echo "the idle watch made no poll: $(cat "$urls")"; return 1; }
+    [[ "$(_qh_polls)" == *"&idle=1"* ]] || { echo "idle watch: $(_qh_polls)"; return 1; }
+    [[ "$(_qh_polls)" != *"tool=1"* ]] || { echo "idle watch sent the tool marker: $(_qh_polls)"; return 1; }
+    local host event
+    for host in claude codex; do
+        for event in UserPromptSubmit PostToolUse; do
+            : > "$urls"
+            _qh_check "$host" "$event" '[]'
+            [[ -n "$(_qh_polls)" ]] || { echo "${host} ${event}: no poll: $(cat "$urls")"; return 1; }
+            [[ "$(_qh_polls)" != *"idle="* ]] || { echo "${host} ${event} said idle: $(_qh_polls)"; return 1; }
+        done
+    done
+}
+
+@test "QH18 (round 3, A2): after a prompt of the member's own session, a re-armed watch never says idle; the member's next Stop does" {
+    # A compaction mid-turn re-arms a watch (SessionStart "compact") while the member is working. Its polls must
+    # not say idle. Seen red: the Stop below sent no idle=1. Mutation: send idle=1 on every idle-mode poll,
+    # ignoring the member's own prompt and tool events since its turn ended, and the re-armed case goes red.
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh18-urls"
+    : > "$urls"
+    _qh_check claude UserPromptSubmit '[]'
+    : > "$urls"
+    _qh_check claude SessionStart '[]' ',"source":"compact"'
+    [[ -n "$(_qh_polls)" ]] || { echo "the re-armed watch made no poll: $(cat "$urls")"; return 1; }
+    [[ "$(_qh_polls)" != *"idle="* ]] || { echo "a working member's re-armed watch said idle: $(_qh_polls)"; return 1; }
+    # The member's own Stop: its turn ended, so its idle watch says idle again.
+    : > "$urls"
+    _qh_check claude Stop "$(_qh_directed)"
+    [[ "$(_qh_polls)" == *"&idle=1"* ]] || { echo "after its own Stop: $(_qh_polls)"; return 1; }
+}
+
+@test "QH17 (round 3, A2): the client's sixth argument 1 adds &idle=1 last; anything else adds nothing" {
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh17c-urls"
+    local out arg
+    for arg in 1 "" yes; do
+        : > "$urls"
+        PATH="${bin}:${PATH}" FAKE_CODE=200 FAKE_BODY='[]' FAKE_URL_LOG="$urls" \
+            MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+            bash -c 'unset MMRY_HOST; source "$1/mmry-client.sh"; mmry_get_formation_transmissions 45 s-1 "" "" "" "$2"' _ "$HANDLERS" "$arg" >/dev/null 2>&1 || true
+        out="$(tr -d '\r' < "$urls")"
+        if [[ "$arg" == "1" ]]; then
+            [[ "$out" == 'GET http://fake.invalid/api/formations/45/transmissions?sessionId=s-1&idle=1' ]] || { echo "1: $out"; return 1; }
+        else
+            [[ "$out" == 'GET http://fake.invalid/api/formations/45/transmissions?sessionId=s-1' ]] || { echo "${arg}: $out"; return 1; }
+        fi
+    done
+}
+
 # ---------------------------------------------------------------- QH14..QH16 F1: the mark never outlives the helper
 
 # A fake SERVICE, not only a fake curl: it keeps the helper mark in ${FAKE_STATE}/mark. A helper PUT
