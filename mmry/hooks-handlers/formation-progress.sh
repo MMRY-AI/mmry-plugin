@@ -59,7 +59,9 @@ while [[ $# -gt 0 ]]; do
 done
 set -- ${positional[@]+"${positional[@]}"}
 if [[ "$work_bad" -eq 1 ]]; then
-    echo "Usage: $(mmry_host_formation_ref progress '<Accepted|Done|Blocked|Abandoned|Free> "optional note" --work <n>'). --work <n>: ${MMRY_FORMATION_WORK_HELP} Nothing was sent."
+    # cmo-mmry K11 (wording-drafts-34682-cmo.md), then the existing usage line on the next line.
+    echo "--work needs a positive whole number: the work number shown as work: in your assignment. Nothing was sent."
+    echo "Usage: $(mmry_host_formation_ref progress '<Accepted|Done|Blocked|Abandoned|Free> "optional note" --work <n>')."
     exit 1
 fi
 
