@@ -1,6 +1,6 @@
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <pieceId>` | `/mmry:formation queue decline <pieceId>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <pieceId>` | `/mmry:formation queue decline <pieceId>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation hold` | `/mmry:formation resume` | `/mmry:formation stop-agents` | `/mmry:formation hold <memberId>` | `/mmry:formation hold lift <memberId>`
 
 ## What This Does
 
@@ -655,6 +655,26 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress-limit.sh" [<minute
 progress-limit <minutes> sets how long a member with an assignment can go without progress before the lead is told, from 5 to 1440 minutes (5 by default). Use progress-limit default to go back to 5, or progress-limit alone to see the current limit.
 
 Any member can read the limit. Only the lead of this Formation, the person who created it, or an account administrator can set it; the server refuses anybody else and says so. **Report what the script prints**: the limit as it now stands, or the server's reason for refusing.
+
+### hold, resume and stop-agents
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh" hold
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh" resume
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh" stop-agents
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh" hold <memberId>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh" hold lift <memberId>
+```
+
+- `/mmry:formation hold`: Pause the helper agents you started. They take no further action until you resume them.
+- `/mmry:formation resume`: Let your paused helper agents continue.
+- `/mmry:formation stop-agents`: Stop the helper agents you started, then show what is still running.
+- `/mmry:formation hold <member>`: Put a member's helper agents on hold until you lift it. Only the lead can.
+- `/mmry:formation hold lift <member>`: Lift the hold so that member's helper agents can continue.
+
+**Report what the script prints.** A hold pauses only the helper agents this session started; this session keeps working, talking and reporting. After `stop-agents`, do what the printed instruction says: stop each helper agent that is still running with the TaskStop tool, and never say they stopped. If there is no TaskStop tool, tell the person what the instruction says to tell them. What is still running is shown when the turn ends.
+
+The lead's hold and lift are refused for anyone but the lead of this Formation, from its own session; report the refusal as printed. The held member's roster entry shows "on hold" until the lead lifts it.
 
 ### status
 

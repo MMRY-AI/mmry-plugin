@@ -683,6 +683,8 @@ mmry_host_tool_ref() {
         formation_idle_limit) ;;
         # #34089: the Formation's progress limit.
         formation_progress_limit) ;;
+        # #34465: the hold on helper agents, and the lead's hold on a member.
+        formation_hold|formation_resume|formation_stop_agents|formation_hold_member) ;;
         *) return 1 ;;
     esac
     printf 'the mmry_plugin %s tool%s' "$tool" "${1:+ $1}"
@@ -709,6 +711,18 @@ _mmry_host_formation_tool() {
         idle-limit) mmry_host_tool_ref formation_idle_limit ;;
         # #34089: the Formation's progress limit.
         progress-limit) mmry_host_tool_ref formation_progress_limit ;;
+        # #34465: hold (this conversation's helpers, or with a member id the lead's hold), resume, stop-agents.
+        hold)
+            if (( $# == 0 )); then
+                mmry_host_tool_ref formation_hold
+            elif [[ "$1" == "lift" ]]; then
+                mmry_host_tool_ref formation_hold_member "with member_id (from the roster) and lift true"
+            else
+                mmry_host_tool_ref formation_hold_member "with member_id (from the roster)"
+            fi
+            ;;
+        resume) mmry_host_tool_ref formation_resume ;;
+        stop-agents) mmry_host_tool_ref formation_stop_agents ;;
         roster) mmry_host_tool_ref formation_roster ;;
         status) mmry_host_tool_ref formation_status ;;
         # #31789: the lead's operations are tools too. The example a usage line carries survives,

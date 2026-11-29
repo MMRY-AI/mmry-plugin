@@ -68,6 +68,10 @@ Formation is an upgrade to your MMRY AI plan. If your account does not have it, 
 - **Turn down the queued piece you were offered.** It goes back to the queue for the next member. (formation_queue_decline)
 - **Read or set how many minutes a member of this Formation can have no work before the lead is reminded.** Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 1 to 1440 minutes; leave it unset for the default of 5. (formation_idle_limit)
 - **Read or set how many minutes a member with an assignment can go without progress before the lead is told.** Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 5 to 1440 minutes; leave it unset for the default of 5. (formation_progress_limit)
+- **Pause the helper agents you started.** They take no further action until you resume them. (formation_hold)
+- **Let your paused helper agents continue.** (formation_resume)
+- **Stop the helper agents you started, then show what is still running.** (formation_stop_agents)
+- **Put a member's helper agents on hold, or lift the hold.** While held, that member's helper agents take no further action; the member itself keeps working. Only the lead can, from its own session. (formation_hold_member)
 - Listing the Formations on your account and claiming an area to work on also work here, through MMRY's scripts. They have not been tested from Codex yet.
 
 ## Your Foundation directives
