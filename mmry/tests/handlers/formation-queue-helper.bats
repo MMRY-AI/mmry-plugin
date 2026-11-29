@@ -880,10 +880,15 @@ _helper_puts() { grep -c '/members/505/helper$' "${FAKE_STATE}/urls" || true; }
 @test "QH16: the member's own Stop is wired to the helper reconcile on Claude Code and Codex, behind the helpers gate" {
     run jq -r '.hooks.Stop[]?.hooks[]?.command' "${PLUGIN}/hooks/hooks.json"
     [[ "$output" == *'.mmry-helpers-'*'formation-helper.sh'*'reconcile'* ]] || { echo "Claude Code Stop: $output"; return 1; }
+    # Codex (#34678 codex-idle round 2): the reconcile runs inside the ONE Codex Stop handler, after the idle
+    # check (codex-hook.sh formation-check --then-helper-reconcile), never as its own Stop entry, because
+    # Codex starts a turn's Stop hooks at once. codex-hook.sh keeps the helpers gate (a helpers file).
     run jq -r '.hooks.Stop[]?.hooks[]? | (.command // "")' "${PLUGIN}/hooks/codex-hooks.json"
-    [[ "$output" == *'.mmry-helpers-'*'formation-helper reconcile'* ]] || { echo "Codex Stop: $output"; return 1; }
+    [[ "$output" == *'codex-hook.sh" formation-check --then-helper-reconcile'* ]] || { echo "Codex Stop: $output"; return 1; }
+    [[ "$output" != *'formation-helper reconcile'* ]] || { echo "Codex Stop still runs the reconcile on its own: $output"; return 1; }
     run jq -r '.hooks.Stop[]?.hooks[]? | (.commandWindows // "")' "${PLUGIN}/hooks/codex-hooks.json"
-    [[ "$output" == *'formation-helper reconcile'* ]] || { echo "Codex Stop (Windows): $output"; return 1; }
+    [[ "$output" == *'formation-check --then-helper-reconcile'* ]] || { echo "Codex Stop (Windows): $output"; return 1; }
+    grep -q '\.mmry-helpers-\*' "${PLUGIN}/hooks-handlers/codex-hook.sh" || { echo "codex-hook.sh lost the helpers gate"; return 1; }
     # The existing first Codex Stop entry stays the waiting answer.
     run jq -r '.hooks.Stop[0].hooks[0].command' "${PLUGIN}/hooks/codex-hooks.json"
     [[ "$output" == *'formation-waiting --answer-hook'* ]] || { echo "$output"; return 1; }

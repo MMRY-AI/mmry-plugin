@@ -323,7 +323,7 @@ mutate "a command bypasses the codex entry point" hooks/codex-hooks.json \
   structural/codex-manifest.bats "routes through codex-hook.sh"
 
 mutate "the formation check on Stop is given a poller's budget" hooks/codex-hooks.json \
-  "i = s.index('\"Stop\": ['); j = s.index('\"timeout\": 15', i); s = s[:j] + '\"timeout\": 300' + s[j + len('\"timeout\": 15'):]" \
+  "i = s.index('\"Stop\": ['); j = s.index('\"timeout\": 35', i); s = s[:j] + '\"timeout\": 300' + s[j + len('\"timeout\": 35'):]" \
   structural/codex-manifest.bats "on Stop is one synchronous check"
 
 mutate "additionalContextLimit is emitted" hooks/codex-hooks.json \

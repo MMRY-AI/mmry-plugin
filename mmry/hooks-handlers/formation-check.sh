@@ -684,8 +684,10 @@ case "$mode" in
     prompt|start) _fc_budget=15; _fc_request=6 ;;
     tool)         _fc_budget=15; _fc_request=3 ;;
 esac
-# #34678: Codex's one-shot Stop check, on its codex-hooks.json Stop budget. It holds the end of the member's
-# turn, so its request is as short as the after-tool check's.
+# #34678: Codex's one-shot Stop check, on a 15-second share of the one Codex Stop handler's 35 seconds
+# (round 2: codex-hook.sh runs the helper reconcile AFTER this check, in the same hook, so its clear can
+# never reach the service before this idle=1). It holds the end of the member's turn, so its request is as
+# short as the after-tool check's.
 [[ -n "$_fc_codex_stop" ]] && { _fc_budget=15; _fc_request=3; }
 _fc_deadline=$(( _fc_budget - _fc_reserve ))
 
