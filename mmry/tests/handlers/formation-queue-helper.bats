@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 # #34678 (DD-209 in MMRY-AI/mmry): a member may take queued work while its own work runs in a helper.
 #
-# WRITTEN IN THE LIGHT PHASE (2026-11-28) AND NOT YET RUN. Each case fails on develop: there is no
-# formation-helper.sh, no SubagentStart entry, no helper call in mmry-client.sh, no confirmation line in
-# formation-queue.sh and no help line.
+# WRITTEN IN THE LIGHT PHASE (2026-11-28), RUN AND BUILT AGAINST IN BUILD PHASE 2. Each case fails on
+# develop: there is no formation-helper.sh, no SubagentStart entry, no helper call in mmry-client.sh, no
+# confirmation line in formation-queue.sh and no help line. THE LIVE CODEX SubagentStart PROBE HAS NOT
+# RUN: it is booked for a later session with Eric. Until then Codex is wired both ways (QH2 and QH2b).
 #
 # WHERE THE RULES LIVE. The server decides who may take (usp_Mnemo_TakeFormationQueuePiece, migration 109)
 # and whose helper state may be set (only the member itself, from its own session). This file proves the
@@ -24,7 +25,13 @@
 #   QH7  the take succeeds for a helper-running member on Claude Code and on Codex, and prints the server's
 #        confirmation verbatim with the safety line.
 #   QH8  a member without the helper mark is refused with the server's sentence, byte for byte, exit 1.
-#   QH9  the help line (TODO-CMO W4) is on the command page and in the Codex skill, once each.
+#   QH9  the help line (the CMO's help-page sentence) is on the command page and in the Codex skill, once
+#        each.
+#   QH2b Codex: a helper's first tool-stamp (agent_id present) also sets the helper state, once per agent.
+#   QH10 Free while the member's only open work runs in its helper: the approved answer, nothing sent.
+#   QH11 a progress report refused as busy (409, W8) is retried once; still busy, W8 and a failed exit.
+#   QH12 the roster and status show the Q1 availability word, which carries a comma.
+#   QH13 a member holding two pieces shows the service's two work lines (Q2) on the roster and status.
 
 setup() {
     HANDLERS="${BATS_TEST_DIRNAME}/../../hooks-handlers"
@@ -118,7 +125,11 @@ _run_queue_codex() {
     [[ "$output" == *'formation-helper.sh'*'start'* ]] || { echo "SubagentStart: $output"; return 1; }
     run jq -r '.hooks.SubagentStop[]?.hooks[]?.command' "$hooks"
     [[ "$output" == *'formation-helper.sh'*'stop'* ]] || { echo "SubagentStop: $output"; return 1; }
-    [[ "$output" == *'formation-waiting.sh'*'--answer-hook'* ]] || { echo "the waiting clear is gone: $output"; return 1; }
+    # The existing waiting clear names --answer-hook inside its gate, before the script path, so the two
+    # are checked apart (the light phase's single ordered pattern could never match the unchanged entry).
+    [[ "$output" == *'formation-waiting.sh'* && "$output" == *'--answer-hook'* ]] || { echo "the waiting clear is gone: $output"; return 1; }
+    run jq -r '.hooks.SubagentStop | length' "$hooks"
+    [[ "$output" == "2" ]] || { echo "SubagentStop entries: $output"; return 1; }
 }
 
 @test "QH2: Codex wires SubagentStop to the helper stop and SubagentStart to the helper start (SubagentStart firing unmeasured; see the header)" {
@@ -266,11 +277,215 @@ _taken() {
 
 # ---------------------------------------------------------------- QH9 the help line
 
-@test "QH9: the helper help line (TODO-CMO W4) is on the command page and in the Codex skill, once each" {
+@test "QH9: the helper help line is on the command page and in the Codex skill, once each" {
     local page="${PLUGIN}/commands/formation.md" skill="${PLUGIN}/skills-codex/memory-system/SKILL.md"
     [ -n "$MMRY_QUEUE_HELPER_HELP" ]
     run grep -cF -- "$MMRY_QUEUE_HELPER_HELP" "$page"
     [[ "$output" == "1" ]] || { echo "command page: $output"; return 1; }
     run grep -cF -- "$MMRY_QUEUE_HELPER_HELP" "$skill"
     [[ "$output" == "1" ]] || { echo "Codex skill: $output"; return 1; }
+}
+
+# ---------------------------------------------------------------- QH2b the Codex fallback: the first helper tool-stamp
+
+_stamp_payload() {
+    # $1 agent_id: a helper's real tool call (PostToolUse), with the parent's session id.
+    printf '{"session_id":"%s","hook_event_name":"PostToolUse","agent_id":"%s","agent_type":"general-purpose","tool_name":"Bash","tool_input":{"command":"echo helper-work"}}' "$CLAUDE_SESSION_ID" "$1"
+}
+
+_run_check() {
+    # $1 host ("codex" or "claude"), $2 agent_id
+    local hostenv=(env -u MMRY_HOST)
+    [[ "$1" == "codex" ]] && hostenv=(env MMRY_HOST=codex CODEX_SESSION_ID="$CLAUDE_SESSION_ID")
+    _stamp_payload "$2" > "${BATS_TEST_TMPDIR}/payload.json"
+    PATH="${bin}:${PATH}" FAKE_ROSTER="$(_roster Wingman)" FAKE_BODY='{}' FAKE_URL_LOG="${BATS_TEST_TMPDIR}/urls" FAKE_BODY_LOG="${BATS_TEST_TMPDIR}/body" \
+        MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+        run "${hostenv[@]}" bash -c 'bash "$1" < "$2" 2>&1' _ "${HANDLERS}/formation-check.sh" "${BATS_TEST_TMPDIR}/payload.json"
+}
+
+@test "QH2b: Codex: a helper's first tool-stamp also sets the helper state, once per agent_id; Claude Code does not" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    local urls="${BATS_TEST_TMPDIR}/urls" body="${BATS_TEST_TMPDIR}/body"
+    : > "$urls"; : > "$body"
+    _run_check codex agentC1
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    run cat "$urls"
+    [[ "$output" == *"POST http://fake.invalid/api/formations/45/tool-stamp?sessionId=${CLAUDE_SESSION_ID}"* ]] || { echo "no stamp: $output"; return 1; }
+    [[ "$output" == *"PUT http://fake.invalid/api/formations/45/members/505/helper"* ]] || { echo "no helper call: $output"; return 1; }
+    run grep -c '"running":true' "$body"
+    [[ "$output" == "1" ]] || { echo "body: $(cat "$body")"; return 1; }
+    run cat "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"
+    [[ "$output" == "agentC1" ]] || { echo "set: $output"; return 1; }
+    # The same helper's next stamp: the stamp only.
+    : > "$urls"
+    _run_check codex agentC1
+    run grep -c '/helper' "$urls"
+    [[ "$output" == "0" ]] || { echo "a second stamp set it again: $(cat "$urls")"; return 1; }
+    # Control: on Claude Code SubagentStart is measured, so the stamp path sets nothing.
+    rm -f "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"; : > "$urls"
+    _run_check claude agentK1
+    run grep -c '/helper' "$urls"
+    [[ "$output" == "0" ]] || { echo "Claude Code stamp set it: $(cat "$urls")"; return 1; }
+    run grep -c '/tool-stamp' "$urls"
+    [[ "$output" == "1" ]] || { echo "Claude Code stamp missing: $(cat "$urls")"; return 1; }
+}
+
+# ---------------------------------------------------------------- QH10 Free while the only open work runs in the helper
+
+# A fake whose writes answer FAKE_CODES in turn (one code per write, the last repeated), so a busy answer
+# can be followed by a success. GET answers FAKE_ROSTER.
+_seq_curl_dir() {
+    local dir="${BATS_TEST_TMPDIR}/seq-bin"
+    mkdir -p "$dir"
+    cat > "${dir}/curl" <<'FAKECURL'
+#!/usr/bin/env bash
+out=""; prev=""; url=""; method="GET"
+for arg in "$@"; do
+    [[ "$prev" == "-o" ]] && out="$arg"
+    [[ "$prev" == "-X" ]] && method="$arg"
+    [[ "$arg" == http* ]] && url="$arg"
+    prev="$arg"
+done
+printf '%s %s\n' "$method" "$url" >> "$FAKE_URL_LOG"
+if [[ "$method" == "GET" ]]; then
+    [[ -n "$out" ]] && printf '%s' "$FAKE_ROSTER" > "$out"
+    printf '200'
+    exit 0
+fi
+n=0
+[[ -f "${FAKE_URL_LOG}.n" ]] && n="$(cat "${FAKE_URL_LOG}.n")"
+echo $(( n + 1 )) > "${FAKE_URL_LOG}.n"
+read -r -a codes <<< "$FAKE_CODES"
+i=$n
+(( i < ${#codes[@]} )) || i=$(( ${#codes[@]} - 1 ))
+code="${codes[$i]}"
+if [[ "$code" == "409" ]]; then body="${FAKE_BUSY_BODY:-}"; else body="${FAKE_OK_BODY:-}"; fi
+[[ -n "$out" ]] && printf '%s' "$body" > "$out"
+printf '%s' "$code"
+exit 0
+FAKECURL
+    chmod +x "${dir}/curl"
+    printf '%s' "$dir"
+}
+
+_progress() {
+    # $1 host (claude|codex), then the formation-progress.sh arguments
+    local host="$1"; shift
+    local hostenv=(env -u MMRY_HOST)
+    [[ "$host" == "codex" ]] && hostenv=(env MMRY_HOST=codex CODEX_SESSION_ID="$CLAUDE_SESSION_ID")
+    PATH="${bin}:${PATH}" MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" MMRY_PROGRESS_BUSY_PAUSE=0 \
+        run "${hostenv[@]}" bash "${HANDLERS}/formation-progress.sh" "$@"
+}
+
+_helper_roster() {
+    # This session is member 505; its foreground work ended Done and its helper-lane piece is open
+    # ($1 overrides the helper piece's progress and closedDate, for the control).
+    local helper="${1:-\"progress\":\"Accepted\",\"closedDate\":null}"
+    printf '{"formation":{"id":45,"status":"Active"},"members":[{"id":11,"sessionId":null,"role":"Lead","leftDate":null},{"id":505,"sessionId":"%s","role":"Wingman","assignment":"Port the roster tests","progress":"Done","leftDate":null,"work":[{"id":41,"memberId":505,"description":"Port the roster tests","foreground":true,"progress":"Done","closedDate":"2026-11-28T09:00:00"},{"id":40,"memberId":505,"description":"Run the migration rehearsal","foreground":false,%s}]}]}' \
+        "$CLAUDE_SESSION_ID" "$helper"
+}
+
+@test "QH10: Free while the member's only open work runs in its helper: the approved answer, nothing sent, on Claude Code and Codex" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_seq_curl_dir)"
+    local host urls
+    for host in claude codex; do
+        urls="${BATS_TEST_TMPDIR}/urls-${host}"; : > "$urls"
+        FAKE_URL_LOG="$urls" FAKE_ROSTER="$(_helper_roster)" FAKE_CODES="200" _progress "$host" free
+        [ "$status" -eq 0 ] || { echo "${host}: $output"; return 1; }
+        [[ "$(printf '%s' "$output" | tr -d '\r')" == "$MMRY_FORMATION_FREE_HELPER" ]] || { echo "${host}: $output"; return 1; }
+        run grep -c '^PUT ' "$urls"
+        [[ "$output" == "0" ]] || { echo "${host} sent: $(cat "$urls")"; return 1; }
+    done
+    # Control: with no open helper-lane work the member keeps today's no-work sentence.
+    urls="${BATS_TEST_TMPDIR}/urls-none"; : > "$urls"
+    FAKE_URL_LOG="$urls" FAKE_ROSTER="$(_helper_roster '"progress":"Done","closedDate":"2026-11-28T09:00:00"')" FAKE_CODES="200" _progress claude free
+    [[ "$(printf '%s' "$output" | tr -d '\r')" == "You have no work, so you are already free. Nothing was changed." ]] || { echo "$output"; return 1; }
+}
+
+# ---------------------------------------------------------------- QH11 a busy progress report is retried once
+
+_ok_progress() {
+    printf '{"id":505,"sessionId":"%s","role":"Wingman","assignment":"Run the migration rehearsal","progress":"Done","leftDate":null}' "$CLAUDE_SESSION_ID"
+}
+
+@test "QH11: a report refused as busy is retried once and applied: exactly two PUTs, on Claude Code and Codex" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_seq_curl_dir)"
+    local host urls
+    for host in claude codex; do
+        urls="${BATS_TEST_TMPDIR}/urls-${host}"; : > "$urls"; rm -f "${urls}.n"
+        FAKE_URL_LOG="$urls" FAKE_ROSTER="$(_roster Wingman)" FAKE_CODES="409 200" \
+            FAKE_BUSY_BODY="{\"error\":\"${MMRY_PROGRESS_BUSY}\"}" FAKE_OK_BODY="$(_ok_progress)" _progress "$host" Done
+        [ "$status" -eq 0 ] || { echo "${host}: $output"; cat "$urls"; return 1; }
+        [[ "$output" == *"is now recorded as Done"* ]] || { echo "${host}: $output"; return 1; }
+        run grep -c '^PUT http://fake.invalid/api/formations/45/members/505/progress' "$urls"
+        [[ "$output" == "2" ]] || { echo "${host} PUTs: $(cat "$urls")"; return 1; }
+    done
+}
+
+@test "QH11: a report still busy after the one retry prints W8 and fails, so the member resends: exactly two PUTs" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_seq_curl_dir)"
+    local host urls
+    for host in claude codex; do
+        urls="${BATS_TEST_TMPDIR}/urls-${host}"; : > "$urls"; rm -f "${urls}.n"
+        FAKE_URL_LOG="$urls" FAKE_ROSTER="$(_roster Wingman)" FAKE_CODES="409 409" \
+            FAKE_BUSY_BODY="{\"error\":\"${MMRY_PROGRESS_BUSY}\"}" FAKE_OK_BODY="$(_ok_progress)" _progress "$host" Done
+        [ "$status" -ne 0 ] || { echo "${host}: exit 0: $output"; return 1; }
+        [[ "$(printf '%s' "$output" | tr -d '\r')" == "$MMRY_PROGRESS_BUSY" ]] || { echo "${host}: $output"; return 1; }
+        run grep -c '^PUT ' "$urls"
+        [[ "$output" == "2" ]] || { echo "${host} PUTs: $(cat "$urls")"; return 1; }
+    done
+}
+
+# ---------------------------------------------------------------- QH12 the Q1 availability word; QH13 the Q2 work lines
+
+_avail_roster() {
+    # $1 the availability of member 505, $2 its workLines JSON (or null)
+    local since
+    since="$(date -u -d '-4 minutes' +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -v-4M +%Y-%m-%dT%H:%M:%S)"
+    printf '{"formation":{"id":45,"status":"Active","objective":"Ship"},"members":[{"id":11,"sessionId":null,"role":"Lead","leftDate":null,"email":"lead@test.mnemo"},{"id":505,"sessionId":"%s","role":"Wingman","leftDate":null,"email":"m@test.mnemo","assignment":"Port the roster tests","progress":"Accepted","availability":"%s","availabilitySince":"%s","workLines":%s}]}' \
+        "$CLAUDE_SESSION_ID" "$1" "$since" "${2:-null}"
+}
+
+_show() {
+    # $1 roster|status
+    local script="formation-roster.sh"
+    [[ "$1" == "status" ]] && script="formation-status.sh"
+    PATH="${bin}:${PATH}" MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+        run env -u MMRY_HOST bash "${HANDLERS}/${script}"
+}
+
+@test "QH12: the roster and status show the Q1 word; a word with other punctuation is still not shown" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    local view re='Availability: idle and ready, with work in its helper, for [45] minutes\.'
+    for view in roster status; do
+        FAKE_ROSTER="$(_avail_roster 'idle and ready, with work in its helper')" _show "$view"
+        [[ "$output" =~ $re ]] || { echo "${view}: $output"; return 1; }
+        FAKE_ROSTER="$(_avail_roster 'idle and ready; with work')" _show "$view"
+        [[ "$output" != *"Availability: idle and ready; with work"* ]] || { echo "${view} showed punctuation: $output"; return 1; }
+    done
+}
+
+@test "QH13: a member holding two pieces shows the service's two work lines under it on the roster and status; absent reads as before" {
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    local wl='["Work: >>> Port the roster tests <<<","In its helper: >>> Run the migration rehearsal <<<"]'  # not "lines": bats run sets that
+    local view out with
+    for view in roster status; do
+        FAKE_ROSTER="$(_avail_roster 'working' "$wl")" _show "$view"
+        with="$(printf '%s' "$output" | tr -d '\r')"
+        [[ "$with" == *$'\n'"    Work: >>> Port the roster tests <<<"$'\n'"    In its helper: >>> Run the migration rehearsal <<<"* ]] || { echo "${view}: $with"; return 1; }
+        FAKE_ROSTER="$(_avail_roster 'working')" _show "$view"
+        out="$(printf '%s' "$output" | tr -d '\r')"
+        [[ "$out" != *"In its helper:"* && "$out" != *"    Work: >>>"* ]] || { echo "${view} absent: $out"; return 1; }
+        # Exactly the two lines are the difference.
+        [[ "$(diff <(printf '%s\n' "$out") <(printf '%s\n' "$with") | grep -c '^>')" == "2" ]] || { echo "${view} diff: $(diff <(printf '%s\n' "$out") <(printf '%s\n' "$with"))"; return 1; }
+        # Three entries are not shown.
+        FAKE_ROSTER="$(_avail_roster 'working' '["a1x","b1x","c1x"]')" _show "$view"
+        [[ "$output" != *"    a1x"* ]] || { echo "${view} three: $output"; return 1; }
+    done
 }

@@ -99,6 +99,9 @@ rem hooks/codex-hooks.json carries the identical gate the formation-check entrie
 rem raise, formation-waiting with no second argument; any other formation-waiting entry keeps its own
 rem gate.
 if /i "%~1"=="formation-waiting" if "%~2"=="" goto :formation_gate
+rem #34678: the helper start (Codex SubagentStart) has work only for a Formation member, so it takes the
+rem same gate.
+if /i "%~1"=="formation-helper" if /i "%~2"=="start" goto :formation_gate
 if /i not "%~1"=="formation-check" goto :after_formation_gate
 :formation_gate
 set "MMRY_MEMBER="

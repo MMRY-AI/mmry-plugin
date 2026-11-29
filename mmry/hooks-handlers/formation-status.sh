@@ -68,7 +68,8 @@ lines="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r --arg sid "$session_id
        else "You are member \($me.id), shown to the others as \($me.role // "Member") \($me.id), because this session has no name." end),
       "Members:",
       ((.members // []) | sort_by(.leftDate != null, .id) | .[]
-       | mmry_member_line + mmry_lead_state_suffix + mmry_progress_suffix + mmry_availability_suffix + (if .leftDate == null then "" else "   (has left)" end)),
+       | (mmry_member_line + mmry_lead_state_suffix + mmry_progress_suffix + mmry_availability_suffix + (if .leftDate == null then "" else "   (has left)" end)),
+         mmry_work_lines),
       (if mmry_roster_has_availability then $footer else empty end)
 ' 2>/dev/null || true)"
 
