@@ -200,7 +200,7 @@ _piece() {
         grep -qF -- "$line" "$page" || { echo "command page lacks: $line"; return 1; }
         grep -qF -- "$line" "$skill" || { echo "Codex skill lacks: $line"; return 1; }
     done
-    grep -qF 'formation-queue.sh" take <pieceId>' "$page"
+    grep -qF 'formation-queue.sh" take <piece>' "$page"
     grep -qF '`formation_queue_take`' "$skill"
 }
 

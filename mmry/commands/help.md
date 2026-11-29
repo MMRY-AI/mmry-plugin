@@ -47,8 +47,10 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation status` shows which Formation this session is in.
   - `/mmry:formation queue add "description" [--host <host>]`: Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.
   - `/mmry:formation queue list`: Show the queue: each piece, the host it needs, and who took it and when.
-  - `/mmry:formation queue take <pieceId>`: Take the queued piece you were offered. It becomes your assignment.
-  - `/mmry:formation queue decline <pieceId>`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
+  - `/mmry:formation queue take <piece>`: Take the queued piece you were offered. It becomes your assignment.
+  - `/mmry:formation queue decline <piece>`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
+  - `/mmry:formation queue withdraw <piece>`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
+  - `/mmry:formation queue done <piece>`: Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can.
   - `/mmry:formation idle-limit [<minutes>|default]`: idle-limit <minutes> sets how long a member of this Formation can have no work before the lead is reminded, from 1 to 1440 minutes (5 by default). Use idle-limit default to go back to 5, or idle-limit alone to see the current limit.
   - `/mmry:formation progress-limit [<minutes>|default]`: progress-limit <minutes> sets how long a member with an assignment can go without progress before the lead is told, from 5 to 1440 minutes (5 by default). Use progress-limit default to go back to 5, or progress-limit alone to see the current limit.
 - `/mmry:database <subcommand>` starts and uses a database in your AI database. Asking in plain words does the same. The subcommands:
