@@ -512,8 +512,7 @@ case "$cmd" in
     work)
         # #34682: "formationId memberId workNo" for this session's current work, or nothing.
         mmry_formation_work_read "${2:-}" || exit 0
-        printf '%s %s %s
-' "$MMRY_FS_WORK_FORMATION" "$MMRY_FS_WORK_MEMBER" "$MMRY_FS_WORK_NO"
+        printf '%s %s %s\n' "$MMRY_FS_WORK_FORMATION" "$MMRY_FS_WORK_MEMBER" "$MMRY_FS_WORK_NO"
         exit 0
         ;;
     sweep)
