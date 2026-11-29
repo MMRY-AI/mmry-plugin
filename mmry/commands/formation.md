@@ -1,6 +1,6 @@
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <pieceId>` | `/mmry:formation queue decline <pieceId>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <pieceId>` | `/mmry:formation queue decline <pieceId>` | `/mmry:formation queue withdraw <pieceId>` | `/mmry:formation queue done <pieceId>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]`
 
 ## What This Does
 
@@ -629,12 +629,16 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" add "<description
 bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" list
 bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" take <pieceId>
 bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" decline <pieceId>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" withdraw <pieceId>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" done <pieceId>
 ```
 
 - `add`: Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.
 - `list`: Show the queue: each piece, the host it needs, and who took it and when.
 - `take`: Take the queued piece you were offered. It becomes your assignment.
 - `decline`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
+- `withdraw`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
+- `done`: Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can.
 
 <!-- TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex' joins the next line (#34678). -->
 A member whose work is running in a helper agent, and whose own window is free, also counts as idle and ready, so it can be offered one more piece. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, and a connected assistant tells MMRY AI when its work is running in a helper.

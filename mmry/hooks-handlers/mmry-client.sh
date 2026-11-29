@@ -2190,6 +2190,20 @@ mmry_decline_formation_queue_piece() {
 }
 # ---- end #33849 ---------------------------------------------------------------------------------
 
+# #34680 (DD-210 in MMRY-AI/mmry). The lead, from its own session, withdraws a piece (a member holding it is
+# told) or marks it done. The server decides who may; the body carries only the session.
+mmry_withdraw_formation_queue_piece() {
+    # Usage: mmry_withdraw_formation_queue_piece FORMATION_ID SESSION_ID PIECE_ID
+    local formation_id="$1" session_id="$2" piece_id="$3"
+    _mmry_request POST "/api/formations/${formation_id}/queue/${piece_id}/withdraw" "$(_mmry_build_json "sessionId" "$session_id")"
+}
+
+mmry_done_formation_queue_piece() {
+    # Usage: mmry_done_formation_queue_piece FORMATION_ID SESSION_ID PIECE_ID
+    local formation_id="$1" session_id="$2" piece_id="$3"
+    _mmry_request POST "/api/formations/${formation_id}/queue/${piece_id}/done" "$(_mmry_build_json "sessionId" "$session_id")"
+}
+
 mmry_set_formation_member_helper() {
     # Usage: mmry_set_formation_member_helper FORMATION_ID MEMBER_ID SESSION_ID true|false
     #

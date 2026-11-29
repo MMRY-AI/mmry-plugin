@@ -373,6 +373,28 @@ MMRY_MCP_TOOLS='[
     "annotations": {"title": "Decline a queued piece", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
+    "name": "formation_queue_withdraw",
+    "title": "Withdraw a queued piece",
+    "description": "Withdraw a piece in this Formation'"'"'s queue so it is not offered again. Only the lead can, from its own session. A member holding a withdrawn piece is told.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"piece_id": {"type": "integer", "description": "The piece id, from formation_queue_list."}},
+      "required": ["piece_id"]
+    },
+    "annotations": {"title": "Withdraw a queued piece", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_queue_done",
+    "title": "Mark a queued piece done",
+    "description": "Mark a piece in this Formation'"'"'s queue done when its work was finished another way, so it is not offered again. Only the lead can, from its own session.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"piece_id": {"type": "integer", "description": "The piece id, from formation_queue_list."}},
+      "required": ["piece_id"]
+    },
+    "annotations": {"title": "Mark a queued piece done", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
     "name": "formation_status",
     "title": "Show this conversation'"'"'s coordination group status",
     "description": "Show which formation this conversation is in, its own member id and name, and every member with its name beside its member id. Reading it also delivers anything waiting.",
@@ -480,6 +502,8 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    elif $n == "formation_queue_list" then ["formation-queue.sh", "list"]
    elif $n == "formation_queue_take" then ["formation-queue.sh", "take", (int("piece_id") | need("piece_id"))]
    elif $n == "formation_queue_decline" then ["formation-queue.sh", "decline", (int("piece_id") | need("piece_id"))]
+   elif $n == "formation_queue_withdraw" then ["formation-queue.sh", "withdraw", (int("piece_id") | need("piece_id"))]
+   elif $n == "formation_queue_done" then ["formation-queue.sh", "done", (int("piece_id") | need("piece_id"))]
    elif $n == "formation_roster" then ["formation-roster.sh"]
    elif $n == "formation_status" then ["formation-status.sh"]
    elif $n == "formation_leave" then ["formation-leave.sh"]
