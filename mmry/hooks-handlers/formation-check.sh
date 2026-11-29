@@ -1049,6 +1049,10 @@ _poll_once() {
     # the background. The sentence is held in lib-formation-prompts.sh and is passed to jq only on
     # Claude Code: on Codex it stays empty and nothing is added. The notice is the service's own
     # line (no sender), addressed to this session, and starts with the words below; a test pins them.
+    # #34465 (DD-218): the HOLD and HOLD LIFTED notices this session recognises, held once in
+    # lib-formation-prompts.sh, on both hosts.
+    # shellcheck source=/dev/null
+    source "${HANDLER_DIR}/lib-formation-prompts.sh" 2>/dev/null || true
     local bg_sentence="" assign_start="ASSIGNMENT. The formation lead has set what this session is working on."
     _mmry_host_resolve
     if [[ "$_MMRY_HOST_V" != "codex" ]]; then
@@ -1084,7 +1088,7 @@ _poll_once() {
         # shellcheck source=/dev/null
         source "${HANDLER_DIR}/lib-waiting-actions.sh" 2>/dev/null || true
     fi
-    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person=""
+    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" holdact=""
     {
         IFS= read -r -d '' count || true
         IFS= read -r -d '' directed_count || true
@@ -1095,7 +1099,8 @@ _poll_once() {
         IFS= read -r -d '' lines || true
         IFS= read -r -d '' wlines || true
         IFS= read -r -d '' person || true
-    } < <("$MMRY_JQ" -j --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
+        IFS= read -r -d '' holdact || true
+    } < <("$MMRY_JQ" -j --arg hn "${MMRY_HOLD_NOTICE_HOLD:-}" --arg ln "${MMRY_HOLD_NOTICE_LIFT:-}" --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
         def system: (.senderSessionID // null) == null and (.senderUserID // null) == null;
         def away: (.sentWhileAway // false) == true;
         def body: (.content // .topic // "") | mmry_text_clean;
@@ -1144,7 +1149,9 @@ _poll_once() {
                     | select(type == "number") | tostring] | join(",")),
               ([ .[] | select(waitnote | not) | render ] | join("\n")),
               ([ .[] | select(waitnote) | render ] | join("\n")),
-              (if $pon != "" then [ .[] | select(waitnote) | person ] | join("\n") else "" end)
+              (if $pon != "" then [ .[] | select(waitnote) | person ] | join("\n") else "" end),
+              ([ .[] | select(system and (.recipientMemberID // null) != null and (away | not)) | cbody
+                 | if $hn != "" and . == $hn then "hold" elif $ln != "" and . == $ln then "lift" else empty end ] | last // "")
             ] | map(gsub("\u0000"; "") + "\u0000") | .[]
         else empty end' <<< "$MMRY_RESPONSE" 2>/dev/null)
 
@@ -1164,6 +1171,11 @@ _poll_once() {
     if [[ -z "$lines" && -z "$wlines" ]]; then
         _release_mutex; return 1
     fi
+    # #34465 (DD-218): THE LEAD'S HOLD REACHES THIS SESSION'S HELPERS. The service writes the fixed HOLD
+    # or HOLD LIFTED notice (cmo-mmry H12, H13) as its own line (no sender) directed to this session; the
+    # jq pass above names the last of them in this batch, and only an exact match of the whole line. A
+    # member typing the same words has a sender and is never read for it; a broadcast has no recipient.
+    _fc_apply_hold "$holdact"
 
     # Whether to print the directed-message guidance at all. Printing it every time would train the
     # model to skim past it, and most batches contain no directed message.
@@ -1357,10 +1369,34 @@ _idle_sleep() {
 # formation ended. The local record would otherwise outlive the membership and keep the hooks' gate
 # open for this session. Only a record that still names the formation the service was asked about
 # is removed: a session that joined another formation while the question was in flight keeps that.
+# THE HOLD MARKER (#34465, DD-218 in MMRY-AI/mmry): .mmry-hold-<session>, read by formation-hold.sh's
+# PreToolUse gate. "hold" writes it as the lead's, unless this member already holds its own helpers
+# (that hold stays its own, so the lead's lift does not undo it). "lift" removes only the lead's.
+# Builtins and one rm; the id is used in a file name only when it is a plain one.
+_fc_hold_marker() {
+    case "${session_id:-}" in ""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) return 1 ;; esac
+    _fc_hm="${TMPDIR:-/tmp}/.mmry-hold-${session_id}"
+}
+_fc_apply_hold() {
+    [[ "${1:-}" == "hold" || "${1:-}" == "lift" ]] || return 0
+    _fc_hold_marker || return 0
+    local who=""
+    [[ -f "$_fc_hm" ]] && { IFS= read -r who < "$_fc_hm" || true; }
+    who="${who%$'\r'}"
+    if [[ "$1" == "hold" ]]; then
+        [[ "$who" == "self" ]] || printf 'lead\n' > "$_fc_hm" 2>/dev/null || true
+    elif [[ "$who" == "lead" ]]; then
+        rm -f "$_fc_hm" 2>/dev/null || true
+    fi
+    return 0
+}
+
 _fc_forget_membership() {
     mmry_formation_state_read "$session_id" || return 0
     [[ "$MMRY_FS_FORMATION" == "$formation_id" ]] || return 0
     rm -f "$MMRY_FS_PATH" 2>/dev/null || true
+    # #34465: the membership is over, so is any hold on this session's helpers.
+    if _fc_hold_marker; then rm -f "$_fc_hm" "${TMPDIR:-/tmp}/.mmry-holdstop-${session_id}" 2>/dev/null || true; fi
     return 0
 }
 

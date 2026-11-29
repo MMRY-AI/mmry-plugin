@@ -566,6 +566,16 @@ case "$HANDLER_NAME" in
         fi
         ( set +o posix; source "$TARGET" "$@" )
         ;;
+    formation-hold)
+        # #34465 (DD-218 in MMRY-AI/mmry). THE ONE HANDLER WHOSE EXIT 2 IS PASSED ON. The hold gate's
+        # output form on Codex is the switch in formation-hold.sh (MMRY_HOLD_CODEX_DEFAULT): json prints a
+        # PreToolUse deny and exits 0, like every other handler here; exit2 is the other form the Codex
+        # probe measures (M1), and it only means anything if Codex sees the 2. Any other code is
+        # discarded, as for every handler. The payload reaches the gate on this shell's own stdin.
+        bash "$TARGET" "$@"
+        _mmry_hold_rc=$?
+        if (( _mmry_hold_rc == 2 )); then exit 2; fi
+        ;;
     *)
         bash "$TARGET" "$@"
         ;;
