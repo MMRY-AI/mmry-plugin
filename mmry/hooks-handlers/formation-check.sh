@@ -471,13 +471,16 @@ if [[ -n "$hook_agent_id" ]]; then
         # it fires for a spawned agent is NOT measured (the probe is booked for a later session with Eric),
         # so the first helper tool-stamp of each agent_id also tells formation-helper.sh the helper started.
         # Idempotent: an agent_id already in this session's set costs one file read here and no process.
+        # TRIED ONCE (QA round 1, F3): formation-helper.sh records a lead's helper as lead:<id> and a refused
+        # one as notkept:<id>, and either counts as seen here, so neither pays a roster read per tool call.
         # W5 from formation-helper.sh (stderr) is passed on; nothing else is printed.
         if [[ "${MMRY_HOST:-}" == "codex" && "$hook_agent_id" =~ ^[A-Za-z0-9._-]{1,128}$ \
               && "$session_id" =~ ^[A-Za-z0-9._-]{1,128}$ && -f "${HANDLER_DIR}/formation-helper.sh" ]]; then
             _fc_seen=""
             if [[ -f "${MMRY_TMPDIR}/.mmry-helpers-${session_id}" ]]; then
                 while IFS= read -r _fc_h || [[ -n "$_fc_h" ]]; do
-                    [[ "${_fc_h%$'\r'}" == "$hook_agent_id" ]] && { _fc_seen=1; break; }
+                    _fc_h="${_fc_h%$'\r'}"; _fc_h="${_fc_h#lead:}"; _fc_h="${_fc_h#notkept:}"
+                    [[ "$_fc_h" == "$hook_agent_id" ]] && { _fc_seen=1; break; }
                 done < "${MMRY_TMPDIR}/.mmry-helpers-${session_id}"
             fi
             if [[ -z "$_fc_seen" ]]; then
@@ -1116,12 +1119,14 @@ _poll_once() {
     } < <("$MMRY_JQ" -j --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
         def system: (.senderSessionID // null) == null and (.senderUserID // null) == null;
         def away: (.sentWhileAway // false) == true;
-        def waitnote: system and (((.content // "") | tostring) | startswith("WAITING ON APPROVAL. "));
+        def body: (.content // .topic // "") | mmry_text_clean;
+        def cbody: (.content // "") | mmry_text_clean;
+        def waitnote: system and (cbody | startswith("WAITING ON APPROVAL. "));
         def listed($p; $w): ($p | test("^[a-z0-9]+$"))
             and ([$subs | split(";")[] | select(startswith($p + "= ")) | select(contains(" " + $w + " "))] | length) > 0;
         def interp($p): ($p | test("^[a-z0-9]+$")) and ($interps | contains(" " + $p + " "));
         def person:
-            (((.content // "") | tostring | split("\n")[0] | rtrimstr("\r"))
+            ((cbody | split("\n")[0])
              | capture("^WAITING ON APPROVAL\\. Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)?(?: \\((?<app>Claude Code|Codex)\\))? has been waiting since [0-9]{2}:[0-9]{2} UTC (?:for approval to run the script (?<file>[-A-Za-z0-9_.]{1,64}) with (?<sprog>[-A-Za-z0-9_.:]{1,64})|for approval to run an inline (?<iprog>[-A-Za-z0-9_.:]{1,64}) script|for approval to run (?<prog>[-A-Za-z0-9_.:]{1,64})(?: (?<sub>[a-z][a-z0-9-]{0,23}))?|for approval to use the (?<tool>[-A-Za-z0-9_.:]{1,64}) tool|on a permission prompt)\\.$")?)
             | "MMRY AI Formation: " + (if (.name // "") != "" then .name else "Member " + .id end)
               + (if (.app // "") != "" then " (" + .app + ")" else "" end)
@@ -1138,17 +1143,17 @@ _poll_once() {
             if (.senderMemberID // null) != null then
                 (if ((.senderName // "") | mmry_name_clean) != ""
                  then (.senderName | mmry_name_label) + " (" + (.senderMemberID | tostring) + ")"
-                 else (.senderRole // "Member") + " " + (.senderMemberID | tostring) end)
-            else (.senderRole // "Member") end;
+                 else ((.senderRole // "Member") | mmry_text_clean) + " " + (.senderMemberID | tostring) end)
+            else ((.senderRole // "Member") | mmry_text_clean) end;
         def render: (if system
                         then "  [MMRY] "
                         else "  [" + sender + "] "
                         end)
                        + (if away then "SENT WHILE YOU WERE AWAY: " else "" end)
                        + (if (.recipientMemberID // null) != null then "DIRECTED TO YOU: " else "" end)
-                       + ((.content // .topic // "") | tostring)
+                       + body
                        + (if $bg != "" and system and (.recipientMemberID // null) != null and (away | not)
-                             and (((.content // "") | tostring) | startswith($astart))
+                             and (cbody | startswith($astart))
                           then "\n  " + $bg else "" end);
         if type == "array" and length > 0 then
             [ (length | tostring),
@@ -1169,6 +1174,10 @@ _poll_once() {
     fi
     # The command substitution this replaced dropped trailing newlines; so does this. On Windows jq.exe
     # writes each newline as CRLF, so the CR before each dropped newline goes with it.
+    # jq.exe also writes each newline inside the text as CRLF. Fold those back to a newline here, in this
+    # shell, with no new process. Every CR in the content itself is already gone (mmry_text_clean, #34563).
+    lines="${lines//$'\r\n'/$'\n'}"
+    wlines="${wlines//$'\r\n'/$'\n'}"
     while [[ "$lines" == *$'\n' ]]; do lines="${lines%$'\n'}"; lines="${lines%$'\r'}"; done
     while [[ "$wlines" == *$'\n' ]]; do wlines="${wlines%$'\n'}"; wlines="${wlines%$'\r'}"; done
     person="${person//$'\r'/}"
@@ -1397,7 +1406,7 @@ _idle_confirmed_member() {
             member="${member%$'\r'}"
             if [[ "$member" == "true" ]]; then
                 _fc_idle_reminder="$("$MMRY_JQ" -r \
-                    'def clean: gsub("[\u0000-\u0008\u000b-\u001f\u007f-\u009f]"; ""); if type == "object" and (.idleReminder | type) == "object" and (.idleReminder.text | type) == "string" then (.idleReminder.text | clean | .[0:4000]) else empty end' \
+                    "${MMRY_JQ_NAME_DEFS:-}"'if type == "object" and (.idleReminder | type) == "object" and (.idleReminder.text | type) == "string" then (.idleReminder.text | mmry_text_clean | .[0:4000]) else empty end' \
                     <<< "${MMRY_RESPONSE:-}" 2>/dev/null || true)"
                 _fc_idle_reminder="$(printf '%s' "$_fc_idle_reminder" | LC_ALL=C tr -d '\000-\010\013-\037\177')"
                 return 0

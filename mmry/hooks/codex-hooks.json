@@ -130,6 +130,16 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'for f in \"${TMPDIR:-/tmp}\"/.mmry-helpers-*; do if [ -f \"$f\" ]; then exec sh \"$@\"; fi; done; exit 0' mmry-helper-gate \"${PLUGIN_ROOT}/hooks-handlers/codex-hook.sh\" formation-helper reconcile",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks-handlers\\codex-hook.cmd\" formation-helper reconcile",
+            "timeout": 35
+          }
+        ]
       }
     ],
     "SubagentStop": [
@@ -149,7 +159,7 @@
             "type": "command",
             "command": "sh -c 'for f in \"${TMPDIR:-/tmp}\"/.mmry-helpers-*; do if [ -f \"$f\" ]; then exec sh \"$@\"; fi; done; exit 0' mmry-helper-gate \"${PLUGIN_ROOT}/hooks-handlers/codex-hook.sh\" formation-helper stop",
             "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks-handlers\\codex-hook.cmd\" formation-helper stop",
-            "timeout": 15
+            "timeout": 35
           }
         ]
       }
@@ -161,7 +171,7 @@
             "type": "command",
             "command": "sh -c 'for f in \"${TMPDIR:-/tmp}\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then exec sh \"$@\"; fi; done; exit 0' mmry-formation-gate \"${PLUGIN_ROOT}/hooks-handlers/codex-hook.sh\" formation-helper start",
             "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks-handlers\\codex-hook.cmd\" formation-helper start",
-            "timeout": 15
+            "timeout": 35
           }
         ]
       }

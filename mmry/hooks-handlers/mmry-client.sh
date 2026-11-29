@@ -2582,6 +2582,8 @@ def mmry_name_clean: tostring | explode
 def mmry_u16cut($n): reduce explode[] as $c ({n: 0, o: [], stop: false};
     (if $c > 65535 then 2 else 1 end) as $w
     | if .stop or (.n + $w > $n) then .stop = true else .o += [$c] | .n += $w end) | .o | implode;
+def mmry_text_clean: tostring | explode
+    | map(select(. == 9 or . == 10 or (. >= 32 and . < 127) or . >= 160)) | implode;
 def mmry_name_label: mmry_name_clean | explode | map(if . == 91 then 40 elif . == 93 then 41 else . end) | implode | mmry_u16cut(100);
 def mmry_member_line: "  " + (.id | tostring) + "  "
     + (if ((.displayName // "") | mmry_name_clean) != "" then (.displayName | mmry_name_label) + "  " else "" end)
@@ -2594,6 +2596,24 @@ mmry_member_name_clean() {
     local raw="${1:-}" out=""
     [[ -n "$raw" && -n "${MMRY_JQ:-}" ]] || return 0
     out="$(printf '%s' "$raw" | "$MMRY_JQ" -R -r -s "${MMRY_JQ_NAME_DEFS} mmry_name_clean | mmry_u16cut(${MMRY_MEMBER_NAME_MAX})" 2>/dev/null || true)"
+    out="${out%$'\r'}"
+    printf '%s' "$out"
+}
+
+# mmry_text_clean (in MMRY_JQ_NAME_DEFS above) is the single rule for multi-line text a member or the
+# server wrote and the plugin shows (#34563): every C0 control but tab and newline goes, and so do DEL
+# and every C1 control. Carriage return goes too, so a CRLF line keeps its break and loses only the CR.
+# It is written by code point, with no regex backslashes, because MSYS can rewrite a backslash in a jq
+# program passed on the command line before jq.exe sees it. 34646 extends this same def; nothing else
+# should keep a cleaner of its own.
+#
+# Cleans text to one line and shortens it to whole characters, printing nothing when jq is missing.
+# Tab and newline become spaces; the cut is mmry_u16cut, so a character is never split.
+# Usage: mmry_text_clean_line "<text>" <max>
+mmry_text_clean_line() {
+    local raw="${1:-}" max="${2:-500}" out=""
+    [[ -n "$raw" && -n "${MMRY_JQ:-}" && "$max" =~ ^[0-9]+$ ]] || return 0
+    out="$(printf '%s' "$raw" | "$MMRY_JQ" -R -r -s "${MMRY_JQ_NAME_DEFS} mmry_text_clean | explode | map(if . == 9 or . == 10 then 32 else . end) | implode | mmry_u16cut(${max})" 2>/dev/null || true)"
     out="${out%$'\r'}"
     printf '%s' "$out"
 }
