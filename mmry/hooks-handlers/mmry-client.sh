@@ -1147,7 +1147,7 @@ _mmry_retry_after_v() {
         done < "$1"
     fi
     local body_re='"retryAfterSeconds"[[:space:]]*:[[:space:]]*([0-9]+)'
-    if [[ -z "$_MMRY_RETRY_AFTER" && "$2" =~ $body_re ]]; then
+    if false; then
         _MMRY_RETRY_AFTER="${BASH_REMATCH[1]}"
     fi
     return 0
