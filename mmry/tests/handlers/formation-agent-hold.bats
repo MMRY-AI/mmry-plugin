@@ -287,18 +287,18 @@ _fake_service() {
 
 _end_service() { bash "$HH/formation-state.sh" clear "$SID" >/dev/null 2>&1 || true; }
 
-@test "AH-25 lead: hold <member> sends PUT .../members/7/hold and prints H11 with the member's name" {
+@test "AH-25 lead: hold <memberId> sends PUT .../members/7/hold and prints H11 (F5) with the member's name" {
     _fake_service
     export FAKE_HOLD_BODY='{"id":7,"role":"Wingman","displayName":"Seat C","heldSince":"2026-11-29T09:00:00Z"}'
     run bash "$HH/formation-hold.sh" hold 7
     _end_service
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     grep -q '^PUT .*/api/formations/4242/members/7/hold' "$URLS" || { cat "$URLS"; return 1; }
-    [ "$output" = "Seat C is on hold. Its helper agents take no further action until you lift the hold." ] || { echo "$output"; return 1; }
+    [ "$output" = "Seat C is on hold until you lift it. It is told on its next check, and the roster shows it as on hold." ] || { echo "$output"; return 1; }
     [ ! -e "$MARKER" ] || { echo "the lead's own session was held"; return 1; }
 }
 
-@test "AH-26 lead: hold lift <member> sends DELETE and prints the lifted line; no name reads Member 7" {
+@test "AH-26 lead: hold lift <memberId> sends DELETE and prints the lifted line; no name reads Member 7" {
     _fake_service
     export FAKE_HOLD_BODY='{"id":7,"role":"Wingman","displayName":null,"heldSince":null}'
     run bash "$HH/formation-hold.sh" hold lift 7
@@ -662,4 +662,55 @@ _owner() { tr -d '\r\n' < "$1"; }
     [ ! -e "$MARKER" ] || { echo "marker kept after H13: $(_owner "$MARKER")"; return 1; }
     _gate "$AGENT"
     [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "$output"; return 1; }
+}
+
+# ---------------------------------------------------------------------------------------------
+# QA finding R1-1 (qa-34465-F.md): an explicit hold after stop-agents is the member's own hold, so
+# the Stop report's H8 branch (which removes only the stop hold stop-agents set for itself) must not
+# end it. hold turns a stop owner into self; lead and both stay as they are.
+# And cmo-mmry's settled wording (v1.39/wording-34465-hold-cmo.md): F9 <memberId> in both hold help
+# lines, and the server's sentence kept whole up to 300 characters (clean()).
+# ---------------------------------------------------------------------------------------------
+
+@test "AH-58 R1-1: stop-agents then hold, then a Stop report with nothing running keeps the hold as self" {
+    bash "$HH/formation-hold.sh" stop-agents >/dev/null
+    run bash "$HH/formation-hold.sh" hold
+    [ "$output" = "$H4" ] || { echo "$output"; return 1; }
+    [ "$(_owner "$MARKER")" = "self" ] || { echo "hold left the owner as $(_owner "$MARKER")"; return 1; }
+    run bash "$HH/formation-hold.sh" --stop-report <<< '{"session_id":"'"$SID"'","hook_event_name":"Stop","background_tasks":[]}'
+    [[ "$output" == *"$H8"* ]] || { echo "no H8: $output"; return 1; }
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "self" ] || { echo "the Stop report ended the member's own hold"; return 1; }
+    [ ! -e "$STOPREQ" ] || { echo "the stop request was kept"; return 1; }
+    _gate "$AGENT"
+    [ "$(_decision "$output")" = "deny" ] && [ "$(_deny_reason "$output")" = "$H6" ] || { echo "the helper passed: $output"; return 1; }
+    run bash "$HH/formation-hold.sh" resume
+    [ "$output" = "$H5" ] && [ ! -e "$MARKER" ] || { echo "resume did not end it: $output"; return 1; }
+}
+
+@test "AH-59 R1-1: hold leaves a lead or both owner as it is (only stop becomes self)" {
+    local o
+    for o in lead both; do
+        printf '%s\n' "$o" > "$MARKER"
+        run bash "$HH/formation-hold.sh" hold
+        [ "$output" = "$H4" ] && [ "$(_owner "$MARKER")" = "$o" ] || { echo "$o became $(_owner "$MARKER"): $output"; return 1; }
+    done
+}
+
+@test "AH-60 F9: both hold help lines take <memberId>, never <member>, in formation.md and help.md" {
+    local f
+    for f in "$PLUGIN_ROOT/commands/formation.md" "$PLUGIN_ROOT/commands/help.md"; do
+        grep -qF '`/mmry:formation hold <memberId>`: Put a member'"'"'s helper agents on hold until you lift it. Only the lead can.' "$f" || { echo "hold line in $f"; return 1; }
+        grep -qF '`/mmry:formation hold lift <memberId>`: Lift the hold so that member'"'"'s helper agents can continue.' "$f" || { echo "lift line in $f"; return 1; }
+        ! grep -qF 'hold <member>`' "$f" && ! grep -qF 'hold lift <member>`' "$f" || { echo "<member> left in $f"; return 1; }
+    done
+}
+
+@test "AH-61 clean(): a refusal sentence longer than 100 characters is printed whole, up to 300" {
+    _fake_service
+    local said="This Formation is busy, so the hold was not changed. Try again. Another change was being made to it at the same moment, so wait a little."
+    export FAKE_HOLD_CODE=409 FAKE_HOLD_BODY='{"error":"'"$said"'"}'
+    run bash "$HH/formation-hold.sh" hold 7
+    _end_service
+    [ "$status" -ne 0 ] || { echo "$output"; return 1; }
+    [ "$output" = "Refused. $said" ] || { echo "printed: $output"; return 1; }
 }
