@@ -107,6 +107,7 @@ tests/e2e/setup-join.bats
 tests/e2e/setup-unreachable.bats
 tests/e2e/setup_suite.bash
 tests/fixtures/formation-render-2.9.1.jq
+tests/fixtures/hold-fake-curl.sh
 tests/fixtures/self-update-2.15.2.sh
 tests/fixtures/session-init-2.15.2.sh
 tests/handlers/agent-name.bats
@@ -127,6 +128,7 @@ tests/handlers/database-command.bats
 tests/handlers/deactivate-memory.bats
 tests/handlers/entry-handlers.bats
 tests/handlers/entry-page-fit.bats
+tests/handlers/formation-agent-hold.bats
 tests/handlers/formation-free.bats
 tests/handlers/formation-held-refusal.bats
 tests/handlers/formation-list-privacy.bats
