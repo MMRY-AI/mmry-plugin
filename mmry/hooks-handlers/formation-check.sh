@@ -641,7 +641,7 @@ _fc_in_time() {
 # ask at all. The client reads MMRY_HTTP_CONNECT_TIMEOUT and MMRY_HTTP_MAX_TIME; they are not
 # exported, so nothing this check starts inherits them.
 _fc_limit_request() {
-    (( _fc_budget == 0 )) && return 0
+    (( _fc_budget == 0 )) && { MMRY_RETRY_AFTER_MAX=10; return 0; }
     local left=$(( _fc_deadline - SECONDS ))
     (( left >= 1 )) || return 1
     MMRY_HTTP_MAX_TIME=$_fc_request
