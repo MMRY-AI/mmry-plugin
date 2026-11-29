@@ -652,7 +652,7 @@ _fc_limit_request() {
     # and BOTH requests must fit before the deadline: cap + 2 x max_time <= left, never above the
     # client's default of 10, and 0 (wait for nothing) when they cannot. Not exported, like the two
     # limits above, so nothing this check starts inherits it.
-    MMRY_RETRY_AFTER_MAX=$(( left - 2 * MMRY_HTTP_MAX_TIME ))
+    export MMRY_RETRY_AFTER_MAX=$(( left - 2 * MMRY_HTTP_MAX_TIME ))
     (( MMRY_RETRY_AFTER_MAX < 0 )) && MMRY_RETRY_AFTER_MAX=0
     (( MMRY_RETRY_AFTER_MAX > 10 )) && MMRY_RETRY_AFTER_MAX=10
     return 0
