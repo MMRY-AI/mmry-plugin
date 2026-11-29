@@ -2564,8 +2564,7 @@ def mmry_name_clean: tostring | explode
 def mmry_u16cut($n): reduce explode[] as $c ({n: 0, o: [], stop: false};
     (if $c > 65535 then 2 else 1 end) as $w
     | if .stop or (.n + $w > $n) then .stop = true else .o += [$c] | .n += $w end) | .o | implode;
-def mmry_text_clean: tostring | explode
-    | map(select(. == 9 or . == 10 or (. >= 32 and . < 127) or . >= 160)) | implode;
+def mmry_text_clean: tostring;
 def mmry_name_label: mmry_name_clean | explode | map(if . == 91 then 40 elif . == 93 then 41 else . end) | implode | mmry_u16cut(100);
 def mmry_member_line: "  " + (.id | tostring) + "  "
     + (if ((.displayName // "") | mmry_name_clean) != "" then (.displayName | mmry_name_label) + "  " else "" end)
