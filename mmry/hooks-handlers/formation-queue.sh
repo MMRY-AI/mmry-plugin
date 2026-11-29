@@ -15,10 +15,10 @@
 #
 # Usage: formation-queue.sh add "<description>" [--host codex|claude-code]
 #        formation-queue.sh list
-#        formation-queue.sh take <pieceId>
-#        formation-queue.sh decline <pieceId>
-#        formation-queue.sh withdraw <pieceId>   (#34680: the lead takes a piece off the queue; a holder is told)
-#        formation-queue.sh done <pieceId>       (#34680: the lead marks a piece done; a holder is told)
+#        formation-queue.sh take <piece>
+#        formation-queue.sh decline <piece>
+#        formation-queue.sh withdraw <piece>   (#34680: the lead takes a piece off the queue; a holder is told)
+#        formation-queue.sh done <piece>       (#34680: the lead marks a piece done; a holder is told)
 set -euo pipefail
 
 HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +33,7 @@ verb="${1:-}"
 shift || true
 
 usage() {
-    echo "Usage: $(mmry_host_formation_ref queue add '"<description>" [--host codex|claude-code]') | $(mmry_host_formation_ref queue list) | $(mmry_host_formation_ref queue take '<pieceId>') | $(mmry_host_formation_ref queue decline '<pieceId>') | $(mmry_host_formation_ref queue withdraw '<pieceId>') | $(mmry_host_formation_ref queue done '<pieceId>')"
+    echo "Usage: $(mmry_host_formation_ref queue add '"<description>" [--host codex|claude-code]') | $(mmry_host_formation_ref queue list) | $(mmry_host_formation_ref queue take '<piece>') | $(mmry_host_formation_ref queue decline '<piece>') | $(mmry_host_formation_ref queue withdraw '<piece>') | $(mmry_host_formation_ref queue done '<piece>')"
 }
 
 case "$verb" in

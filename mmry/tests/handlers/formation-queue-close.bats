@@ -48,7 +48,7 @@ setup() {
     W8='That piece is already closed. Nothing was changed.'
     # C6, C7, approved by cmo-mmry: W11 split for the Codex plugin's two tools.
     C6='Withdraw a piece in this Formation'"'"'s queue so it is not offered again. Only the lead can, from its own session. A member holding a withdrawn piece is told.'
-    C7='Mark a piece in this Formation'"'"'s queue done when its work was finished another way, so it is not offered again. Only the lead can, from its own session.'
+    C7='Mark a piece in this Formation'"'"'s queue done when its work was finished another way, so it is not offered again. Only the lead can, from its own session. A member holding the piece is told.'
 }
 
 teardown() {
@@ -256,8 +256,8 @@ _closed() {
         grep -qF -- "$line" "$page" || { echo "command page lacks: $line"; return 1; }
         grep -qF -- "$line" "$skill" || { echo "Codex skill lacks: $line"; return 1; }
     done
-    grep -qF 'formation-queue.sh" withdraw <pieceId>' "$page"
-    grep -qF 'formation-queue.sh" done <pieceId>' "$page"
+    grep -qF 'formation-queue.sh" withdraw <piece>' "$page"
+    grep -qF 'formation-queue.sh" done <piece>' "$page"
     grep -qF '`formation_queue_withdraw`' "$skill"
     grep -qF '`formation_queue_done`' "$skill"
 }

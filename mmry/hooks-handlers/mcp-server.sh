@@ -386,7 +386,7 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_queue_done",
     "title": "Mark a queued piece done",
-    "description": "Mark a piece in this Formation'"'"'s queue done when its work was finished another way, so it is not offered again. Only the lead can, from its own session.",
+    "description": "Mark a piece in this Formation'"'"'s queue done when its work was finished another way, so it is not offered again. Only the lead can, from its own session. A member holding the piece is told.",
     "inputSchema": {
       "type": "object",
       "properties": {"piece_id": {"type": "integer", "description": "The piece id, from formation_queue_list."}},
