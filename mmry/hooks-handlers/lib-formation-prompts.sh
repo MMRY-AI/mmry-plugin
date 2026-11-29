@@ -78,8 +78,9 @@ MMRY_FORMATION_HELPERS_CODEX="Helper agents you start can run the commands you h
 # stored start, or under a minute, the state is shown alone ("Availability: unknown."), never
 # "since unknown". A member that has left, a lead and a server that sends no availability show
 # nothing, so an older server's roster reads exactly as before. A value that is not a short plain
-# lowercase word is not shown at all. #34678 (DD-209): a comma is allowed, for cmo-mmry's Q1 word "idle
-# and ready, with work in its helper"; no other punctuation is.
+# lowercase word is not shown at all. #34678 (DD-209): a comma is allowed; no other punctuation is.
+# cmo-mmry's Q1 word is "idle and ready with work in its helper" (no comma since 2026-11-29, because
+# a state word must hold no comma). The comma allowance is kept until a phase with a bats run.
 #
 # #34678: A MEMBER HOLDING TWO PIECES carries workLines, the service's own two lines (cmo-mmry's Q2,
 # "Work: >>> ... <<<" and "In its helper: >>> ... <<<", already made line-safe there). mmry_work_lines

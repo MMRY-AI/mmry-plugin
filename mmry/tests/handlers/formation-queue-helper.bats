@@ -461,9 +461,9 @@ _show() {
 @test "QH12: the roster and status show the Q1 word; a word with other punctuation is still not shown" {
     bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
     bin="$(_fake_curl_dir)"
-    local view re='Availability: idle and ready, with work in its helper, for [45] minutes\.'
+    local view re='Availability: idle and ready with work in its helper, for [45] minutes\.'
     for view in roster status; do
-        FAKE_ROSTER="$(_avail_roster 'idle and ready, with work in its helper')" _show "$view"
+        FAKE_ROSTER="$(_avail_roster 'idle and ready with work in its helper')" _show "$view"
         [[ "$output" =~ $re ]] || { echo "${view}: $output"; return 1; }
         FAKE_ROSTER="$(_avail_roster 'idle and ready; with work')" _show "$view"
         [[ "$output" != *"Availability: idle and ready; with work"* ]] || { echo "${view} showed punctuation: $output"; return 1; }
