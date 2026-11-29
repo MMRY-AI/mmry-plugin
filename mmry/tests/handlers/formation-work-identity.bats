@@ -149,6 +149,13 @@ _puts() { grep -c '^PUT ' "$REQLOG" || true; }
     [ "$(_last_put)" = '{"sessionId":"'"$SID"'","progress":"Done"}' ] || { cat "$REQLOG"; return 1; }
 }
 
+@test "WI-02 an ASSIGNMENT addressed to another member's entry is never sent for this session's own report" {
+    _deliver_cc "$(_notice 443 9 2026-11-29T12:00:00)"
+    run bash "$HH/formation-progress.sh" Done
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_last_put)" = '{"sessionId":"'"$SID"'","progress":"Done"}' ] || { cat "$REQLOG"; return 1; }
+}
+
 @test "WI-02 a report for another member never carries this session's own number" {
     _deliver_cc "$(_notice 441 7 2026-11-29T12:00:00)"
     FAKE_PROGRESS_BODY="$(_ok_body 443 conv-X)" run bash "$HH/formation-progress.sh" 443 Done
