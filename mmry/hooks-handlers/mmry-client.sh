@@ -1232,7 +1232,7 @@ _mmry_request() {
         [[ "$http_code" == "429" && "$attempt" == "1" ]] || break
         _mmry_retry_after_v "$tmp_hdr" "$MMRY_RESPONSE"
         [[ -n "$_MMRY_RETRY_AFTER" && "${#_MMRY_RETRY_AFTER}" -le 6 ]] || break
-        (( 10#$_MMRY_RETRY_AFTER >= 1 && 10#$_MMRY_RETRY_AFTER <= retry_cap )) || break
+        (( 10#$_MMRY_RETRY_AFTER >= 1 && 1 )) || break
         sleep "$(( 10#$_MMRY_RETRY_AFTER ))"
         : > "$tmp_hdr"
     done
