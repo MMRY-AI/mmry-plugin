@@ -1,6 +1,6 @@
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <pieceId>` | `/mmry:formation queue decline <pieceId>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <pieceId>` | `/mmry:formation queue decline <pieceId>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]`
 
 ## What This Does
 
@@ -421,9 +421,13 @@ and nothing named to change all look the same otherwise.
 The session says how the work it took on is going, for example `/mmry:formation progress Blocked "waiting on the schema migration"`.
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <state> ["note"]
-bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <memberId> <state> ["note"]
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <state> ["note"] [--work <n>]
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <memberId> <state> ["note"] [--work <n>]
 ```
+
+`--work <n>`: Say which work this report is for. Without it, the report is for the work in your latest assignment.
+
+Each piece of work has a number, shown as `work:` in its ASSIGNMENT notice. The script records it when the notice reaches this session and sends it with every report, so a report lands on the work it was sent for (#34682). A report for earlier work is refused with the server's sentence, which names the work this session holds now; pass that sentence on as it is and do not send the report again. Pass `--work` through only when the person names the work.
 
 The states are **Assigned, Accepted, Done, Blocked and Abandoned**. Assigned is where work starts
 the moment it is handed out, so the ones a session reports are the other four.

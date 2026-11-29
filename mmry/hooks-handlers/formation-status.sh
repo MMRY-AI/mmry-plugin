@@ -66,6 +66,9 @@ lines="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r --arg sid "$session_id
        elif (($me.displayName // "") | mmry_name_clean) != ""
        then "You are member \($me.id), shown to the others as \"\($me.displayName | mmry_name_label)\"."
        else "You are member \($me.id), shown to the others as \($me.role // "Member") \($me.id), because this session has no name." end),
+      # #34682: cmo-mmry K5, the own work of this session and its number, only when the service returns one.
+      (if $me != null and ($me | mmry_work_no) != null and (($me.assignment // "") | mmry_name_clean) != ""
+       then "Your work: \($me | mmry_work_no) >>> \($me.assignment | mmry_name_clean) <<<" else empty end),
       "Members:",
       ((.members // []) | sort_by(.leftDate != null, .id) | .[]
        | mmry_member_line + mmry_lead_state_suffix + mmry_progress_suffix + mmry_availability_suffix + (if .leftDate == null then "" else "   (has left)" end)),
