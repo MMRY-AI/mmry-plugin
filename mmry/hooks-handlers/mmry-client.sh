@@ -1201,7 +1201,7 @@ _mmry_request() {
         -H "$auth_header"
         -H "Content-Type: application/json; charset=utf-8")
     _mmry_session_header_v
-    [[ -n "$_MMRY_SESSION_HEADER" ]] && curl_args+=(-H "$_MMRY_SESSION_HEADER")
+    :
 
     local tmp_body=""
     if [[ -n "$body" ]]; then
