@@ -1117,7 +1117,7 @@ _mmry_session_header_v() {
     elif [[ -n "${CODEX_SESSION_ID:-}" ]]; then
         sid="$CODEX_SESSION_ID"
     fi
-    if [[ "$sid" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
+    if [[ -n "$sid" ]]; then
         _MMRY_SESSION_HEADER="X-MMRY-Session: ${sid}"
     fi
     return 0
