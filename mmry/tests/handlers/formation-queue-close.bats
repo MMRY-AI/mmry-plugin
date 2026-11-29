@@ -182,7 +182,7 @@ _closed() {
     bin="$(_fake_curl_dir)"
     local list withdrawn done open
     withdrawn="$(_closed 3 withdrawn null '"Withdrawn by Member 11 >>> Lead <<< at 2026-11-29 09:05 UTC"')"
-    done="$(_closed 4 done null '"Done, reported by Member 505 >>> Seat C <<< at 2026-11-29 09:06 UTC"')"
+    done="$(_closed 4 done null '"Done, held by Member 505 >>> Seat C <<<, reported done at 2026-11-29 09:06 UTC"')"
     open='{"id":5,"description":"Still open","host":null,"addedAt":"2026-11-29T09:00:00","state":"queued","offeredToMemberId":null,"offeredAt":null,"takenByMemberId":null,"takenByName":null,"takenAt":null,"returnedCount":0,"lastReturnReason":null,"lastReturnedAt":null,"lastReturnedByMemberId":null}'
     list="{\"formationId\":45,\"pieces\":[${withdrawn},${done},${open}]}"
     for run_as in _run_queue _run_queue_codex; do
@@ -190,7 +190,7 @@ _closed() {
         [ "$status" -eq 0 ] || { echo "$output"; return 1; }
         # C9, approved by cmo-mmry: W10 as a lowercase fragment after a comma, like the open-piece lines.
         [[ "$output" == *"  piece 3 >>> Port the roster tests <<<, host: any, withdrawn by Member 11 >>> Lead <<< at 2026-11-29 09:05 UTC"* ]] || { echo "$run_as: $output"; return 1; }
-        [[ "$output" == *"  piece 4 >>> Port the roster tests <<<, host: any, done, reported by Member 505 >>> Seat C <<< at 2026-11-29 09:06 UTC"* ]] || { echo "$run_as: $output"; return 1; }
+        [[ "$output" == *"  piece 4 >>> Port the roster tests <<<, host: any, done, held by Member 505 >>> Seat C <<<, reported done at 2026-11-29 09:06 UTC"* ]] || { echo "$run_as: $output"; return 1; }
         # Requirement 4: an open piece reads exactly as before.
         [[ "$output" == *"  piece 5 >>> Still open <<<, host: any, queued"* ]] || { echo "$run_as: $output"; return 1; }
         [ "$(printf '%s\n' "$output" | tail -n 1 | tr -d '\r')" = "$SAFETY" ] || { echo "$run_as: $output"; return 1; }
