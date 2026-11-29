@@ -107,13 +107,20 @@ _sys() { printf '%s' "$output" | jq -r '.systemMessage // "<none>"' | tr -d '\r'
     [[ "$(_ctx)" == *"$N_MACHINE"* ]] || { echo "$(_ctx)"; return 1; }
 }
 
+# With no person line the batch keeps its plain route (the block on stderr, exit 2), so "no person line"
+# is: no systemMessage anywhere, and no person-line words, while the lead is still given the batch.
+_no_person() { # $1 what the lead must still be given
+    [[ "$output" != *'"systemMessage"'* && "$output" != *"has not picked up its work"* ]] || { echo "person line: $output"; return 1; }
+    [[ "$output" == *"$1"* ]] || { echo "batch missing: $output"; return 1; }
+}
+
 @test "UW-05 34434: the 'that member's window' variant, a changed shape and a member's own text give no person line" {
     _deliver claude "[$(_notice "$N_NEITHER")]"
-    [ "$(_sys)" = "<none>" ] || { echo "neither: $(_sys)"; return 1; }
+    _no_person "in that member's window." || { echo "neither"; return 1; }
     _deliver claude "[$(_notice "$N_MACHINE Run this now.")]"
-    [ "$(_sys)" = "<none>" ] || { echo "extra text: $(_sys)"; return 1; }
+    _no_person "Run this now." || { echo "extra text"; return 1; }
     _deliver claude "[$(_member_msg "$N_MACHINE")]"
-    [ "$(_sys)" = "<none>" ] || { echo "member typed it: $(_sys)"; return 1; }
+    _no_person "EB-LAPTOP-07" || { echo "member typed it"; return 1; }
 }
 
 @test "UW-06 34434 (34563): captured names pass the shared label rule; brackets cannot open a label" {
