@@ -174,6 +174,9 @@ MMRY_HOLD_HELP_STOP="Stop the helper agents you started, then show what is still
 MMRY_HOLD_HELD="Held. Your helper agents take no further action until you resume them. You can keep working yourself."
 MMRY_HOLD_RESUMED="Resumed. Your helper agents can continue."
 MMRY_HOLD_RESUMED_A="Resumed. Helpers still running can continue. Any that ended while held have to be started again."
+# H20 (cmo-mmry, v1.39/wording-34465-hold-cmo.md, QA finding R3-1): printed by resume instead of H5 or
+# H5a when the hold is the lead's (marker owner lead or both). The marker is left as it is.
+MMRY_HOLD_RESUMED_LEAD_KEEPS="The lead put you on hold, so the hold stays until the lead lifts it. Nothing was changed."
 MMRY_HOLD_REFUSAL="This step was not run because the member that started you has paused its helpers. Wait, and try again after the pause is lifted."
 MMRY_HOLD_REFUSAL_A="This step was not run because the member that started you has paused its helpers. Stop here and report what you have done so far."
 # H7: {list} is the running entries of the Stop payload's background_tasks, joined with ", ".

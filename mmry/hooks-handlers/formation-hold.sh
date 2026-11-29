@@ -3,8 +3,10 @@
 # on a member (#34465, DD-218 in MMRY-AI/mmry).
 #
 # WHAT A HOLD IS. A file, .mmry-hold-<session> in ${TMPDIR:-/tmp}, holding who set it: self (this
-# member's own hold command), lead (the lead's HOLD notice, set by formation-check.sh), or stop (set by
-# stop-agents for as long as it takes to see the agents gone). While it exists, the PreToolUse gate
+# member's own hold command), lead (the lead's HOLD notice, set by formation-check.sh), both (the lead's
+# HOLD reached a member already holding its own), or stop (set by stop-agents for as long as it takes
+# to see the agents gone). The member's resume never removes lead or both (H20); the lead's HOLD
+# LIFTED removes lead and turns both back into self. While it exists, the PreToolUse gate
 # below refuses every tool call a helper agent makes (a payload carrying agent_id), and passes every
 # call the member makes itself (no agent_id; a --agent session carries agent_type and no agent_id,
 # measured on Claude Code 2.1.306 and recorded in formation-check.sh). So the member keeps talking,
@@ -40,7 +42,8 @@
 # (formation-leave.sh), when the membership ends (formation-check.sh), and on the lead's HOLD LIFTED.
 #
 # Usage: formation-hold.sh hold                 pause this session's helper agents (H4)
-#        formation-hold.sh resume               let them continue (H5, or H5a under shape a)
+#        formation-hold.sh resume               let them continue (H5, or H5a under shape a; H20 and
+#                                               nothing changed while the lead holds this member)
 #        formation-hold.sh stop-agents          hold, then ask the model to stop them
 #        formation-hold.sh hold <memberId>      the lead holds a member (H11)
 #        formation-hold.sh hold lift <memberId> the lead lifts it (H11)
@@ -246,6 +249,17 @@ case "$_h_mode" in
         ;;
     resume)
         _h_own_sid
+        # The lead's hold is the lead's to lift (QA finding R3-1): a marker owned by lead, or by both
+        # (the lead's HOLD reached a member already holding its own), stays as it is, with the stop
+        # request beside it, and the member is told so (H20). Only the member's own hold (self, or
+        # the stop hold stop-agents set) is removed here.
+        _h_who=""
+        [[ -f "$_h_dir/.mmry-hold-$_h_sid" ]] && { IFS= read -r _h_who < "$_h_dir/.mmry-hold-$_h_sid" || true; }
+        _h_who="${_h_who%$'\r'}"
+        if [[ "$_h_who" == "lead" || "$_h_who" == "both" ]]; then
+            printf '%s\n' "$MMRY_HOLD_RESUMED_LEAD_KEEPS"
+            exit 0
+        fi
         rm -f "$_h_dir/.mmry-hold-$_h_sid" "$_h_dir/.mmry-holdstop-$_h_sid"
         _h_shape
         if [[ "$_h_how" == refuse-* ]]; then printf '%s\n' "$MMRY_HOLD_RESUMED_A"; else printf '%s\n' "$MMRY_HOLD_RESUMED"; fi

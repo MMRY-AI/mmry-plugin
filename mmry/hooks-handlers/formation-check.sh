@@ -1385,8 +1385,9 @@ _idle_sleep() {
 # open for this session. Only a record that still names the formation the service was asked about
 # is removed: a session that joined another formation while the question was in flight keeps that.
 # THE HOLD MARKER (#34465, DD-218 in MMRY-AI/mmry): .mmry-hold-<session>, read by formation-hold.sh's
-# PreToolUse gate. "hold" writes it as the lead's, unless this member already holds its own helpers
-# (that hold stays its own, so the lead's lift does not undo it). "lift" removes only the lead's.
+# PreToolUse gate. "hold" writes it as the lead's; on a member already holding its own helpers it
+# writes both, so the member's resume cannot end the lead's hold (QA finding R3-1) and the lead's lift
+# does not undo the member's own (AH-36). "lift" removes lead, and turns both back into self.
 # Builtins and one rm; the id is used in a file name only when it is a plain one.
 _fc_hold_marker() {
     case "${session_id:-}" in ""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) return 1 ;; esac
@@ -1399,9 +1400,14 @@ _fc_apply_hold() {
     [[ -f "$_fc_hm" ]] && { IFS= read -r who < "$_fc_hm" || true; }
     who="${who%$'\r'}"
     if [[ "$1" == "hold" ]]; then
-        [[ "$who" == "self" ]] || printf 'lead\n' > "$_fc_hm" 2>/dev/null || true
+        case "$who" in
+            self|both) printf 'both\n' > "$_fc_hm" 2>/dev/null || true ;;
+            *)         printf 'lead\n' > "$_fc_hm" 2>/dev/null || true ;;
+        esac
     elif [[ "$who" == "lead" ]]; then
         rm -f "$_fc_hm" 2>/dev/null || true
+    elif [[ "$who" == "both" ]]; then
+        printf 'self\n' > "$_fc_hm" 2>/dev/null || true
     fi
     return 0
 }
