@@ -115,6 +115,8 @@ printf 'Formation %s: %s\n\n' "$formation_id" \
 # anywhere, from an older service or one whose activity read is missing, reads exactly as before. The
 # word is the service's text, so its control characters are removed, and a value that is not text is
 # not shown.
+# #34434 (DD-217): on the lead's own roster the service sends needsWake, true while that member's unread
+# spell is open; the line then carries cmo-mmry's mark "needs a wake". No other value shows anything.
 printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAILABILITY_DEFS}${MMRY_JQ_PROGRESS_DEFS}"'
     (.members // [])
     | ([.[] | select((.progressShown | type) == "string")] | length > 0) as $shown
@@ -140,6 +142,7 @@ printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAI
          then (.idleTotal | gsub("[\u0000-\u001f\u007f-\u009f]"; "")) as $idle
               | (if $idle != "" then "  (" + $idle + ")" else "" end)
          else "" end)
+      + (if .needsWake == true and .leftDate == null then "  (needs a wake)" else "" end)
       + mmry_lead_state_suffix
       + mmry_progress_suffix
       + mmry_availability_suffix
