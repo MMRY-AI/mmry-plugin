@@ -588,6 +588,22 @@ _fc_tool_marker=""
 # The message check passes it to the client as mmry_get_formation_transmissions' fifth argument, which
 # adds the tool marker to the query last; with it empty the request is the one every other check sends.
 
+# THE OWN-SESSION-IDLE MARKER (#34678 round 3, A2; DD-209 in MMRY-AI/mmry). Lead 439's ruling, 2026-11-29: the
+# service offers queued work to a member whose work runs in its helper only when the member's OWN session is
+# idle, never mid-turn. Only the idle watch can say so: the Stop runtime (and the after-compaction re-arm,
+# which is the same watch) asks with idle=1, and only while the member's own session has had no prompt and no
+# tool call since its turn ended. The prompt and after-tool checks never send it and each leaves the busy
+# marker (.mmry-busy-<session>, one builtin write, no process); the member's own Stop removes it. A helper's
+# events never reach here (they leave at the agent test above). SubagentStop is not the member's own turn
+# ending. KNOWN LIMIT: the Stop runtime is backgrounded, so a prompt typed in the second or so before this
+# Stop's watch removes the marker is not seen by that watch; the next Stop's handover ends it, and the take
+# still needs the piece offered to the member (migration 109). Codex and the connector never send idle=1.
+_fc_idle_check=""
+if [[ "$mode" == "rearm" ]] || [[ "$mode" == "idle" && "$hook_event" != "SubagentStop" ]]; then
+    _fc_idle_check=1
+fi
+_fc_idle_q=""
+
 # ---- 1. Are we in a formation at all? One file test, then out. Key state by the resolved id. ----
 # IN-PROCESS (#31746). This was `bash formation-state.sh get`, and so was the last-seen read inside
 # _poll_once and the "seen" write after it: three fresh shells per firing, each parsing lib-host.sh
@@ -696,6 +712,9 @@ _mutex_dir="${MMRY_TMPDIR}/.mmry-formation-cs-${_safe_sid}"
 # stays silent, and the prompt check below recognises that turn's own prompt. NOT named
 # .mmry-formation-*, which the hooks.json gate would take for a membership record.
 _renew_turn="${MMRY_TMPDIR}/.mmry-renewal-turn-${_safe_sid}"
+# #34678 round 3 (A2): the member's own session has worked since its turn ended (see THE OWN-SESSION-IDLE
+# MARKER). NOT named .mmry-formation-*, which the hooks.json gate would take for a membership record.
+_fc_busy_mark="${MMRY_TMPDIR}/.mmry-busy-${_safe_sid}"
 _poller_dir="${MMRY_TMPDIR}/.mmry-formation-poll-${_safe_sid}"
 _held_mutex=""
 _held_poller=""
@@ -993,7 +1012,12 @@ _poll_once() {
     # Not enough time left to ask and still answer inside the budget: ask nothing (#31746).
     _fc_limit_request || { _release_mutex; return 1; }
 
-    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" 2>/dev/null; then
+    # #34678 round 3 (A2): idle=1 only from the idle watch, and only while the member's own session has not
+    # worked since its turn ended. Asked at every poll, so a prompt during a long watch ends it. File test only.
+    _fc_idle_q=""
+    if [[ -n "$_fc_idle_check" && ! -e "$_fc_busy_mark" ]]; then _fc_idle_q=1; fi
+
+    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" "$_fc_idle_q" 2>/dev/null; then
         # THE ACCOUNT HAS NO FORMATION UPGRADE (#34285). The client has already cleared this session's
         # membership, so this watch and every later hook ask nothing more. Say the server's sentence
         # once, through this runtime's own channel, as a block with nothing marked seen.
@@ -1455,6 +1479,8 @@ case "$mode" in
         # used.
         # Every route below writes the block, THEN calls _mark_shown, then exits (#31746). A write
         # that fails is a block nobody was shown, so it exits without marking anything.
+        # #34678 round 3 (A2): the member's own session is working (THE OWN-SESSION-IDLE MARKER).
+        : > "$_fc_busy_mark" 2>/dev/null || true
         _poll_once || exit 0
         if [[ "$(mmry_host)" == "codex" ]]; then
             printf '%s' "$FORMATION_BLOCK" | "$MMRY_JQ" -Rsc \
@@ -1529,6 +1555,9 @@ case "$mode" in
             if [[ -f "$_renew_turn" && "${payload:-}" == *"MMRY FORMATION WATCH RENEWED (formation ${formation_id})"* ]]; then
                 exit 0
             fi
+            # #34678 round 3 (A2): a prompt starts the member's own work (THE OWN-SESSION-IDLE MARKER). The
+            # renewal's own prompt above is not work: that turn ends at once and its Stop listens again.
+            : > "$_fc_busy_mark" 2>/dev/null || true
             # A person typed, so the next watch follows real work and must start at the fast end of
             # its schedule, not at the slow end a renewal earns (#31721), and its listening limit
             # starts again from now (#31850). One test each, no process unless a marker is there.
@@ -1597,6 +1626,12 @@ case "$mode" in
         # already waiting is delivered; one that arrives while the session sits idle is not, and is
         # picked up instead by the PostToolUse and UserPromptSubmit routes on the next thing that
         # happens. NOT hookSpecificOutput: stop.command.output.schema.json has no such property.
+        #
+        # #34678 round 3 (A2): the member's own turn has ended, so its session is idle again (THE
+        # OWN-SESSION-IDLE MARKER). A re-arm after a compaction is no turn ending and leaves the marker.
+        if [[ "$mode" == "idle" && -n "$_fc_idle_check" && -e "$_fc_busy_mark" ]]; then
+            rm -f -- "$_fc_busy_mark" 2>/dev/null || true
+        fi
         if [[ "$(mmry_host)" == "codex" ]]; then
             # Codex registers no after-compaction re-arm and has no idle watch to start again.
             [[ "$mode" == "rearm" ]] && exit 0

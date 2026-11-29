@@ -637,7 +637,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" decline <pieceId>
 - `decline`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
 
 <!-- TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex' joins the next line (#34678). -->
-A member whose work is running in a helper agent, and whose own window is free, also counts as idle and ready, so it can be offered one more piece. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, and a connected assistant tells MMRY AI when its work is running in a helper.
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
 
 ### idle-limit
 
