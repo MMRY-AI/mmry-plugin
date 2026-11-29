@@ -23,7 +23,8 @@
 #   <agent_id>          a helper seen starting and still running; the server was told at the first one
 #   lead:<agent_id>     tried once: this session is the lead, which never has a mark (F3)
 #   notkept:<agent_id>  tried once: the server refused or could not be reached; W5 was printed (F3)
-#   clear:pending       a stop could not be recorded, so the server may still hold the mark (F1)
+#   clear:pending       a stop could not be recorded, or a start failed without a definite refusal (400,
+#                       403, 404), so the server may still hold the mark (F1; QA round 2, B1)
 # The server is told only at the edges: the first helper starting (running true) and the last one stopping
 # (running false). A second helper starting, one of two stopping, or a stop for an agent never seen
 # starting sends nothing. Background shell commands raise no hook and are not helpers.
@@ -178,10 +179,21 @@ MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=$_FH_GET_MAX_TIME
 _fh_not_kept() {
     # A start: W5, and this agent is not tried again. A stop or reconcile: say nothing, and leave
     # clear:pending so the member's own Stop tries again.
+    #
+    # A START THAT FAILED WITHOUT A DEFINITE REFUSAL ALSO LEAVES clear:pending (QA round 2, B1). Only 400,
+    # 403 and 404 say the server changed nothing. Anything else (a timeout or curl failure, read here as
+    # 000, a 5xx, a 409 still busy after the retry) may be a start the server COMMITTED whose answer never
+    # arrived; with only notkept:<agent> recorded, nothing would ever clear that mark, and it would lift
+    # migration 097's refusal for a member whose own session is working. So the member's own Stop, when no
+    # helper is running, sends running false once. A false clear changes nothing on the server.
     if [[ "$running" == "true" ]]; then
         [[ -f "${HANDLER_DIR}/lib-wording-34678.sh" ]] && source "${HANDLER_DIR}/lib-wording-34678.sh" 2>/dev/null || true
         printf '%s\n' "${MMRY_QUEUE_HELPER_NOT_KEPT:-}" >&2
         known=(); records+=("notkept:${agent}")
+        case "${MMRY_HTTP_CODE:-}" in
+            400|403|404) ;;
+            *) pending=1 ;;
+        esac
     else
         known=(); pending=1
     fi
