@@ -507,6 +507,34 @@ _show() {
     done
 }
 
+_show_host() {
+    # $1 roster|status, $2 claude|codex
+    local script="formation-roster.sh"
+    [[ "$1" == "status" ]] && script="formation-status.sh"
+    local hostenv=(env -u MMRY_HOST)
+    [[ "$2" == "codex" ]] && hostenv=(env MMRY_HOST=codex CODEX_SESSION_ID="$CLAUDE_SESSION_ID")
+    PATH="${bin}:${PATH}" MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+        run "${hostenv[@]}" bash "${HANDLERS}/${script}"
+}
+
+@test "QH13b (round 3, R3): a member whose only open piece is in its helper shows that one line on the roster and status, on Claude Code and Codex" {
+    # G's QA round 2, B2. After the member reports its own piece Done, the service sends ONE work line, the
+    # helper piece (FormationHelperWork.RosterLines). The roster and status print it under the member.
+    # Mutation: require two lines in mmry_work_lines (lib-formation-prompts.sh, `$n >= 1` to `$n >= 2`), red.
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    local one='["In its helper: >>> Run the migration rehearsal <<<"]'
+    local view host out
+    for host in claude codex; do
+        for view in roster status; do
+            FAKE_ROSTER="$(_avail_roster 'working' "$one")" _show_host "$view" "$host"
+            out="$(printf '%s' "$output" | tr -d '\r')"
+            [[ "$out" == *$'\n'"    In its helper: >>> Run the migration rehearsal <<<"* ]] || { echo "${host} ${view}: $out"; return 1; }
+            [[ "$out" != *"    Work: >>>"* ]] || { echo "${host} ${view} printed a Work line: $out"; return 1; }
+        done
+    done
+}
+
 # ---------------------------------------------------------------- QH14..QH16 F1: the mark never outlives the helper
 
 # A fake SERVICE, not only a fake curl: it keeps the helper mark in ${FAKE_STATE}/mark. A helper PUT
