@@ -214,7 +214,7 @@ fc_limits() {
 @test "F2 formation-check: the prompt check's cap is 0 whenever a wait and two requests do not fit" {
     out="$(fc_limits 15 6 0)"      # 11 seconds left, two 6-second requests do not fit
     read -r left max cap exported <<< "$out"
-    [[ "$cap" =~ ^[0-9]+$ ]]
+    [[ "$cap" =~ ^[0-9]+$ ]] || return 1
     (( cap + 2 * max <= left )) || [ "$cap" = "0" ]
     out="$(fc_limits 15 6 8)"      # 3 seconds left: one request, no wait
     read -r left max cap exported <<< "$out"
