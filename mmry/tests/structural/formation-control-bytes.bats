@@ -145,7 +145,10 @@ _assert_whole_chars() {
 # ---- T3: every line of a multi-line notice is shown, in order --------------------------------------
 
 @test "T3 R3: every line of a 4-line CRLF notice is shown whole and in order, under an intact header and guidance" {
-    _check claude "[$(_notice 'IDLE MEMBERS. Line one of four.\r\n  member 12: line two of four\r\n  member 14: line three of four\r\nLine four of four.')]"
+    # Line two carries a lone CR (not before a newline). The CRLF fold cannot remove it on any
+    # platform, so only the cleaner can, and this test refuses on Linux and Windows alike with the
+    # cleaner removed (lead 439 ruling, 2026-11-28; a CR before a newline alone refused on Windows only).
+    _check claude "[$(_notice 'IDLE MEMBERS. Line one of four.\r\n  member 12: line two\r of four\r\n  member 14: line three of four\r\nLine four of four.')]"
     [ "$status" -eq 2 ] || { echo "status $status: $output"; return 1; }
     local want=("  [MMRY] DIRECTED TO YOU: IDLE MEMBERS. Line one of four." "  member 12: line two of four" \
                 "  member 14: line three of four" "Line four of four.")
