@@ -571,6 +571,12 @@ if [[ "$url" == */helper ]]; then
     read -r -a codes <<< "${FAKE_HELPER_CODES:-200}"
     i=$n; (( i < ${#codes[@]} )) || i=$(( ${#codes[@]} - 1 ))
     code="${codes[$i]}"
+    if [[ "$code" == "T" ]]; then
+        # Round 3 (R4): the server COMMITS the change, but the answer never reaches the client in time.
+        # curl gives up with exit 28 (operation timed out) and prints no status.
+        if [[ "$data" == *'"running":true'* ]]; then : > "${FAKE_STATE}/mark"; else rm -f "${FAKE_STATE}/mark"; fi
+        exit 28
+    fi
     if [[ "$code" == 2* ]]; then
         if [[ "$data" == *'"running":true'* ]]; then : > "${FAKE_STATE}/mark"; else rm -f "${FAKE_STATE}/mark"; fi
         [[ -n "$out" ]] && printf '{"memberId":505,"changed":1}' > "$out"
@@ -705,6 +711,63 @@ _helper_puts() { grep -c '/members/505/helper$' "${FAKE_STATE}/urls" || true; }
     rm -f "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"; : > "${FAKE_STATE}/urls"
     _own_stop '[]'
     [[ -z "$(cat "${FAKE_STATE}/urls")" ]] || { echo "sent with nothing to clear: $(cat "${FAKE_STATE}/urls")"; return 1; }
+}
+
+@test "QH19 (round 3, R4): a start the server commits but the plugin sees time out leaves clear:pending; the member's own Stop with [] clears the mark, and a take is refused with 097's sentence" {
+    # G's QA round 2, B1. Seen red before the fix: _fh_not_kept recorded only notkept:<agent> for a start, so
+    # the member's own Stop found nothing to clear and the mark stayed set for good.
+    # Mutation: drop the clear:pending for an indefinite start failure in _fh_not_kept, and this goes red.
+    _srv_setup
+    _srv_codes T
+    _hook start SubagentStart agentA
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ -f "${FAKE_STATE}/mark" ]] || { echo "the fake did not commit the start"; return 1; }
+    # Control: this is the defect. With the mark stuck, the service lets a take through.
+    _run_queue take 3
+    [ "$status" -eq 0 ] || { echo "control: the stuck mark should let a take through: $output"; return 1; }
+    # The member's own Stop with no helper running clears it.
+    : > "${FAKE_STATE}/urls"
+    _srv_codes 200
+    _own_stop '[]'
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(_helper_puts)" == "1" ]] || { echo "reconcile PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    run tail -n 1 "${FAKE_STATE}/bodies"
+    [[ "$output" == *'"running":false'* ]] || { echo "$output"; return 1; }
+    [[ ! -f "${FAKE_STATE}/mark" ]] || { echo "the member's own Stop left the mark"; return 1; }
+    _run_queue take 3
+    [ "$status" -eq 1 ] || { echo "take was allowed: $output"; return 1; }
+    [[ "$output" == "Refused. ${HOLDS_WORK}" ]] || { echo "$output"; return 1; }
+}
+
+@test "QH19 (round 3, R4): a 5xx start also leaves clear:pending, so the next own Stop sends running false once" {
+    _srv_setup
+    _srv_codes 503
+    _hook start SubagentStart agentA
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    : > "${FAKE_STATE}/urls"
+    _srv_codes 200
+    _own_stop '[]'
+    [[ "$(_helper_puts)" == "1" ]] || { echo "reconcile PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    : > "${FAKE_STATE}/urls"
+    _own_stop '[]'
+    [[ "$(_helper_puts)" == "0" ]] || { echo "a second Stop sent again: $(cat "${FAKE_STATE}/urls")"; return 1; }
+}
+
+@test "QH19 (round 3, R4) control: a definite refusal of the start (400, 403, 404) leaves nothing pending: the own Stop sends nothing" {
+    local code
+    for code in 400 403 404; do
+        _srv_setup
+        _srv_codes "$code"
+        _hook start SubagentStart agentA
+        [ "$status" -eq 0 ] || { echo "${code}: $output"; return 1; }
+        run grep -c '^clear:pending$' "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"
+        [[ "$output" == "0" ]] || { echo "${code}: pending left: $(cat "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}")"; return 1; }
+        : > "${FAKE_STATE}/urls"
+        _srv_codes 200
+        _own_stop '[]'
+        [[ "$(_helper_puts)" == "0" ]] || { echo "${code}: sent after a definite refusal: $(cat "${FAKE_STATE}/urls")"; return 1; }
+        rm -f "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"
+    done
 }
 
 @test "QH16: the helper call's client limit is above the server's 10-second lock wait" {
