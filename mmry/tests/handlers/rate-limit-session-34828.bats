@@ -184,7 +184,9 @@ SEARCH_META='{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"me
 fc_limits() {
     local budget="$1" request="$2" spent="$3"
     bash -c '
-        eval "$(sed -n "/^_fc_limit_request() {/,/^}/p" "$0")"
+        # No brace in the sed addresses: macOS (BSD) sed rejects "{" there (CI run 46252231320, F1 to F4).
+        # "^_fc_limit_request()" at column 0 is only the definition; every call is indented.
+        eval "$(sed -n "/^_fc_limit_request()/,/^[}]/p" "$0")"
         declare -F _fc_limit_request >/dev/null || { echo "no _fc_limit_request in formation-check.sh"; exit 3; }
         _fc_budget=$1; _fc_reserve=4; _fc_request=$2; _fc_deadline=$(( _fc_budget - _fc_reserve ))
         unset MMRY_RETRY_AFTER_MAX
