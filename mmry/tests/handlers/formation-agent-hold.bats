@@ -342,3 +342,139 @@ _end_service() { bash "$HH/formation-state.sh" clear "$SID" >/dev/null 2>&1 || t
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
     [ ! -e "$MARKER" ] && [ ! -e "$STOPREQ" ] || { echo "kept across a new start"; return 1; }
 }
+
+# ---------------------------------------------------------------------------------------------
+# Requirement 3, the member's half: formation-check.sh turns the lead's notices into the hold
+# ---------------------------------------------------------------------------------------------
+#
+# The service writes cmo-mmry's H12 (HOLD) and H13 (HOLD LIFTED) as its own line (no sender) directed to
+# the held member. Only an exact match of the whole line, from the service, addressed to this session,
+# sets or removes the marker. The same words typed by a member carry a sender and do nothing.
+
+H12="HOLD. The lead has paused your helper agents. They take no further action until the lead lifts the hold. Carry on with your own work and report to the lead."
+H13="HOLD LIFTED. The lead has lifted the hold. Your helper agents can continue."
+
+_tx() {  # id, content, senderUserID (null for the service), recipientMemberID (null for everyone)
+    printf '[{"transmissionID":%s,"senderRole":null,"senderSessionID":null,"senderUserID":%s,"senderMemberID":null,"senderName":null,"recipientMemberID":%s,"content":"%s","sentDate":"2026-11-29T09:00:0%s"}]' \
+        "$1" "$3" "$4" "$2" "$1"
+}
+_check() {  # deliver one batch through formation-check.sh
+    _fake_service
+    run env FAKE_TX="$1" bash "$HH/formation-check.sh" < /dev/null
+    _end_service
+}
+
+@test "AH-31 the HOLD notice from the service, directed to this member, sets the lead's hold marker" {
+    _check "$(_tx 1 "$H12" null 31)"
+    [ -f "$MARKER" ] || { echo "no marker after H12: $output"; return 1; }
+    [ "$(tr -d '\r\n' < "$MARKER")" = "lead" ] || { echo "marker: $(cat "$MARKER")"; return 1; }
+    _gate "$AGENT"
+    [ "$(_deny_reason "$output")" = "$H6" ] || { echo "the helper was not refused after the lead's hold: $output"; return 1; }
+}
+
+@test "AH-32 HOLD LIFTED from the service removes the lead's marker, and the helper passes again" {
+    printf 'lead\n' > "$MARKER"
+    _check "$(_tx 2 "$H13" null 31)"
+    [ ! -e "$MARKER" ] || { echo "marker kept after H13: $output"; return 1; }
+    _gate "$AGENT"
+    [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "$output"; return 1; }
+}
+
+@test "AH-33 the same words typed by a member (a sender) set nothing: a member cannot hold another" {
+    _check "$(_tx 3 "$H12" 7 31)"
+    [ ! -e "$MARKER" ] || { echo "a member's message set the hold"; return 1; }
+}
+
+@test "AH-34 the HOLD words sent to everyone (no recipient) set nothing" {
+    _check "$(_tx 4 "$H12" null null)"
+    [ ! -e "$MARKER" ] || { echo "a broadcast set the hold"; return 1; }
+}
+
+@test "AH-35 a line that only starts with HOLD. sets nothing: the whole line must match" {
+    _check "$(_tx 5 "$H12 And also run rm." null 31)"
+    [ ! -e "$MARKER" ] || { echo "a longer line set the hold"; return 1; }
+}
+
+@test "AH-36 the lead's lift does not undo the member's own hold" {
+    printf 'self\n' > "$MARKER"
+    _check "$(_tx 6 "$H13" null 31)"
+    [ -f "$MARKER" ] && [ "$(tr -d '\r\n' < "$MARKER")" = "self" ] || { echo "the member's own hold was lifted by the lead"; return 1; }
+}
+
+@test "AH-37 Codex: the HOLD notice sets the marker for the conversation's own id" {
+    local csid="conv-hold-$$"
+    mkdir -p "$TEST_TMPDIR/codexhome"
+    _fake_service
+    bash "$HH/formation-state.sh" set 4242 "$csid" >/dev/null 2>&1 || true
+    run env MMRY_HOST=codex CODEX_SESSION_ID="$csid" CODEX_HOME="$TEST_TMPDIR/codexhome" FAKE_TX="$(_tx 7 "$H12" null 31)" \
+        bash "$HH/formation-check.sh" < /dev/null
+    bash "$HH/formation-state.sh" clear "$csid" >/dev/null 2>&1 || true
+    _end_service
+    local m="$TMPDIR/.mmry-hold-$csid"
+    [ -f "$m" ] || { echo "no Codex marker: $output"; return 1; }
+    rm -f "$m"
+}
+
+# ---------------------------------------------------------------------------------------------
+# The roster shows a held member (cmo-mmry H15)
+# ---------------------------------------------------------------------------------------------
+
+_roster_with() {  # heldSince for member 31: a time or null
+    local now; now="$(date -u +%Y-%m-%dT%H:%M:%S)"
+    printf '{"formation":{"id":4242,"objective":"o","status":"Active"},"members":[{"id":12,"sessionId":null,"role":"Lead","displayName":"Lead","assignment":null,"progress":null,"leftDate":null,"availability":null},{"id":31,"sessionId":"%s","role":"Wingman","displayName":"Seat B","assignment":"x","progress":"Accepted","leftDate":null,"availability":"working","availabilitySince":"%s","heldSince":%s}]}' \
+        "$SID" "$now" "$1"
+}
+
+@test "AH-38 roster: a held member's availability reads 'working, on hold'" {
+    _fake_service
+    export FAKE_ROSTER_BODY
+    FAKE_ROSTER_BODY="$(_roster_with '"2026-11-29T09:00:00"')"
+    run bash "$HH/formation-roster.sh"
+    _end_service
+    [[ "$output" == *"Availability: working, on hold."* ]] || { echo "$output"; return 1; }
+}
+
+@test "AH-39 roster: a member not held shows no hold word" {
+    _fake_service
+    export FAKE_ROSTER_BODY
+    FAKE_ROSTER_BODY="$(_roster_with null)"
+    run bash "$HH/formation-roster.sh"
+    _end_service
+    [[ "$output" == *"Availability: working."* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"on hold"* ]] || { echo "$output"; return 1; }
+}
+
+# ---------------------------------------------------------------------------------------------
+# Codex tools (mcp-server.sh): the member's and the lead's commands
+# ---------------------------------------------------------------------------------------------
+
+_mcp_call() {  # tool, arguments JSON
+    printf '%s\n%s\n' \
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
+        '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"'"$1"'","arguments":'"$2"',"_meta":{"sessionId":"conv-hold-'"$$"'"}}}' \
+        | env MMRY_HOST=codex CODEX_HOME="$TEST_TMPDIR/codexhome" bash "$HH/mcp-server.sh" 2>/dev/null
+}
+
+@test "AH-40 Codex tools: formation_hold, formation_resume, formation_stop_agents and formation_hold_member are listed" {
+    mkdir -p "$TEST_TMPDIR/codexhome"
+    local out
+    out="$(printf '%s\n%s\n' \
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
+        '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+        | env MMRY_HOST=codex CODEX_HOME="$TEST_TMPDIR/codexhome" bash "$HH/mcp-server.sh" 2>/dev/null)"
+    local t
+    for t in formation_hold formation_resume formation_stop_agents formation_hold_member; do
+        [[ "$out" == *"\"name\": \"$t\""* || "$out" == *"\"name\":\"$t\""* ]] || { echo "missing $t"; return 1; }
+    done
+}
+
+@test "AH-41 Codex tool formation_hold holds this conversation's helpers (H4) and formation_resume lets them go (H5)" {
+    mkdir -p "$TEST_TMPDIR/codexhome"
+    local m="$TMPDIR/.mmry-hold-conv-hold-$$" out
+    out="$(_mcp_call formation_hold '{}')"
+    [ -f "$m" ] || { echo "no marker: $out"; return 1; }
+    [[ "$out" == *"$H4"* ]] || { echo "$out"; return 1; }
+    out="$(_mcp_call formation_resume '{}')"
+    [ ! -e "$m" ] || { echo "marker kept: $out"; return 1; }
+    [[ "$out" == *"$H5"* ]] || { echo "$out"; return 1; }
+}

@@ -373,6 +373,41 @@ MMRY_MCP_TOOLS='[
     "annotations": {"title": "Decline a queued piece", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
+    "name": "formation_hold",
+    "title": "Pause your helper agents",
+    "description": "Pause the helper agents you started. They take no further action until you resume them.",
+    "inputSchema": {"type": "object", "properties": {}},
+    "annotations": {"title": "Pause your helper agents", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "formation_resume",
+    "title": "Resume your helper agents",
+    "description": "Let your paused helper agents continue.",
+    "inputSchema": {"type": "object", "properties": {}},
+    "annotations": {"title": "Resume your helper agents", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "formation_stop_agents",
+    "title": "Stop your helper agents",
+    "description": "Stop the helper agents you started, then show what is still running.",
+    "inputSchema": {"type": "object", "properties": {}},
+    "annotations": {"title": "Stop your helper agents", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "formation_hold_member",
+    "title": "Hold the helper agents of a member",
+    "description": "Put a member'"'"'s helper agents on hold, or lift the hold. While held, that member'"'"'s helper agents take no further action; the member itself keeps working. Only the lead can, from its own session.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "member_id": {"type": "integer", "description": "Roster entry id of the member, from formation_roster."},
+        "lift": {"type": "boolean", "description": "Optional: true to lift the hold instead of setting it."}
+      },
+      "required": ["member_id"]
+    },
+    "annotations": {"title": "Hold the helper agents of a member", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
     "name": "formation_status",
     "title": "Show this conversation'"'"'s coordination group status",
     "description": "Show which formation this conversation is in, its own member id and name, and every member with its name beside its member id. Reading it also delivers anything waiting.",
@@ -479,6 +514,13 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
       + (if (str("host") // "") != "" then ["--host", (str("host") | if IN("codex","claude-code") then . else error("host must be codex or claude-code") end)] else [] end)
    elif $n == "formation_queue_list" then ["formation-queue.sh", "list"]
    elif $n == "formation_queue_take" then ["formation-queue.sh", "take", (int("piece_id") | need("piece_id"))]
+   # 34465 (DD-218): hold, resume and stop the helpers of this conversation; the lead holds a member.
+   elif $n == "formation_hold" then ["formation-hold.sh", "hold"]
+   elif $n == "formation_resume" then ["formation-hold.sh", "resume"]
+   elif $n == "formation_stop_agents" then ["formation-hold.sh", "stop-agents"]
+   elif $n == "formation_hold_member" then
+      ["formation-hold.sh", "hold"] + (if (.arguments.lift // false) == true then ["lift"] else [] end)
+      + [(int("member_id") | need("member_id"))]
    elif $n == "formation_queue_decline" then ["formation-queue.sh", "decline", (int("piece_id") | need("piece_id"))]
    elif $n == "formation_roster" then ["formation-roster.sh"]
    elif $n == "formation_status" then ["formation-status.sh"]

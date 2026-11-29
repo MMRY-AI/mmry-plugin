@@ -112,7 +112,11 @@ def mmry_availability_suffix:
     | if $w == null then ""
       else ((.availabilitySince // null) | if . == null then null else mmry_iso_epoch end) as $t
         | (if $t == null then null else (((now - $t) / 60) | floor) end) as $m
+        # 34465 (DD-218): cmo-mmry H15, on hold beside the word while the lead holds the helpers of the
+        # member (heldSince set), as in Availability: working, on hold, for 3 minutes. The same text as
+        # MMRY_HOLD_ROSTER_SUFFIX below; formation-agent-hold.bats AH-38 pins it.
         | "  Availability: " + $w
+          + (if (.heldSince // null) != null then ", on hold" else "" end)
           + (if $m == null or $m < 1 then "" else ", for " + ($m | mmry_duration_words) end)
           + "."
       end;

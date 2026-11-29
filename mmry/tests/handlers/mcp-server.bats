@@ -140,17 +140,18 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     [ "$(answer 9 | jq -c '.result')" = "{}" ]
 }
 
-@test "protocol: tools/list names the twenty-one tools, each with an object input schema" {
+@test "protocol: tools/list names the twenty-five tools, each with an object input schema" {
     # #31789 added the lead's four: formation_start, formation_assign, formation_report and
     # formation_debrief. #32270 added formation_remove, so a lead or an administrator on Codex can
     # take off a member whose session has dropped without the Internet access prompt. #31410 added
     # formation_status, the status view with each member's name beside its member id. #33849 added
     # the work queue's four: formation_queue_add, formation_queue_list, formation_queue_take and
     # formation_queue_decline. #34432 added formation_idle_limit, the twentieth. #34089 added
-    # formation_progress_limit, the twenty-first.
+    # formation_progress_limit, the twenty-first. #34465 added formation_hold, formation_resume,
+    # formation_stop_agents and formation_hold_member, the twenty-fifth.
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
     [ "$(answer 2 | jq -r '.result.tools | map(.name) | sort | join(",")')" = \
-      "formation_assign,formation_debrief,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_list,formation_queue_take,formation_remove,formation_report,formation_roster,formation_say,formation_start,formation_status,memory_load,memory_retire,memory_save,memory_search" ]
+      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_list,formation_queue_take,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_start,formation_status,formation_stop_agents,memory_load,memory_retire,memory_save,memory_search" ]
     [ "$(answer 2 | jq -r '[.result.tools[] | .inputSchema.type] | unique | join(",")')" = "object" ]
 }
 
