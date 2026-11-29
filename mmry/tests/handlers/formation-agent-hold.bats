@@ -563,3 +563,103 @@ _roster_avail() {  # availability word, heldSince (a quoted time or null)
         [[ "$output" == *"the mmry_plugin $t tool"* ]] || { echo "missing $t: $output"; return 1; }
     done
 }
+
+# ---------------------------------------------------------------------------------------------
+# QA finding R3-1 (qa-34465-F.md): a member's resume must not end the lead's hold. The member sees
+# cmo-mmry's H20 (v1.39/wording-34465-hold-cmo.md) instead of H5, byte for byte, and nothing changes.
+#
+# THE OWNER RULE. The marker holds self, lead, stop, or both (the lead's HOLD reached a member that
+# already held its own helpers). resume removes self or stop, and leaves lead and both. HOLD LIFTED
+# removes lead, and turns both back into self, so the member's own hold stays (AH-36).
+# ---------------------------------------------------------------------------------------------
+
+H20="The lead put you on hold, so the hold stays until the lead lifts it. Nothing was changed."
+
+_owner() { tr -d '\r\n' < "$1"; }
+
+@test "AH-49 R3-1: resume with the lead's hold prints H20, keeps the marker, and the helper is still refused" {
+    printf 'lead\n' > "$MARKER"
+    run bash "$HH/formation-hold.sh" resume
+    [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
+    [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "lead" ] || { echo "the member's resume ended the lead's hold"; return 1; }
+    _gate "$AGENT"
+    [ "$(_decision "$output")" = "deny" ] && [ "$(_deny_reason "$output")" = "$H6" ] || { echo "the helper passed: $output"; return 1; }
+}
+
+@test "AH-50 R3-1: resume with the lead's hold keeps a stop request the member set, so nothing is changed" {
+    printf 'lead\n' > "$MARKER"; printf '0\n' > "$STOPREQ"
+    run bash "$HH/formation-hold.sh" resume
+    [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
+    [ -f "$MARKER" ] && [ -f "$STOPREQ" ] || { echo "resume changed the hold files"; return 1; }
+}
+
+@test "AH-51 R3-1: resume with the member's own stop hold removes it and the request, and prints H5" {
+    printf 'stop\n' > "$MARKER"; printf '0\n' > "$STOPREQ"
+    run bash "$HH/formation-hold.sh" resume
+    [ "$status" -eq 0 ] && [ "$output" = "$H5" ] || { echo "$output"; return 1; }
+    [ ! -e "$MARKER" ] && [ ! -e "$STOPREQ" ] || { echo "the member's own stop hold was left"; return 1; }
+}
+
+@test "AH-52 R3-1 Codex: resume under shape (a) with the lead's hold prints H20, never H5a, and keeps it" {
+    local m="$TMPDIR/.mmry-hold-conv-hold-$$"
+    printf 'lead\n' > "$m"
+    run env MMRY_HOST=codex CODEX_SESSION_ID="conv-hold-$$" CODEX_HOME="$TEST_TMPDIR/codexhome" MMRY_HOLD_CODEX_MODE=refuse-json \
+        bash "$HH/formation-hold.sh" resume
+    local kept=0; [ -f "$m" ] && [ "$(_owner "$m")" = "lead" ] && kept=1
+    rm -f "$m"
+    [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
+    [ "$kept" -eq 1 ] || { echo "the Codex resume ended the lead's hold"; return 1; }
+}
+
+@test "AH-53 R3-1 Codex tool: formation_resume with the lead's hold answers H20 and the marker stays" {
+    mkdir -p "$TEST_TMPDIR/codexhome"
+    local m="$TMPDIR/.mmry-hold-conv-hold-$$" out
+    printf 'lead\n' > "$m"
+    out="$(_mcp_call formation_resume '{}')"
+    local kept=0; [ -f "$m" ] && [ "$(_owner "$m")" = "lead" ] && kept=1
+    rm -f "$m"
+    [[ "$out" == *"$H20"* ]] || { echo "$out"; return 1; }
+    [[ "$out" != *"$H5"* ]] || { echo "$out"; return 1; }
+    [ "$kept" -eq 1 ] || { echo "formation_resume ended the lead's hold: $out"; return 1; }
+}
+
+@test "AH-54 R3-1: a member's own hold on top of the lead's keeps the lead as owner, and resume keeps it" {
+    printf 'lead\n' > "$MARKER"
+    run bash "$HH/formation-hold.sh" hold
+    [ "$output" = "$H4" ] || { echo "$output"; return 1; }
+    run bash "$HH/formation-hold.sh" resume
+    [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "lead" ] || { echo "the lead's hold was ended"; return 1; }
+}
+
+@test "AH-55 R3-1: the lead's HOLD on a member already holding its own: resume keeps it, the lift leaves the member's own" {
+    printf 'self\n' > "$MARKER"
+    _check "$(_tx 8 "$H12" null 31)"
+    [ -f "$MARKER" ] || { echo "the lead's hold removed the marker: $output"; return 1; }
+    run bash "$HH/formation-hold.sh" resume
+    [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
+    _gate "$AGENT"
+    [ "$(_deny_reason "$output")" = "$H6" ] || { echo "the member's resume ended the lead's hold: $output"; return 1; }
+    _check "$(_tx 9 "$H13" null 31)"
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "self" ] || { echo "the lead's lift ended the member's own hold"; return 1; }
+    run bash "$HH/formation-hold.sh" resume
+    [ "$output" = "$H5" ] && [ ! -e "$MARKER" ] || { echo "$output"; return 1; }
+}
+
+@test "AH-56 R3-1: stop-agents never removes or downgrades the lead's hold, and resume then keeps it" {
+    printf 'lead\n' > "$MARKER"
+    bash "$HH/formation-hold.sh" stop-agents >/dev/null
+    [ "$(_owner "$MARKER")" = "lead" ] || { echo "stop-agents changed the owner to $(_owner "$MARKER")"; return 1; }
+    run bash "$HH/formation-hold.sh" resume
+    [ "$output" = "$H20" ] && [ "$(_owner "$MARKER")" = "lead" ] || { echo "$output"; return 1; }
+}
+
+@test "AH-57 R3-1: HOLD LIFTED still clears the lead's marker after the member's refused resume" {
+    printf 'lead\n' > "$MARKER"
+    bash "$HH/formation-hold.sh" resume >/dev/null
+    _check "$(_tx 10 "$H13" null 31)"
+    [ ! -e "$MARKER" ] || { echo "marker kept after H13: $(_owner "$MARKER")"; return 1; }
+    _gate "$AGENT"
+    [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "$output"; return 1; }
+}
