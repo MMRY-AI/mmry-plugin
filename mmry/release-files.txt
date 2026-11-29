@@ -141,6 +141,7 @@ tests/handlers/formation-waiting-guards.bats
 tests/handlers/formation-waiting-line.bats
 tests/handlers/formation-waiting-record.bats
 tests/handlers/formation-waiting.bats
+tests/handlers/formation-work-identity.bats
 tests/handlers/foundation-31597-edges.bats
 tests/handlers/foundation-both-paths.bats
 tests/handlers/foundation-cross-surface.bats
