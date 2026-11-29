@@ -1235,6 +1235,7 @@ _mmry_request() {
         (( 10#$_MMRY_RETRY_AFTER >= 1 && 10#$_MMRY_RETRY_AFTER <= retry_cap )) || break
         sleep "$(( 10#$_MMRY_RETRY_AFTER ))"
         : > "$tmp_hdr"
+        [[ -n "$tmp_body" ]] && : > "$tmp_body"
     done
     rm -f "$tmp_resp" "$tmp_body" "$tmp_hdr"
     MMRY_HTTP_CODE="$http_code"
