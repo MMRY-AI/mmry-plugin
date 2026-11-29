@@ -79,7 +79,8 @@ sentence() {
     local m=$(( $1 / 60 )) verb="$2"
     if (( m == 1 )); then echo "This Formation's progress limit ${verb} 1 minute."; else echo "This Formation's progress limit ${verb} ${m} minutes."; fi
 }
-clean() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177' | tr '\n\t' '  ' | cut -c1-500; }
+# The server's sentence, one line, shortened to whole characters by the shared rule (#34563).
+server_line() { mmry_text_clean_line "$1" 500; }
 
 if [[ "$mode" == "read" ]]; then
     ok=0; mmry_get_formation "$formation_id" "$session_id" && ok=1
@@ -94,7 +95,7 @@ if (( ok == 0 )); then
         server_said="$(printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r '.error // .message // (.errors // {} | [.[]] | flatten | join(" ")) // empty' 2>/dev/null || true)"
     fi
     case "$code" in
-        400|403) [[ -n "$server_said" ]] && echo "$(clean "$server_said")" || echo "MMRY AI refused the change (HTTP ${code}). Nothing was changed." ;;
+        400|403) [[ -n "$server_said" ]] && echo "$(server_line "$server_said")" || echo "MMRY AI refused the change (HTTP ${code}). Nothing was changed." ;;
         404) echo "Formation ${formation_id} no longer exists, or it belongs to another account. Nothing was changed." ;;
         *)   echo "MMRY AI did not answer (HTTP ${code}), so nothing is confirmed. Run $(mmry_host_formation_ref progress-limit) to check the limit before trying again." ;;
     esac
@@ -107,7 +108,7 @@ if [[ -n "${MMRY_JQ:-}" ]]; then
         seconds="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r '.progressNoticeAfterSeconds // empty' 2>/dev/null | tr -d '\r' || true)"
     else
         said="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r '.message // empty' 2>/dev/null | tr -d '\r' || true)"
-        if [[ -n "$said" ]]; then echo "$(clean "$said")"; exit 0; fi
+        if [[ -n "$said" ]]; then echo "$(server_line "$said")"; exit 0; fi
         seconds="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r '.progressNoticeAfterSeconds // empty' 2>/dev/null | tr -d '\r' || true)"
     fi
 fi
