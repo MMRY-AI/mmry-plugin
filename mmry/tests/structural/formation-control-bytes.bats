@@ -125,7 +125,11 @@ _limit_400() {
 
 _assert_whole_chars() {
     [ "$status" -eq 1 ] || { echo "status $status: $output"; return 1; }
-    printf '%s' "$output" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || { echo "not valid UTF-8: $(_hex "$output")"; return 1; }
+    # Valid UTF-8 means jq reads it back byte for byte: jq turns any broken sequence into U+FFFD,
+    # so a split character changes the bytes. Portable to Linux, macOS and Git Bash; macOS CI's
+    # iconv refused valid UTF-8 here (run 46224188716, 500 whole characters).
+    [ "$(printf '%s' "$output" | jq -Rrsj . | od -An -tx1)" = "$(printf '%s' "$output" | od -An -tx1)" ] \
+        || { echo "not valid UTF-8: $(_hex "$output")"; return 1; }
     local n; n="$(printf '%s' "$output" | jq -Rrs 'length')"
     [ "$n" -eq 500 ] || { echo "length $n"; return 1; }
     local hex; hex="$(_hex "$output")"
