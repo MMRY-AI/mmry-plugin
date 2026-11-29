@@ -627,6 +627,24 @@ _qh_polls() { tr -d '\r' < "$urls" | grep ' http://fake.invalid/api/formations/4
     [[ "$(_qh_polls)" == *"&idle=1"* ]] || { echo "after its own Stop: $(_qh_polls)"; return 1; }
 }
 
+@test "QH18b (round 3, A2): after a tool call of the member's own session, a re-armed watch never says idle; the member's next Stop does" {
+    # QH18's twin for the after-tool check, which writes the same marker. Mutation: the after-tool check does not
+    # write the busy marker, and the re-armed watch says idle mid-turn (red). Mutation: the Stop does not remove
+    # it, and the Stop below sends no idle=1 (red).
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh18b-urls"
+    : > "$urls"
+    _qh_check claude PostToolUse '[]'
+    : > "$urls"
+    _qh_check claude SessionStart '[]' ',"source":"compact"'
+    [[ -n "$(_qh_polls)" ]] || { echo "the re-armed watch made no poll: $(cat "$urls")"; return 1; }
+    [[ "$(_qh_polls)" != *"idle="* ]] || { echo "a working member's re-armed watch said idle after a tool call: $(_qh_polls)"; return 1; }
+    : > "$urls"
+    _qh_check claude Stop "$(_qh_directed)"
+    [[ "$(_qh_polls)" == *"&idle=1"* ]] || { echo "after its own Stop: $(_qh_polls)"; return 1; }
+}
+
 @test "QH17 (round 3, A2): the client's sixth argument 1 adds &idle=1 last; anything else adds nothing" {
     bin="$(_fake_curl_dir)"
     urls="${BATS_TEST_TMPDIR}/qh17c-urls"
