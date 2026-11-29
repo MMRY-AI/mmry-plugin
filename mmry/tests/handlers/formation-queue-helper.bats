@@ -299,6 +299,22 @@ _taken() {
     [[ "$output" == "Refused. ${HOLDS_WORK}" ]] || { echo "$output"; return 1; }
 }
 
+@test "QH8b (round 3, Q7 and Q7b): a helper-marked member's refused take prints the server's Q7 on Claude Code and Q7b on Codex byte for byte, exit 1" {
+    # cmo-mmry, wording-34678-idle-rule-cmo.md: the server picks Q7 for a Claude Code session and Q7b for Codex
+    # and a connected assistant (FormationHelperWork.HelperTakeRefusalFor, xUnit Round_3_Q7*). The plugin prints
+    # whichever it is sent, verbatim, as it does 097's sentence (QH8).
+    local q7='Your work is running in your helper, so you can take only a piece the queue offers you, and it offers one when your own window has finished its turn. Nothing was changed.'
+    local q7b='Your work is running in your helper. MMRY AI cannot yet tell here when your own window is free, so you can take a queued piece once that work is finished. Nothing was changed.'
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    FAKE_CODE=400 FAKE_BODY="{\"error\":\"${q7}\"}" _run_queue take 3
+    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+    [[ "$output" == "Refused. ${q7}" ]] || { echo "$output"; return 1; }
+    FAKE_CODE=400 FAKE_BODY="{\"error\":\"${q7b}\"}" _run_queue_codex take 3
+    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+    [[ "$output" == "Refused. ${q7b}" ]] || { echo "$output"; return 1; }
+}
+
 # ---------------------------------------------------------------- QH9 the help line
 
 @test "QH9: the helper help line is on the command page and in the Codex skill, once each" {
