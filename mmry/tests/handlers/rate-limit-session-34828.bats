@@ -156,17 +156,22 @@ codex_env() {
 mcp() { run bash -c 'printf "%s\n" "$@" | bash "$0"' "$SERVER" "$@"; }
 SEARCH='{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"memory_search","arguments":{"query":"refund","scope":"backend"}}}'
 
-@test "S7 codex: a tool call carries X-MMRY-Session with CODEX_SESSION_ID" {
+# Codex names the conversation on every tools/call as params._meta.sessionId, and mcp-server.sh hands
+# it to the handler as CODEX_SESSION_ID; a variable inherited by the server process is deliberately not
+# used, because one server serves several conversations (mcp-server.sh, WHICH CONVERSATION A CALL
+# BELONGS TO). So the session the header names is the call's own.
+SEARCH_META='{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"memory_search","arguments":{"query":"refund","scope":"backend"},"_meta":{"sessionId":"codex-sess-34828"}}}'
+
+@test "S7 codex: a tool call carries X-MMRY-Session with the call's own sessionId (CODEX_SESSION_ID to the handler)" {
     codex_env
-    export CODEX_SESSION_ID="codex-sess-34828"
-    mcp "$SEARCH"
+    mcp "$SEARCH_META"
     [ "$(sessions_to /api/memories/search)" = "codex-sess-34828" ]
 }
 
-@test "S8 codex: CODEX_SESSION_ID wins over a Claude session id inherited from the launching shell" {
+@test "S8 codex: the call's sessionId wins over session ids inherited from the launching shell" {
     codex_env
-    export CODEX_SESSION_ID="codex-sess-34828" CLAUDE_CODE_SESSION_ID="inherited-cc"
-    mcp "$SEARCH"
+    export CODEX_SESSION_ID="inherited-codex" CLAUDE_SESSION_ID="inherited-claude" CLAUDE_CODE_SESSION_ID="inherited-cc"
+    mcp "$SEARCH_META"
     [ "$(sessions_to /api/memories/search)" = "codex-sess-34828" ]
 }
 

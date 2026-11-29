@@ -648,6 +648,13 @@ _fc_limit_request() {
     (( left < MMRY_HTTP_MAX_TIME )) && MMRY_HTTP_MAX_TIME=$left
     MMRY_HTTP_CONNECT_TIMEOUT=3
     (( MMRY_HTTP_CONNECT_TIMEOUT > MMRY_HTTP_MAX_TIME )) && MMRY_HTTP_CONNECT_TIMEOUT=$MMRY_HTTP_MAX_TIME
+    # #34828: the client may wait on a 429's Retry-After and send the request once more, so the wait
+    # and BOTH requests must fit before the deadline: cap + 2 x max_time <= left, never above the
+    # client's default of 10, and 0 (wait for nothing) when they cannot. Not exported, like the two
+    # limits above, so nothing this check starts inherits it.
+    MMRY_RETRY_AFTER_MAX=$(( left - 2 * MMRY_HTTP_MAX_TIME ))
+    (( MMRY_RETRY_AFTER_MAX < 0 )) && MMRY_RETRY_AFTER_MAX=0
+    (( MMRY_RETRY_AFTER_MAX > 10 )) && MMRY_RETRY_AFTER_MAX=10
     return 0
 }
 
