@@ -18,7 +18,7 @@ MMRY_QUEUE_HELPER_HELP='A member whose work is running in a helper agent, and wh
 
 # W5: the one line the hook prints when the server refuses the helper state, so a member is never left
 # believing its helper was recorded. Printed on stderr; the hook still exits 0.
-MMRY_QUEUE_HELPER_NOT_RECORDED='MMRY AI could not record that your helper is running. Until it can, you are offered queued work only after you finish your current work.'
+MMRY_QUEUE_HELPER_NOT_KEPT='MMRY AI could not record that your helper is running. Until it can, you are offered queued work only after you finish your current work.'
 
 # W8 (report): printed when a progress report is still refused as busy after one retry, so a Done is
 # never lost silently. The server's own sentence is printed when it sends one.

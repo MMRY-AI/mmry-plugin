@@ -229,7 +229,7 @@ _run_queue_codex() {
     bin="$(_fake_curl_dir)"
     FAKE_ROSTER="$(_roster Wingman)" FAKE_CODE=500 FAKE_BODY='{"error":"boom"}' _hook start SubagentStart agentA
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"$MMRY_QUEUE_HELPER_NOT_RECORDED"* ]] || { echo "$output"; return 1; }
+    [[ "$output" == *"$MMRY_QUEUE_HELPER_NOT_KEPT"* ]] || { echo "$output"; return 1; }
     [[ ! -s "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}" ]] || { echo "state kept after a failure"; cat "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"; return 1; }
 }
 

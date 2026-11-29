@@ -108,11 +108,11 @@ command -v curl >/dev/null 2>&1 || exit 0
 mmry_load_config >/dev/null 2>&1 || true
 MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=8
 
-_fh_not_recorded() {
+_fh_not_kept() {
     # W5, only for a start: a stop that fails leaves the server's mark to the next Done, and says nothing.
     if [[ "$running" == "true" ]]; then
         [[ -f "${HANDLER_DIR}/lib-wording-34678.sh" ]] && source "${HANDLER_DIR}/lib-wording-34678.sh" 2>/dev/null || true
-        printf '%s\n' "${MMRY_QUEUE_HELPER_NOT_RECORDED:-}" >&2
+        printf '%s\n' "${MMRY_QUEUE_HELPER_NOT_KEPT:-}" >&2
     fi
     rm -f "$set_file" 2>/dev/null || true
     exit 0
@@ -131,4 +131,4 @@ if mmry_set_formation_member_helper "$fid" "$mid" "$sid" "$running" >/dev/null 2
     _fh_write
     exit 0
 fi
-_fh_not_recorded
+_fh_not_kept
