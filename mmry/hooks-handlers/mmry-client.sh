@@ -2374,6 +2374,22 @@ mmry_clear_formation_member_waiting() {
         "/api/formations/${formation_id}/members/${member_id}/waiting?sessionId=$(_mmry_urlencode "$session_id")"
 }
 
+# #34433 (DD-216 in MMRY-AI/mmry). Work waiting on the person. A member or the lead, from its own session,
+# marks its work as waiting on the person with what it needs (201 with the wait's number); the member that set
+# it, from its own session, or the lead clears it by number (204). The server cleans the need, owns its
+# 500-character limit and decides who may.
+mmry_add_formation_person_wait() {
+    # Usage: mmry_add_formation_person_wait FORMATION_ID SESSION_ID NEED
+    local formation_id="$1" session_id="$2" need="$3"
+    _mmry_request POST "/api/formations/${formation_id}/waits" "$(_mmry_build_json "sessionId" "$session_id" "need" "$need")"
+}
+
+mmry_clear_formation_person_wait() {
+    # Usage: mmry_clear_formation_person_wait FORMATION_ID SESSION_ID WAIT_ID
+    local formation_id="$1" session_id="$2" wait_id="$3"
+    _mmry_request DELETE "/api/formations/${formation_id}/waits/${wait_id}?sessionId=$(_mmry_urlencode "$session_id")"
+}
+
 mmry_submit_feedback() {
     # Usage: mmry_submit_feedback TYPE TITLE DESCRIPTION [COMPONENT] [REPRO_STEPS] [ENVIRONMENT]
     local type="$1" title="$2" description="$3"

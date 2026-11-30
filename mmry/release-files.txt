@@ -43,6 +43,7 @@ hooks-handlers/formation-say.sh
 hooks-handlers/formation-start.sh
 hooks-handlers/formation-state.sh
 hooks-handlers/formation-status.sh
+hooks-handlers/formation-wait.sh
 hooks-handlers/formation-waiting.sh
 hooks-handlers/foundation-cut.awk
 hooks-handlers/foundation-directive.sh
@@ -139,6 +140,7 @@ tests/handlers/formation-rejoin.bats
 tests/handlers/formation-say-wrong-member.bats
 tests/handlers/formation-unread-wake.bats
 tests/handlers/formation-upgrade-refusal.bats
+tests/handlers/formation-wait.bats
 tests/handlers/formation-waiting-action.bats
 tests/handlers/formation-waiting-approvals.bats
 tests/handlers/formation-waiting-busy.bats

@@ -153,6 +153,13 @@ printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAI
       mmry_work_lines
 ' 2>/dev/null || { echo "$MMRY_RESPONSE"; exit 0; }
 
+# #34433 (DD-216): the open waits on the person, under cmo-mmry's A5 heading as A6 lines, only when one is
+# open. A service that sends no `waits` shows nothing, and the roster reads as before.
+_mmry_wait_lines="$(printf '%s' "$_mmry_roster_response" | "$MMRY_JQ" -r "${MMRY_JQ_WAIT_DEFS}"' mmry_wait_lines' 2>/dev/null | tr -d '\r' || true)"
+if [[ -n "$_mmry_wait_lines" ]]; then
+    printf '\n%s\n%s\n' "$MMRY_FORMATION_WAITS_HEADING" "$_mmry_wait_lines"
+fi
+
 # WHETHER WHAT THIS SESSION SENT HAS BEEN READ (#31721). A sender used to have no way to tell "I sent
 # it" from "they have read it", and on 2026-10-04 that cost a formation an hour of unread questions
 # and assignments. Each directed message this session sent is listed with whether its recipient
