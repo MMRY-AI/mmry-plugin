@@ -107,6 +107,10 @@ _emitting_hits() {
 _allowed_reason() {
     local base="$1" line="$2"
     case "${base}|${line}" in
+        # (Q) #34678: cmo-mmry's approved help-page line names the platform where the helper state is
+        #     measured (Claude Code) as a platform fact, not a command; the Codex probe decides whether
+        #     Codex joins it. The key is the whole trimmed line, its own quotes escaped.
+        'lib-wording-34678.sh|MMRY_QUEUE_HELPER_HELP='"'"'A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.'"'"'') printf 'Q'; return 0 ;;
         # (D) lib-host.sh is the single derivation. These two lines are the Claude answers.
         "lib-host.sh|printf '/mmry:formation %s%s' \"\$sub\" \"\$rest\"")         printf 'D'; return 0 ;;
         "lib-host.sh|printf '/mmry:%s%s' \"\$cmd\" \"\$rest\"")                   printf 'D'; return 0 ;;
@@ -175,6 +179,10 @@ _allowed_reason() {
         #     Claude Code or Codex, to build the person line. Not a message; the person line is
         #     built only on Claude Code (L-08 pins that Codex gets none). Single-quoted: no escapes.
         'formation-check.sh|| capture("^WAITING ON APPROVAL\\. Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)?(?: \\((?<app>Claude Code|Codex)\\))? has been waiting since [0-9]{2}:[0-9]{2} UTC (?:for approval to run the script (?<file>[-A-Za-z0-9_.]{1,64}) with (?<sprog>[-A-Za-z0-9_.:]{1,64})|for approval to run an inline (?<iprog>[-A-Za-z0-9_.:]{1,64}) script|for approval to run (?<prog>[-A-Za-z0-9_.:]{1,64})(?: (?<sub>[a-z][a-z0-9-]{0,23}))?|for approval to use the (?<tool>[-A-Za-z0-9_.:]{1,64}) tool|on a permission prompt)\\.$")?)') printf 'N'; return 0 ;;
+        # (O) #34434: the pattern that READS the service's UNREAD MESSAGE notice, whose app is Claude
+        #     Code, Codex or connected assistant, to build the person line. Not a message; the person
+        #     line is built only on Claude Code (UW-04 pins that Codex gets none). Single-quoted: no escapes.
+        'formation-check.sh|| capture("^UNREAD MESSAGE\\. A message to Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)? has waited (?<dur>[0-9]+ (?:second|seconds|minute|minutes|hour|hours)(?: [0-9]+ (?:minute|minutes))?) without being shown to it\\. Check on that member, or give the work to someone else\\. To wake it, type any message, such as continue, in its (?<app>Claude Code|Codex|connected assistant) window(?: on >>> (?<machine>.*?) <<<)?\\.$")?') printf 'O'; return 0 ;;
     esac
     return 1
 }
@@ -300,6 +308,7 @@ lib-foundation-key.sh|_MMRY_FND_CFG="${HOME}/.claude/mmry-config.json"
 lib-foundation-switch.sh|MMRY_FND_EMPTY_NOTICE="MMRY AI: this account's one Foundation directive is not chosen to be sent with every message, so there is none to apply to your prompts in this session. An account administrator chooses when each one is sent, on the Foundation Memories page in the MMRY AI portal. This is said once a session. Run ${1:-/mmry:foundation-status} at any time to check."
 lib-foundation-switch.sh|MMRY_FND_EMPTY_NOTICE="MMRY AI: none of this account's ${n} Foundation directives is chosen to be sent with every message, so there are none to apply to your prompts in this session. An account administrator chooses when each one is sent, on the Foundation Memories page in the MMRY AI portal. This is said once a session. Run ${1:-/mmry:foundation-status} at any time to check."
 formation-check.sh|| capture("^WAITING ON APPROVAL\\. Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)?(?: \\((?<app>Claude Code|Codex)\\))? has been waiting since [0-9]{2}:[0-9]{2} UTC (?:for approval to run the script (?<file>[-A-Za-z0-9_.]{1,64}) with (?<sprog>[-A-Za-z0-9_.:]{1,64})|for approval to run an inline (?<iprog>[-A-Za-z0-9_.:]{1,64}) script|for approval to run (?<prog>[-A-Za-z0-9_.:]{1,64})(?: (?<sub>[a-z][a-z0-9-]{0,23}))?|for approval to use the (?<tool>[-A-Za-z0-9_.:]{1,64}) tool|on a permission prompt)\\.$")?)
+formation-check.sh|| capture("^UNREAD MESSAGE\\. A message to Member (?<id>[0-9]+)(?: >>> (?<name>.*?) <<<)? has waited (?<dur>[0-9]+ (?:second|seconds|minute|minutes|hour|hours)(?: [0-9]+ (?:minute|minutes))?) without being shown to it\\. Check on that member, or give the work to someone else\\. To wake it, type any message, such as continue, in its (?<app>Claude Code|Codex|connected assistant) window(?: on >>> (?<machine>.*?) <<<)?\\.$")?
 KEYS
 
     [ -z "$missing" ] || {

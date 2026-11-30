@@ -28,6 +28,7 @@ hooks-handlers/formation-assign.sh
 hooks-handlers/formation-check.sh
 hooks-handlers/formation-claim.sh
 hooks-handlers/formation-debrief.sh
+hooks-handlers/formation-helper.sh
 hooks-handlers/formation-idle-limit.sh
 hooks-handlers/formation-join.sh
 hooks-handlers/formation-leave.sh
@@ -42,6 +43,7 @@ hooks-handlers/formation-say.sh
 hooks-handlers/formation-start.sh
 hooks-handlers/formation-state.sh
 hooks-handlers/formation-status.sh
+hooks-handlers/formation-wait.sh
 hooks-handlers/formation-waiting.sh
 hooks-handlers/foundation-cut.awk
 hooks-handlers/foundation-directive.sh
@@ -58,6 +60,7 @@ hooks-handlers/lib-jq.sh
 hooks-handlers/lib-release-files.sh
 hooks-handlers/lib-tool-server.sh
 hooks-handlers/lib-waiting-actions.sh
+hooks-handlers/lib-wording-34678.sh
 hooks-handlers/list-databases.sh
 hooks-handlers/list-groups.sh
 hooks-handlers/make-private.sh
@@ -131,9 +134,13 @@ tests/handlers/formation-held-refusal.bats
 tests/handlers/formation-list-privacy.bats
 tests/handlers/formation-member-names.bats
 tests/handlers/formation-progress-limit.bats
+tests/handlers/formation-queue-close.bats
+tests/handlers/formation-queue-helper.bats
 tests/handlers/formation-rejoin.bats
 tests/handlers/formation-say-wrong-member.bats
+tests/handlers/formation-unread-wake.bats
 tests/handlers/formation-upgrade-refusal.bats
+tests/handlers/formation-wait.bats
 tests/handlers/formation-waiting-action.bats
 tests/handlers/formation-waiting-approvals.bats
 tests/handlers/formation-waiting-busy.bats
@@ -141,6 +148,7 @@ tests/handlers/formation-waiting-guards.bats
 tests/handlers/formation-waiting-line.bats
 tests/handlers/formation-waiting-record.bats
 tests/handlers/formation-waiting.bats
+tests/handlers/formation-work-identity.bats
 tests/handlers/foundation-31597-edges.bats
 tests/handlers/foundation-both-paths.bats
 tests/handlers/foundation-cross-surface.bats
@@ -315,6 +323,7 @@ tests/unit/lib-host.bats
 tests/unit/lib-jq.bats
 tests/unit/platform-detection.bats
 tests/unit/print-error.bats
+tests/unit/session-machine-name.bats
 tests/unit/setup_suite.bash
 tests/unit/unicode-support.bats
 tests/unit/url-encoding-equivalence.bats

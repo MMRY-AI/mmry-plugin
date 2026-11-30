@@ -24,7 +24,7 @@ approves Internet access for the conversation, which is the prompt these tools e
 | Reload memories now | `memory_load` | optional `working_dir` |
 | Join a formation, as this conversation | `formation_join` | `formation_id`; optional `working_dir` |
 | Message the formation, or one member | `formation_say` | `message`; optional `to_member_id`, `confirm` |
-| Report Accepted, Done, Blocked, Abandoned or Free | `formation_progress` | `state`; optional `note` |
+| Report Accepted, Done, Blocked, Abandoned or Free | `formation_progress` | `state`; optional `note`; optional `work_no` |
 | See the members, their ids, and the lead | `formation_roster` | nothing |
 | Start a formation, with this conversation as lead | `formation_start` | `objective`; optional `task_id`, `working_dir` |
 | As the lead, give one member work or a role | `formation_assign` | `member_id`; `assignment`, `role`, or both |
@@ -33,11 +33,19 @@ approves Internet access for the conversation, which is the prompt these tools e
 | As the lead or an administrator, remove a member whose session has dropped | `formation_remove` | `member_id`; optional `formation_id` |
 | Leave the formation | `formation_leave` | nothing |
 | Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host. | `formation_queue_add` | `description`; optional `host` (`codex` or `claude-code`) |
-| Show the queue: each piece, the host it needs, and who took it and when. | `formation_queue_list` | nothing |
+| Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed. | `formation_queue_list` | nothing |
 | Take the queued piece you were offered. It becomes your assignment. | `formation_queue_take` | `piece_id` |
 | Turn down the queued piece you were offered. It goes back to the queue for the next member. | `formation_queue_decline` | `piece_id` |
+| Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told. | `formation_queue_withdraw` | `piece_id` |
+| Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can. | `formation_queue_done` | `piece_id` |
+| Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait. | `formation_wait` | `need` |
+| Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster. | `formation_wait_clear` | `wait_id` |
 | Read or set how many minutes a member of this Formation can have no work before the lead is reminded. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 1 to 1440 minutes; leave it unset for the default of 5. | `formation_idle_limit` | optional `minutes` (1 to 1440); optional `use_default` (true for 5) |
 | Read or set how many minutes a member with an assignment can go without progress before the lead is told. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 5 to 1440 minutes; leave it unset for the default of 5. | `formation_progress_limit` | optional `minutes` (5 to 1440); optional `use_default` (true for 5) |
+
+When you mark a wait with `formation_wait`: Name what you need; never put a password, key or other secret in it, because every member can read it.
+
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
 
 Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 
@@ -220,6 +228,10 @@ with `formation_assign` and `name`; with no `member_id` it renames this conversa
 which any member may do. Report how your assigned work is going with
 `formation_progress` (`Accepted`, `Done`, `Blocked`, `Abandoned` or `Free`, and an optional `note`). Leave
 with `formation_leave`.
+
+`work_no`: Say which work this report is for. Without it, the report is for the work in your latest assignment.
+
+Each piece of work has a number, shown as `work:` in its ASSIGNMENT notice, and MMRY AI sends it with every report for you (#34682). A report for earlier work is refused with a sentence naming the work you hold now; pass it on as it is and do not send the report again.
 
 To report that you are free, report progress with the state Free, not a message; do the same when the person asks you to tell the lead you are free. MMRY AI records your current work as Done and tells the lead, so it can give you your next job. While your work is reported as Blocked, free is refused and nothing changes; keep the block reported so the lead can help.
 

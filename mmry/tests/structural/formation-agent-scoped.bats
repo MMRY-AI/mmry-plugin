@@ -201,7 +201,12 @@ _reset_logs() { : > "$CURL_LOG"; : > "${CURL_LOG}.methods"; }
     # Codex delivers through additionalContext on stdout with exit 0, so on the defect the agent's
     # call would still exit 0: the empty output and the untouched record are what tell them apart.
     _join
+    # #34678: on Codex a helper's FIRST tool-stamp also tells formation-helper.sh the helper started (the
+    # fallback while Codex SubagentStart firing is unmeasured; formation-queue-helper.bats QH2b). This
+    # agent is already in the session's helper set here, so the stamp stays the one request.
+    printf 'add22966ec6f3f9bf\n' > "${TMPDIR}/.mmry-helpers-${SID}"
     _run_check PostToolUse agent codex
+    rm -f "${TMPDIR}/.mmry-helpers-${SID}"
     _assert_untouched "codex sub-agent PostToolUse" stamp
 }
 

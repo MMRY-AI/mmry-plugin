@@ -115,14 +115,16 @@ printf 'Formation %s: %s\n\n' "$formation_id" \
 # anywhere, from an older service or one whose activity read is missing, reads exactly as before. The
 # word is the service's text, so its control characters are removed, and a value that is not text is
 # not shown.
+# #34434 (DD-217): on the lead's own roster the service sends needsWake, true while that member's unread
+# spell is open; the line then carries cmo-mmry's mark "needs a wake". No other value shows anything.
 printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAILABILITY_DEFS}${MMRY_JQ_PROGRESS_DEFS}"'
     (.members // [])
     | ([.[] | select((.progressShown | type) == "string")] | length > 0) as $shown
     | sort_by(.leftDate != null, .id)
     | .[]
-    | mmry_member_line
+    | (mmry_member_line
       + "  " + (.email // "?")
-      + (if .assignment then "  - " + .assignment else "" end)
+      + (if .assignment then "  - " + .assignment + mmry_work_suffix else "" end)
       + (if $shown then
             (if (.progressShown | type) == "string"
              then (.progressShown | gsub("[\u0000-\u001f\u007f-\u009f]"; "")) as $p
@@ -140,14 +142,23 @@ printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAI
          then (.idleTotal | gsub("[\u0000-\u001f\u007f-\u009f]"; "")) as $idle
               | (if $idle != "" then "  (" + $idle + ")" else "" end)
          else "" end)
+      + (if .needsWake == true and .leftDate == null then "  (needs a wake)" else "" end)
       + mmry_lead_state_suffix
       + mmry_progress_suffix
       + mmry_availability_suffix
       + (if .leftDate == null then ""
          elif .removedByEmail then "   (removed by " + .removedByEmail + "; cannot be addressed)"
          elif .removedByUserId then "   (removed; cannot be addressed)"
-         else "   (has left; cannot be addressed)" end)
+         else "   (has left; cannot be addressed)" end)),
+      mmry_work_lines
 ' 2>/dev/null || { echo "$MMRY_RESPONSE"; exit 0; }
+
+# #34433 (DD-216): the open waits on the person, under cmo-mmry's A5 heading as A6 lines, only when one is
+# open. A service that sends no `waits` shows nothing, and the roster reads as before.
+_mmry_wait_lines="$(printf '%s' "$_mmry_roster_response" | "$MMRY_JQ" -r "${MMRY_JQ_WAIT_DEFS}"' mmry_wait_lines' 2>/dev/null | tr -d '\r' || true)"
+if [[ -n "$_mmry_wait_lines" ]]; then
+    printf '\n%s\n%s\n' "$MMRY_FORMATION_WAITS_HEADING" "$_mmry_wait_lines"
+fi
 
 # WHETHER WHAT THIS SESSION SENT HAS BEEN READ (#31721). A sender used to have no way to tell "I sent
 # it" from "they have read it", and on 2026-10-04 that cost a formation an hour of unread questions
