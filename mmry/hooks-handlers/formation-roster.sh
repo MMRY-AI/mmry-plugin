@@ -124,7 +124,7 @@ printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAI
     | .[]
     | (mmry_member_line
       + "  " + (.email // "?")
-      + (if .assignment then "  - " + .assignment else "" end)
+      + (if .assignment then "  - " + .assignment + mmry_work_suffix else "" end)
       + (if $shown then
             (if (.progressShown | type) == "string"
              then (.progressShown | gsub("[\u0000-\u001f\u007f-\u009f]"; "")) as $p

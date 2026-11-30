@@ -224,7 +224,8 @@ MMRY_MCP_TOOLS='[
       "type": "object",
       "properties": {
         "state": {"type": "string", "enum": ["Accepted", "Done", "Blocked", "Abandoned", "Free"]},
-        "note": {"type": "string"}
+        "note": {"type": "string"},
+        "work_no": {"type": "integer", "description": "Say which work this report is for. Without it, the report is for the work in your latest assignment."}
       },
       "required": ["state"]
     },
@@ -468,6 +469,7 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    elif $n == "formation_progress" then
       ["formation-progress.sh", (str("state") | need("state") | if IN("Accepted","Done","Blocked","Abandoned","Free") then . else error("state must be Accepted, Done, Blocked, Abandoned or Free") end)]
       + (if (str("note") // "") != "" then [str("note")] else [] end)
+      + opt("--work"; int("work_no"))
    elif $n == "formation_start" then
       ["formation-start.sh", (str("objective") | need("objective"))] + (if int("task_id") == null then [] else [int("task_id")] end)
       + (if (str("name") // "") != "" then ["--name", str("name")] else [] end)
