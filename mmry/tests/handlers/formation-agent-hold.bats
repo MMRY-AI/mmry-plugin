@@ -846,7 +846,7 @@ _slow_sleep() {
     local real; real="$(command -v sleep)"
     cat > "$SLOW/sleep" <<EOF
 #!/bin/sh
-printf '%s %s\n' "\$1" "\$EPOCHSECONDS" >> "$NAPLOG"
+printf '%s %s\n' "\$1" "\$(date +%s)" >> "$NAPLOG"
 exec "$real" "\$(( \$1 + 1 ))"
 EOF
     chmod +x "$SLOW/sleep"
@@ -855,6 +855,15 @@ EOF
 # cmd's %TIME% for the epoch second $1: a space-padded hour and hundredths, as cmd writes it.
 _cmd_time() { local t; printf -v t '%(%k:%M:%S)T' "$1"; printf '%s.00' "$t"; }
 
+# The launch stamp is read with printf's clock (bash 4.2+). Only codex-hook.cmd sets one, on Windows,
+# where Git's bash is 5; the stock macOS bash 3.2 never gets a stamp and the gate then counts from its
+# own start (launch 0). The stamped cases need that clock; AH-73 covers the no-stamp path everywhere.
+_needs_launch_clock() {
+    local probe=""
+    printf -v probe '%(%s)T' -1 2>/dev/null || true
+    [[ "$probe" =~ ^[0-9]+$ ]] || skip "the launch stamp needs bash 4.2+ (Windows Git bash); bash ${BASH_VERSION} never gets one, AH-73 covers it"
+}
+
 # Runs the Codex gate held, with the slow sleep, a launch stamp $1 seconds old, and the given env.
 # STAMP is the launch's epoch second; SPENT is the seconds the gate took here.
 _codex_timed() {
@@ -862,12 +871,14 @@ _codex_timed() {
     local sid="conv-hold-$$"
     mkdir -p "$TEST_TMPDIR/codexhome"
     _slow_sleep
-    local t0=$EPOCHSECONDS
+    local t0; t0=$(date +%s)
     STAMP=$(( t0 - ago ))
+    local started=""
+    (( ago == 0 )) || started="$(_cmd_time "$STAMP")"
     run timeout "$(( 58 - ago ))" env PATH="$SLOW:$PATH" MMRY_HOST=codex CODEX_SESSION_ID="$sid" CODEX_HOME="$TEST_TMPDIR/codexhome" \
-        MMRY_CODEX_HOOK_STARTED="$(_cmd_time "$STAMP")" "$@" \
+        MMRY_CODEX_HOOK_STARTED="$started" "$@" \
         sh "$HH/codex-hook.sh" formation-hold --gate <<< '{"session_id":"'"$sid"'","hook_event_name":"PreToolUse","tool_name":"shell","agent_id":"sub-1"}'
-    SPENT=$(( EPOCHSECONDS - t0 ))
+    SPENT=$(( $(date +%s) - t0 ))
 }
 
 # Every nap ends, as asked, by 45 s from launch, within 3 s (whole-second clocks on both sides, and
@@ -881,6 +892,7 @@ _inside_cap() {
 }
 
 @test "AH-69 round 7 Codex: a held call with slow sleeps is refused with H6 by 45 s from launch, never after Codex's 60" {
+    _needs_launch_clock
     printf 'self\n' > "$TMPDIR/.mmry-hold-conv-hold-$$"
     _codex_timed 30 MMRY_HOLD_WAIT_SECONDS=50 MMRY_HOLD_POLL_SECONDS=2
     rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
@@ -890,6 +902,7 @@ _inside_cap() {
 }
 
 @test "AH-70 round 7 Codex: MMRY_HOLD_WAIT_SECONDS=90 is held to the 45 s cap from launch" {
+    _needs_launch_clock
     printf 'self\n' > "$TMPDIR/.mmry-hold-conv-hold-$$"
     _codex_timed 30 MMRY_HOLD_WAIT_SECONDS=90 MMRY_HOLD_POLL_SECONDS=2
     rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
@@ -899,6 +912,7 @@ _inside_cap() {
 }
 
 @test "AH-71 round 7 Codex: a huge MMRY_HOLD_POLL_SECONDS cannot sleep past the cap; no nap is over 5 s or the time left" {
+    _needs_launch_clock
     printf 'self\n' > "$TMPDIR/.mmry-hold-conv-hold-$$"
     _codex_timed 30 MMRY_HOLD_WAIT_SECONDS=50 MMRY_HOLD_POLL_SECONDS=1000
     rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
@@ -915,8 +929,21 @@ _inside_cap() {
     local m="$TMPDIR/.mmry-hold-conv-hold-$$"
     printf 'self\n' > "$m"
     ( command sleep 1; rm -f "$m" ) &
-    _codex_timed 30 MMRY_HOLD_WAIT_SECONDS=50 MMRY_HOLD_POLL_SECONDS=1
+    _codex_timed 0 MMRY_HOLD_WAIT_SECONDS=50 MMRY_HOLD_POLL_SECONDS=1
     wait
     rm -f "$m"
     [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "status $status: $output"; return 1; }
+}
+
+@test "AH-73 round 7 Codex, no launch stamp (macOS and Linux, any bash): an override of 90 with slow sleeps is still refused with H6 by 45 s from the gate's start" {
+    printf 'self\n' > "$TMPDIR/.mmry-hold-conv-hold-$$"
+    _codex_timed 0 MMRY_HOLD_WAIT_SECONDS=90 MMRY_HOLD_POLL_SECONDS=1000
+    rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
+    [ "$status" -eq 0 ] || { echo "status $status (124: still waiting at the test's limit): $output"; return 1; }
+    [ "$(_decision "$output")" = "deny" ] && [ "$(_deny_reason "$output")" = "$H6" ] || { echo "$output"; return 1; }
+    _inside_cap 0
+    local n at
+    while read -r n at; do
+        (( n >= 1 && n <= 5 )) || { echo "a nap of '$n' s: $(tr '\n' ' ' < "$NAPLOG")"; return 1; }
+    done < "$NAPLOG"
 }
