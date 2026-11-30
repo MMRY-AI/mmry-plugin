@@ -122,7 +122,7 @@ printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAI
     | ([.[] | select((.progressShown | type) == "string")] | length > 0) as $shown
     | sort_by(.leftDate != null, .id)
     | .[]
-    | mmry_member_line
+    | (mmry_member_line
       + "  " + (.email // "?")
       + (if .assignment then "  - " + .assignment + mmry_work_suffix else "" end)
       + (if $shown then
@@ -149,7 +149,8 @@ printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}${MMRY_JQ_AVAI
       + (if .leftDate == null then ""
          elif .removedByEmail then "   (removed by " + .removedByEmail + "; cannot be addressed)"
          elif .removedByUserId then "   (removed; cannot be addressed)"
-         else "   (has left; cannot be addressed)" end)
+         else "   (has left; cannot be addressed)" end)),
+      mmry_work_lines
 ' 2>/dev/null || { echo "$MMRY_RESPONSE"; exit 0; }
 
 # WHETHER WHAT THIS SESSION SENT HAS BEEN READ (#31721). A sender used to have no way to tell "I sent

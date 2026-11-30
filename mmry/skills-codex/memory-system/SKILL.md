@@ -33,11 +33,15 @@ approves Internet access for the conversation, which is the prompt these tools e
 | As the lead or an administrator, remove a member whose session has dropped | `formation_remove` | `member_id`; optional `formation_id` |
 | Leave the formation | `formation_leave` | nothing |
 | Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host. | `formation_queue_add` | `description`; optional `host` (`codex` or `claude-code`) |
-| Show the queue: each piece, the host it needs, and who took it and when. | `formation_queue_list` | nothing |
+| Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed. | `formation_queue_list` | nothing |
 | Take the queued piece you were offered. It becomes your assignment. | `formation_queue_take` | `piece_id` |
 | Turn down the queued piece you were offered. It goes back to the queue for the next member. | `formation_queue_decline` | `piece_id` |
+| Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told. | `formation_queue_withdraw` | `piece_id` |
+| Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can. | `formation_queue_done` | `piece_id` |
 | Read or set how many minutes a member of this Formation can have no work before the lead is reminded. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 1 to 1440 minutes; leave it unset for the default of 5. | `formation_idle_limit` | optional `minutes` (1 to 1440); optional `use_default` (true for 5) |
 | Read or set how many minutes a member with an assignment can go without progress before the lead is told. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 5 to 1440 minutes; leave it unset for the default of 5. | `formation_progress_limit` | optional `minutes` (5 to 1440); optional `use_default` (true for 5) |
+
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
 
 Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 

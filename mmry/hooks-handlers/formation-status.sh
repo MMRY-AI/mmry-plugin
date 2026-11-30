@@ -71,7 +71,8 @@ lines="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r --arg sid "$session_id
        then "Your work: \($me | mmry_work_no) >>> \($me.assignment | mmry_name_clean) <<<" else empty end),
       "Members:",
       ((.members // []) | sort_by(.leftDate != null, .id) | .[]
-       | mmry_member_line + mmry_lead_state_suffix + mmry_progress_suffix + mmry_availability_suffix + (if .leftDate == null then "" else "   (has left)" end)),
+       | (mmry_member_line + mmry_lead_state_suffix + mmry_progress_suffix + mmry_availability_suffix + (if .leftDate == null then "" else "   (has left)" end)),
+         mmry_work_lines),
       (if mmry_roster_has_availability then $footer else empty end)
 ' 2>/dev/null || true)"
 
