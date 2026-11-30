@@ -1190,7 +1190,9 @@ _poll_once() {
     # or HOLD LIFTED notice (cmo-mmry H12, H13) as its own line (no sender) directed to this session; the
     # jq pass above names the last of them in this batch, and only an exact match of the whole line. A
     # member typing the same words has a sender and is never read for it; a broadcast has no recipient.
+    _fc_hold_own_kept=0
     _fc_apply_hold "$holdact"
+    [[ "$_fc_hold_own_kept" != 1 ]] || _fc_lift_note
 
     # Whether to print the directed-message guidance at all. Printing it every time would train the
     # model to skim past it, and most batches contain no directed message.
@@ -1408,7 +1410,30 @@ _fc_apply_hold() {
         rm -f "$_fc_hm" 2>/dev/null || true
     elif [[ "$who" == "both" ]]; then
         printf 'self\n' > "$_fc_hm" 2>/dev/null || true
+        _fc_hold_own_kept=1
     fi
+    return 0
+}
+
+# H22 (cmo-mmry, round 6, wording-34465-hold-cmo.md): THE LEAD'S LIFT LEFT THE MEMBER'S OWN HOLD. When
+# HOLD LIFTED turned both into self, the server's H13 ("Your helper agents can continue.") is untrue for
+# this member, so the plugin's line follows it, directly under the notice, with this host's own resume
+# command. Only the service's own directed line is matched (a member's line carries a sender), the last
+# one, as _fc_apply_hold acted on the last. Never printed on any other change.
+_fc_lift_note() {
+    [[ -n "${MMRY_HOLD_NOTICE_LIFT:-}" && -n "${MMRY_HOLD_LIFTED_OWN_PREFIX:-}" ]] || return 0
+    local nl=$'\n' needle="  [MMRY] DIRECTED TO YOU: ${MMRY_HOLD_NOTICE_LIFT}" note all pre post rebuilt
+    note="  ${MMRY_HOLD_LIFTED_OWN_PREFIX}$(mmry_host_formation_ref resume)${MMRY_HOLD_LIFTED_OWN_SUFFIX:-}"
+    all="${nl}${lines}${nl}"
+    if [[ "$all" != *"${nl}${needle}${nl}"* ]]; then
+        lines+="${nl}${note}"
+        return 0
+    fi
+    pre="${all%"${nl}${needle}${nl}"*}"
+    post="${all:$(( ${#pre} + ${#needle} + 2 ))}"
+    rebuilt="${pre}${nl}${needle}${nl}${note}${nl}${post}"
+    rebuilt="${rebuilt#"${nl}"}"
+    lines="${rebuilt%"${nl}"}"
     return 0
 }
 

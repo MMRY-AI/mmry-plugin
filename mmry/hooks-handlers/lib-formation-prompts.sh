@@ -175,8 +175,16 @@ MMRY_HOLD_HELD="Held. Your helper agents take no further action until you resume
 MMRY_HOLD_RESUMED="Resumed. Your helper agents can continue."
 MMRY_HOLD_RESUMED_A="Resumed. Helpers still running can continue. Any that ended while held have to be started again."
 # H20 (cmo-mmry, v1.39/wording-34465-hold-cmo.md, QA finding R3-1): printed by resume instead of H5 or
-# H5a when the hold is the lead's (marker owner lead or both). The marker is left as it is.
+# H5a when the hold is the lead's (marker owner lead; both takes H20b below). The marker is left as it is.
 MMRY_HOLD_RESUMED_LEAD_KEEPS="The lead put you on hold, so the hold stays until the lead lifts it. Nothing was changed."
+# H20b (cmo-mmry, round 6): printed by resume instead of H20 when the owner is both (the lead holds it
+# and so does the member). The marker stays as it is. Same on Claude Code and Codex.
+MMRY_HOLD_RESUMED_BOTH_KEEPS="The lead put you on hold, so the hold stays until the lead lifts it. Your own hold stays too, so resume again after the lead lifts it. Nothing was changed."
+# H22 (cmo-mmry, round 6): printed by formation-check.sh after the server's HOLD LIFTED notice (H13) only
+# when the marker goes from both to self, because H13's "can continue" is then untrue. The resume
+# command sits between prefix and suffix, from mmry_host_formation_ref resume, so each host gets its own.
+MMRY_HOLD_LIFTED_OWN_PREFIX="Your own hold is still on, so your helper agents stay paused until you resume them with "
+MMRY_HOLD_LIFTED_OWN_SUFFIX="."
 MMRY_HOLD_REFUSAL="This step was not run because the member that started you has paused its helpers. Wait, and try again after the pause is lifted."
 MMRY_HOLD_REFUSAL_A="This step was not run because the member that started you has paused its helpers. Stop here and report what you have done so far."
 # H7: {list} is the running entries of the Stop payload's background_tasks, joined with ", ".

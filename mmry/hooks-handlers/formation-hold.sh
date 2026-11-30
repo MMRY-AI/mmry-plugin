@@ -263,13 +263,17 @@ case "$_h_mode" in
         _h_own_sid
         # The lead's hold is the lead's to lift (QA finding R3-1): a marker owned by lead, or by both
         # (the lead's HOLD reached a member already holding its own), stays as it is, with the stop
-        # request beside it, and the member is told so (H20). Only the member's own hold (self, or
-        # the stop hold stop-agents set) is removed here.
+        # request beside it, and the member is told so (H20; H20b for both, which also names its own hold).
+        # Only the member's own hold (self, or the stop hold stop-agents set) is removed here.
         _h_who=""
         [[ -f "$_h_dir/.mmry-hold-$_h_sid" ]] && { IFS= read -r _h_who < "$_h_dir/.mmry-hold-$_h_sid" || true; }
         _h_who="${_h_who%$'\r'}"
         if [[ "$_h_who" == "lead" || "$_h_who" == "both" ]]; then
-            printf '%s\n' "$MMRY_HOLD_RESUMED_LEAD_KEEPS"
+            if [[ "$_h_who" == "both" ]]; then
+                printf '%s\n' "$MMRY_HOLD_RESUMED_BOTH_KEEPS"
+            else
+                printf '%s\n' "$MMRY_HOLD_RESUMED_LEAD_KEEPS"
+            fi
             exit 0
         fi
         rm -f "$_h_dir/.mmry-hold-$_h_sid" "$_h_dir/.mmry-holdstop-$_h_sid"
