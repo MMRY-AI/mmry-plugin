@@ -78,7 +78,14 @@ MMRY_FORMATION_HELPERS_CODEX="Helper agents you start can run the commands you h
 # stored start, or under a minute, the state is shown alone ("Availability: unknown."), never
 # "since unknown". A member that has left, a lead and a server that sends no availability show
 # nothing, so an older server's roster reads exactly as before. A value that is not a short plain
-# lowercase word is not shown at all.
+# lowercase word is not shown at all. #34678: no punctuation is allowed, a comma included.
+# cmo-mmry's Q1 word is "idle and ready with work in its helper" (no comma since 2026-11-29, because
+# a state word must hold no comma), so the pattern is letters and spaces only.
+#
+# #34678: A MEMBER HOLDING TWO PIECES carries workLines, the service's own two lines (cmo-mmry's Q2,
+# "Work: >>> ... <<<" and "In its helper: >>> ... <<<", already made line-safe there). mmry_work_lines
+# prints each indented under the member, only for a live member, only for one or two strings with no
+# control character; anything else, and a roster without it, reads exactly as before.
 #
 # NO strptime AND NO BACKSLASH. jq 1.6 on Windows has no strptime, so the start is turned into
 # seconds by arithmetic; and a backslash in a jq program given on the command line is not reliable
@@ -116,6 +123,12 @@ def mmry_availability_suffix:
           + (if $m == null or $m < 1 then "" else ", for " + ($m | mmry_duration_words) end)
           + "."
       end;
+def mmry_work_lines:
+    if .leftDate == null and ((.workLines // null) | type) == "array"
+       and ((.workLines | length) as $n | $n >= 1 and $n <= 2)
+       and ([.workLines[] | type == "string" and (explode | all(.[]; . >= 32 and (. < 127 or . > 159)))] | all)
+    then (.workLines[] | "    " + .)
+    else empty end;
 def mmry_roster_has_availability: [(.members // [])[] | mmry_availability_word | select(. != null)] | length > 0;
 '
 

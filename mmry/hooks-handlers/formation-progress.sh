@@ -38,6 +38,9 @@ mmry_formation_command  # #34285: an upgrade refusal ends this command with its 
 source "${HANDLER_DIR}/lib-formation-prompts.sh"
 # shellcheck source=/dev/null
 source "${HANDLER_DIR}/lib-formation-roles.sh"
+# #34678 (DD-209): the busy sentence (W8) and the Free answer while the work runs in a helper.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-wording-34678.sh"
 
 first="${1:-}"
 second="${2:-}"
@@ -154,18 +157,36 @@ if [[ "$free_report" -eq 1 && -n "${MMRY_JQ:-}" ]]; then
             '[(.members // [])[] | select(.sessionId == $s and .leftDate == null and ((.id | tostring) == $m))][0]
              | if . == null then "other"
                elif ((.progress // "") | ascii_downcase) == "blocked" then "blocked"
+               elif ([(.work // [])[]? | select(type == "object" and .foreground == false and .closedDate == null)] | length) > 0
+                    and ((((.assignment // "") | test("\\S")) | not)
+                         or (((.progress // "") | ascii_downcase) as $p | ($p == "done" or $p == "abandoned"))) then "helper"
                elif ((((.assignment // "") | test("\\S")) | not)
                      or (((.progress // "") | ascii_downcase) as $p | ($p == "done" or $p == "abandoned"))) then "none"
                else "work" end' \
             2>/dev/null || true)"
         case "${own_free_state//$'\r'/}" in
             none)    printf '%s\n' "$MMRY_FORMATION_FREE_NONE"; exit 0 ;;
+            # #34678 (G's design point 4): the member's only open work runs in its helper. Nothing is
+            # sent, so the helper work is never closed by a Free.
+            helper)  printf '%s\n' "$MMRY_FORMATION_FREE_HELPER"; exit 0 ;;
             blocked) printf '%s\n' "$MMRY_FORMATION_FREE_BLOCKED"; exit 1 ;;
         esac
     fi
 fi
 
-if ! mmry_update_formation_member_progress "$formation_id" "$member_id" "$session_id" "$progress" "$note"; then
+# #34678 (DD-209, G's design point 3): THE FORMATION MAY BE BUSY. The progress procedure now takes the
+# Formation's lock (10 seconds) and answers 409 with W8 when it is not granted, having changed nothing:
+# the answer comes before any write and before any notice. So, unlike every other failure below, a busy
+# answer is retried, once, after a short pause; still busy, W8 is printed and the command fails, so the
+# member can send it again. A Done is never lost silently.
+_progress_ok=0
+if mmry_update_formation_member_progress "$formation_id" "$member_id" "$session_id" "$progress" "$note"; then
+    _progress_ok=1
+elif [[ "${MMRY_HTTP_CODE:-0}" == "409" ]]; then
+    sleep "${MMRY_PROGRESS_BUSY_PAUSE:-1}" 2>/dev/null || true
+    mmry_update_formation_member_progress "$formation_id" "$member_id" "$session_id" "$progress" "$note" && _progress_ok=1
+fi
+if (( _progress_ok == 0 )); then
     code="${MMRY_HTTP_CODE:-0}"
     # #31195: EVERY BRANCH MAY ONLY SAY WHAT ITS STATUS ACTUALLY MEANS. A status code is evidence
     # about the server's answer, not about the state of the world behind it.
@@ -185,6 +206,12 @@ if ! mmry_update_formation_member_progress "$formation_id" "$member_id" "$sessio
         # words: a member may move its own state, and the lead, the person who set the mission and
         # an administrator may move anybody's.
         403) echo "Refused, and nothing was recorded. ${server_said}" ;;
+        # #34678: still busy after the one retry above. The server's own sentence (W8), else the copy.
+        409) if [[ -n "${server_said//[[:space:]]/}" && "$server_said" != *'{'* ]]; then
+                 printf '%s\n' "$server_said"
+             else
+                 printf '%s\n' "$MMRY_PROGRESS_BUSY"
+             fi ;;
         # Three different things land on 400 with three different remedies - no such member of this
         # formation, a formation already closed out, and a state outside the permitted set - so
         # this prints the server's own reason rather than guessing which one it was.
@@ -196,7 +223,8 @@ if ! mmry_update_formation_member_progress "$formation_id" "$member_id" "$sessio
         502|503|504) echo "The server failed while handling the report (HTTP ${code}) and did not confirm it, so treat it as not recorded. This is a fault on the server side, not something about formation ${formation_id} or your standing in it. Check $(mmry_host_formation_ref roster) before trying again." ;;
         *)   echo "Could not record progress for member ${member_id} in formation ${formation_id} (HTTP ${code}). The server did not confirm it, so treat it as not recorded." ;;
     esac
-    # NO AUTOMATIC RETRY. A retry after an unconfirmed failure sends a SECOND notification for a
+    # NO AUTOMATIC RETRY, except the busy answer above (#34678), which is refused before anything
+    # changes. A retry after an unconfirmed failure sends a SECOND notification for a
     # change that may already have happened, and the lead cannot tell a duplicate from a new report.
     exit 1
 fi

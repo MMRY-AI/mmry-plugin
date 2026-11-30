@@ -28,6 +28,7 @@ hooks-handlers/formation-assign.sh
 hooks-handlers/formation-check.sh
 hooks-handlers/formation-claim.sh
 hooks-handlers/formation-debrief.sh
+hooks-handlers/formation-helper.sh
 hooks-handlers/formation-idle-limit.sh
 hooks-handlers/formation-join.sh
 hooks-handlers/formation-leave.sh
@@ -58,6 +59,7 @@ hooks-handlers/lib-jq.sh
 hooks-handlers/lib-release-files.sh
 hooks-handlers/lib-tool-server.sh
 hooks-handlers/lib-waiting-actions.sh
+hooks-handlers/lib-wording-34678.sh
 hooks-handlers/list-databases.sh
 hooks-handlers/list-groups.sh
 hooks-handlers/make-private.sh
@@ -131,6 +133,7 @@ tests/handlers/formation-held-refusal.bats
 tests/handlers/formation-list-privacy.bats
 tests/handlers/formation-member-names.bats
 tests/handlers/formation-progress-limit.bats
+tests/handlers/formation-queue-helper.bats
 tests/handlers/formation-rejoin.bats
 tests/handlers/formation-say-wrong-member.bats
 tests/handlers/formation-unread-wake.bats
