@@ -638,7 +638,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" done <piece>
 ```
 
 - `add`: Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.
-- `list`: Show the queue: each piece, the host it needs, and who took it and when.
+- `list`: Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed.
 - `take`: Take the queued piece you were offered. It becomes your assignment.
 - `decline`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
 - `withdraw`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.

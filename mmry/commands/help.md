@@ -46,7 +46,7 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation remove <memberId>` takes a member whose session has dropped off the Formation (the lead or an administrator).
   - `/mmry:formation status` shows which Formation this session is in.
   - `/mmry:formation queue add "description" [--host <host>]`: Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.
-  - `/mmry:formation queue list`: Show the queue: each piece, the host it needs, and who took it and when.
+  - `/mmry:formation queue list`: Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed.
   - `/mmry:formation queue take <piece>`: Take the queued piece you were offered. It becomes your assignment.
   - `/mmry:formation queue decline <piece>`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
   - `/mmry:formation queue withdraw <piece>`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
