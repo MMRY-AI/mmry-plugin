@@ -254,7 +254,7 @@ FAKECURL
         | env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR" bash "$HH/mcp-server.sh" 2>/dev/null)"
     tools="$(printf '%s\n' "$out" | jq -c 'select(.id == 2) | .result.tools')"
     [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_queue_add") | .description')" = "Queue a piece of work in the Formation you lead, with an optional host it needs. Only the lead can add." ]
-    [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_queue_list") | .description')" = "List the Formation's queued work: each piece, the host it needs, and who took it and when." ]
+    [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_queue_list") | .description')" = "List the Formation's queued work: each piece, the host it needs, who took it and when, and how and when it was closed." ]
     [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_queue_take") | .description')" = "Take the queued piece you were offered; it becomes your assignment. If another member took it first, you are told and nothing changes." ]
     [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_queue_decline") | .description')" = "Decline the queued piece you were offered; it returns to the queue." ]
 }

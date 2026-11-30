@@ -346,7 +346,7 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_queue_list",
     "title": "List the queued work",
-    "description": "List the Formation'"'"'s queued work: each piece, the host it needs, and who took it and when.",
+    "description": "List the Formation'"'"'s queued work: each piece, the host it needs, who took it and when, and how and when it was closed.",
     "inputSchema": {"type": "object", "properties": {}},
     "annotations": {"title": "List the queued work", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
