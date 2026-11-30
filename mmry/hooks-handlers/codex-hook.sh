@@ -528,8 +528,8 @@ fi
 # turn end, because Codex's Stop carries no background_tasks; as its own registration its clear could reach
 # the service before formation-check's idle=1 check, which then found no mark and offered nothing. So
 # hooks/codex-hooks.json registers ONE Stop entry, formation-check --then-helper-reconcile, behind the
-# Formation gate, and this runs the two in order in this one hook: the idle check to its end (its own
-# 15-second share and 3-second request), and only then the reconcile.
+# Formation gate, and this runs the two in order in this one hook: the idle check to its end (a deadline
+# 27 seconds from the launch and a 3-second request, #34906), and only then the reconcile.
 #   - The payload is read once, with a builtin, and handed to each on stdin (a here-document: this file
 #     must parse under dash, which has no here-string).
 #   - The reconcile runs only while this session's temp folder holds a helpers file, the gate its own

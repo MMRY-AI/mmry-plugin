@@ -262,7 +262,7 @@ _last_seen() { bash "$HH/formation-state.sh" get "$SID" | tr -d '\r'; }
 }
 
 @test "CI7: the Codex Stop check is held inside the registered Codex Stop budget" {
-    # Red if: the Codex Stop check asks with the client's default 25-second limit, past its 15-second share,
+    # Red if: the Codex Stop check asks with the client's default 25-second limit, past its deadline,
     # or the one Stop registration is given more than the 35 seconds a Codex turn end already waited.
     _member
     local budget
@@ -271,7 +271,7 @@ _last_seen() { bash "$HH/formation-state.sh" get "$SID" | tr -d '\r'; }
     [[ "$budget" =~ ^[0-9]+$ ]] || { echo "no Codex Stop registration for formation-check: [${budget}]"; return 1; }
     # Round 2: the one Stop handler also runs the helper reconcile, so the registration is the reconcile's
     # own former Codex Stop budget, 35 s: a Codex turn end waits no longer than it did. The idle check
-    # inside it keeps the per-message 15-second share and its 3-second request.
+    # inside it asks by 27 seconds from the launch (#34906) with its 3-second request.
     (( budget <= 35 )) || { echo "the Stop registration's timeout ${budget} is above the Codex Stop 35"; return 1; }
     _codex_hook Stop formation-check "$(_fixture main-stop)"
     local maxt

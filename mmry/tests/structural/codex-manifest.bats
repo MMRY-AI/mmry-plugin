@@ -204,8 +204,8 @@ setup() {
     # (formation-check.sh, CODEX'S ONE-SHOT IDLE CHECK). At most one registration, never async. Round 2:
     # that one registration also runs the helper reconcile after the check (codex-hook.sh,
     # --then-helper-reconcile), so it carries the reconcile's former Codex Stop budget, 35 seconds, and
-    # the check inside it keeps the 15-second share of the other message checks. A check registered
-    # alone is still held to 15.
+    # the check inside it asks by 27 seconds from the launch (#34906), leaving the reconcile its start and
+    # exit. A check registered alone is still held to 15.
     run jq -r '[.hooks.Stop[]? | .hooks[] | select(.command | contains("formation-check"))]
         | if length == 0 then "none"
           elif length == 1 and (.[0].async != true) and (.[0].asyncRewake == null)

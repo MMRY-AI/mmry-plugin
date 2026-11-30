@@ -686,11 +686,46 @@ case "$mode" in
     prompt|start) _fc_budget=15; _fc_request=6 ;;
     tool)         _fc_budget=15; _fc_request=3 ;;
 esac
-# #34678: Codex's one-shot Stop check, on a 15-second share of the one Codex Stop handler's 35 seconds
-# (round 2: codex-hook.sh runs the helper reconcile AFTER this check, in the same hook, so its clear can
-# never reach the service before this idle=1). It holds the end of the member's turn, so its request is as
-# short as the after-tool check's.
-[[ -n "$_fc_codex_stop" ]] && { _fc_budget=15; _fc_request=3; }
+# #34678: Codex's one-shot Stop check. It holds the end of the member's turn, so its request is as short as
+# the after-tool check's. It runs first in the one Codex Stop handler (codex-hook.sh formation-check
+# --then-helper-reconcile, registered at 35 seconds); the helper reconcile runs AFTER it, in the same hook, so
+# its clear can never reach the service before this idle=1.
+#
+# #34906: ITS DEADLINE IS 27 SECONDS FROM THE HOOK'S LAUNCH, not 15 - 4 = 11 on this shell's own clock. The 11
+# was #31746's Claude Code arithmetic, right while this check had its own 15-second registration (#34678 round
+# 1) and kept when round 2 made the handler 35 seconds. On a loaded Windows host one process start took 6.5
+# to 9.6 seconds (handback-34906-flaky-C.md), so a Stop whose preparation stalled once reached the request
+# with under a second left and asked nothing: no idle=1, so no queued work offered that turn. The 35 seconds,
+# from the moment Codex starts codex-hook.cmd:
+#   27  everything up to the deadline: the launch (cmd, finding Git's bash, codex-hook.sh), this check's
+#       preparation, and its request, which always ends by the deadline (_fc_limit_request)
+#    4  _fc_reserve: this check's own tail after the deadline (the reply read, the mutex released, the exit)
+#    4  codex-hook.sh's reserve for the reconcile's start and exit: it hands the reconcile 35 - 4 - elapsed,
+#       and with under 17 left the reconcile sends nothing and leaves clear:pending for the next Stop
+# The launch is taken off from codex-hook.cmd's MMRY_CODEX_HOOK_STARTED, by bash's own clock, as codex-hook.sh
+# does for the reconcile; unknown (the sh form, or a bash with no printf clock) is 0, where the launch is a
+# shell start. A ceiling, never a wait: a check that is ready at 2 seconds asks at 2 seconds, and leaves the
+# reconcile the rest exactly as before.
+if [[ -n "$_fc_codex_stop" ]]; then
+    _fc_budget=$(( 35 - 4 )); _fc_request=3
+    _fc_launch=0
+    _fc_t0="${MMRY_CODEX_HOOK_STARTED:-}"; _fc_t0="${_fc_t0// /}"; _fc_t0="${_fc_t0%%[.,]*}"
+    _fc_re_t0='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
+    if [[ "$_fc_t0" =~ $_fc_re_t0 ]]; then
+        _fc_t0s=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} ))
+        _fc_now=""
+        printf -v _fc_now '%(%H:%M:%S)T' -1 2>/dev/null || _fc_now=""
+        if [[ "$_fc_now" =~ $_fc_re_t0 ]]; then
+            _fc_launch=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} - _fc_t0s ))
+            (( _fc_launch >= 0 )) || _fc_launch=$(( _fc_launch + 86400 ))
+            (( _fc_launch <= 120 )) || _fc_launch=0
+            # Only what came before this shell's clock started; SECONDS already counts the rest.
+            (( _fc_launch >= SECONDS )) && _fc_launch=$(( _fc_launch - SECONDS )) || _fc_launch=0
+        fi
+    fi
+    _fc_budget=$(( _fc_budget - _fc_launch ))
+    (( _fc_budget > _fc_reserve )) || _fc_budget=$(( _fc_reserve + 1 ))
+fi
 _fc_deadline=$(( _fc_budget - _fc_reserve ))
 
 # True while this check may still show something. Always true for a mode with no deadline.
