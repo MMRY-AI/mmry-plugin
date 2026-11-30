@@ -1489,8 +1489,12 @@ _idle_confirmed_member() {
                 <<< "${MMRY_RESPONSE:-}" 2>/dev/null || true)"
             member="${member%$'\r'}"
             if [[ "$member" == "true" ]]; then
+                # #34433 (DD-216): the service's A8 lines for each open wait on the person (waitingText, with the
+                # safety line), after the idle text, cleaned the same way. A renewal with no wait reads as before.
                 _fc_idle_reminder="$("$MMRY_JQ" -r \
-                    "${MMRY_JQ_NAME_DEFS:-}"'if type == "object" and (.idleReminder | type) == "object" and (.idleReminder.text | type) == "string" then (.idleReminder.text | mmry_text_clean | .[0:4000]) else empty end' \
+                    "${MMRY_JQ_NAME_DEFS:-}"'if type == "object" and (.idleReminder | type) == "object"
+                     then (.idleReminder.text, .idleReminder.waitingText | select(type == "string") | mmry_text_clean | .[0:4000] | select(. != ""))
+                     else empty end' \
                     <<< "${MMRY_RESPONSE:-}" 2>/dev/null || true)"
                 _fc_idle_reminder="$(printf '%s' "$_fc_idle_reminder" | LC_ALL=C tr -d '\000-\010\013-\037\177')"
                 return 0
