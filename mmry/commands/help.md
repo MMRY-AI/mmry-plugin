@@ -37,7 +37,7 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation roster` lists the members and the ids to address them by.
   - `/mmry:formation say "message" [--to <memberId>]` sends a message to the other members, or to one member.
   - `/mmry:formation assign <memberId> "work"` gives one member its work (the lead).
-  - `/mmry:formation progress <state> "note"` tells the lead how your assigned work is going.
+  - `/mmry:formation progress <state> "note"` tells the lead how your assigned work is going. `--work <n>`: Say which work this report is for. Without it, the report is for the work in your latest assignment.
   - `/mmry:formation free ["note"]`: free reports that you have finished and are free: MMRY AI records your current work as Done and tells the lead, so it can give you your next job. Saying you are free in a message does not do this.
   - `/mmry:formation report` shows what each member was asked to do and how it ended.
   - `/mmry:formation claim "<path>"` declares the area this session is about to work, so nobody collides with it.
@@ -46,9 +46,13 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation remove <memberId>` takes a member whose session has dropped off the Formation (the lead or an administrator).
   - `/mmry:formation status` shows which Formation this session is in.
   - `/mmry:formation queue add "description" [--host <host>]`: Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.
-  - `/mmry:formation queue list`: Show the queue: each piece, the host it needs, and who took it and when.
-  - `/mmry:formation queue take <pieceId>`: Take the queued piece you were offered. It becomes your assignment.
-  - `/mmry:formation queue decline <pieceId>`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
+  - `/mmry:formation queue list`: Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed.
+  - `/mmry:formation queue take <piece>`: Take the queued piece you were offered. It becomes your assignment.
+  - `/mmry:formation queue decline <piece>`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
+  - `/mmry:formation queue withdraw <piece>`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
+  - `/mmry:formation queue done <piece>`: Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can.
+  - `/mmry:formation wait "<what is needed>"`: Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.
+  - `/mmry:formation wait clear <number>`: Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.
   - `/mmry:formation idle-limit [<minutes>|default]`: idle-limit <minutes> sets how long a member of this Formation can have no work before the lead is reminded, from 1 to 1440 minutes (5 by default). Use idle-limit default to go back to 5, or idle-limit alone to see the current limit.
   - `/mmry:formation progress-limit [<minutes>|default]`: progress-limit <minutes> sets how long a member with an assignment can go without progress before the lead is told, from 5 to 1440 minutes (5 by default). Use progress-limit default to go back to 5, or progress-limit alone to see the current limit.
   - `/mmry:formation hold`: Pause the helper agents you started. They take no further action until you resume them.

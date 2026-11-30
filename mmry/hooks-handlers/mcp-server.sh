@@ -224,7 +224,8 @@ MMRY_MCP_TOOLS='[
       "type": "object",
       "properties": {
         "state": {"type": "string", "enum": ["Accepted", "Done", "Blocked", "Abandoned", "Free"]},
-        "note": {"type": "string"}
+        "note": {"type": "string"},
+        "work_no": {"type": "integer", "description": "Say which work this report is for. Without it, the report is for the work in your latest assignment."}
       },
       "required": ["state"]
     },
@@ -346,7 +347,7 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_queue_list",
     "title": "List the queued work",
-    "description": "List the Formation'"'"'s queued work: each piece, the host it needs, and who took it and when.",
+    "description": "List the Formation'"'"'s queued work: each piece, the host it needs, who took it and when, and how and when it was closed.",
     "inputSchema": {"type": "object", "properties": {}},
     "annotations": {"title": "List the queued work", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
@@ -371,6 +372,50 @@ MMRY_MCP_TOOLS='[
       "required": ["piece_id"]
     },
     "annotations": {"title": "Decline a queued piece", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_queue_withdraw",
+    "title": "Withdraw a queued piece",
+    "description": "Withdraw a piece in this Formation'"'"'s queue so it is not offered again. Only the lead can, from its own session. A member holding a withdrawn piece is told.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"piece_id": {"type": "integer", "description": "The piece id, from formation_queue_list."}},
+      "required": ["piece_id"]
+    },
+    "annotations": {"title": "Withdraw a queued piece", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_queue_done",
+    "title": "Mark a queued piece done",
+    "description": "Mark a piece in this Formation'"'"'s queue done when its work was finished another way, so it is not offered again. Only the lead can, from its own session. A member holding the piece is told.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"piece_id": {"type": "integer", "description": "The piece id, from formation_queue_list."}},
+      "required": ["piece_id"]
+    },
+    "annotations": {"title": "Mark a queued piece done", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_wait",
+    "title": "Mark your work as waiting on the person",
+    "description": "Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"need": {"type": "string", "description": "What you need from the person, in 1 to 500 characters."}},
+      "required": ["need"]
+    },
+    "annotations": {"title": "Mark your work as waiting on the person", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_wait_clear",
+    "title": "Clear a wait",
+    "description": "Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"wait_id": {"type": "integer", "description": "The wait'"'"'s number, shown on the roster beside each wait."}},
+      "required": ["wait_id"]
+    },
+    "annotations": {"title": "Clear a wait", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
     "name": "formation_hold",
@@ -481,6 +526,7 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    elif $n == "formation_progress" then
       ["formation-progress.sh", (str("state") | need("state") | if IN("Accepted","Done","Blocked","Abandoned","Free") then . else error("state must be Accepted, Done, Blocked, Abandoned or Free") end)]
       + (if (str("note") // "") != "" then [str("note")] else [] end)
+      + opt("--work"; int("work_no"))
    elif $n == "formation_start" then
       ["formation-start.sh", (str("objective") | need("objective"))] + (if int("task_id") == null then [] else [int("task_id")] end)
       + (if (str("name") // "") != "" then ["--name", str("name")] else [] end)
@@ -525,6 +571,12 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
       ["formation-hold.sh", "hold"] + (if (.arguments.lift // false) == true then ["lift"] else [] end)
       + [(int("member_id") | need("member_id"))]
    elif $n == "formation_queue_decline" then ["formation-queue.sh", "decline", (int("piece_id") | need("piece_id"))]
+   elif $n == "formation_queue_withdraw" then ["formation-queue.sh", "withdraw", (int("piece_id") | need("piece_id"))]
+   elif $n == "formation_queue_done" then ["formation-queue.sh", "done", (int("piece_id") | need("piece_id"))]
+   # #34433: the same handler as /mmry:formation wait. The need goes as one argument; the handler cleans it
+   # and the server counts it. A wait_id that is not a positive whole number keeps the existing refusal (A13, Codex).
+   elif $n == "formation_wait" then ["formation-wait.sh", (str("need") | need("need"))]
+   elif $n == "formation_wait_clear" then ["formation-wait.sh", "clear", (int("wait_id") | need("wait_id"))]
    elif $n == "formation_roster" then ["formation-roster.sh"]
    elif $n == "formation_status" then ["formation-status.sh"]
    elif $n == "formation_leave" then ["formation-leave.sh"]

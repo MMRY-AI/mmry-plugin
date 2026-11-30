@@ -516,9 +516,14 @@ _helper_event_makes_no_stamp() {
     local bin payload; bin="$(_fake_curl_dir)"
     payload="$(jq -cn --arg sid "$SID" '{session_id:$sid,hook_event_name:"PostToolUse",agent_id:"019a-thread",tool_name:"shell",tool_input:{command:["git","--version"]}}')"
     : > "$URL_LOG"
+    # #34678: on Codex a helper's FIRST tool-stamp also sets the helper state (the fallback while Codex
+    # SubagentStart firing is unmeasured; formation-queue-helper.bats QH2b). This agent is already in
+    # the session's helper set here, so the stamp stays the one request.
+    printf '019a-thread\n' > "${TMPDIR}/.mmry-helpers-${SID}"
     PATH="${bin}:${PATH}" FAKE_CODE=204 FAKE_BODY="" FAKE_URL_LOG="$URL_LOG" \
         MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
         run env MMRY_HOST=codex CODEX_SESSION_ID="$SID" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "${HANDLERS}/formation-check.sh"
+    rm -f "${TMPDIR}/.mmry-helpers-${SID}"
     [ "$status" -eq 0 ] || { echo "$status: $output"; return 1; }
     [ -z "$output" ] || { echo "printed: $output"; return 1; }
     [ "$(_requests)" = "${STAMP_URL_PREFIX}${SID}" ] || { echo "requests:"; _requests; return 1; }

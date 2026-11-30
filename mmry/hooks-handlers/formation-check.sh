@@ -467,6 +467,27 @@ if [[ -n "$hook_agent_id" ]]; then
             MMRY_HTTP_CONNECT_TIMEOUT=2 MMRY_HTTP_MAX_TIME=3
             mmry_stamp_formation_tool_work "$MMRY_FS_FORMATION" "$session_id"
         ) </dev/null >/dev/null 2>&1 || true
+        # #34678 (DD-209): THE CODEX FALLBACK FOR THE HELPER STATE. Codex lists SubagentStart, but whether
+        # it fires for a spawned agent is NOT measured (the probe is booked for a later session with Eric),
+        # so the first helper tool-stamp of each agent_id also tells formation-helper.sh the helper started.
+        # Idempotent: an agent_id already in this session's set costs one file read here and no process.
+        # TRIED ONCE (QA round 1, F3): formation-helper.sh records a lead's helper as lead:<id> and a refused
+        # one as notkept:<id>, and either counts as seen here, so neither pays a roster read per tool call.
+        # W5 from formation-helper.sh (stderr) is passed on; nothing else is printed.
+        if [[ "${MMRY_HOST:-}" == "codex" && "$hook_agent_id" =~ ^[A-Za-z0-9._-]{1,128}$ \
+              && "$session_id" =~ ^[A-Za-z0-9._-]{1,128}$ && -f "${HANDLER_DIR}/formation-helper.sh" ]]; then
+            _fc_seen=""
+            if [[ -f "${MMRY_TMPDIR}/.mmry-helpers-${session_id}" ]]; then
+                while IFS= read -r _fc_h || [[ -n "$_fc_h" ]]; do
+                    _fc_h="${_fc_h%$'\r'}"; _fc_h="${_fc_h#lead:}"; _fc_h="${_fc_h#notkept:}"
+                    [[ "$_fc_h" == "$hook_agent_id" ]] && { _fc_seen=1; break; }
+                done < "${MMRY_TMPDIR}/.mmry-helpers-${session_id}"
+            fi
+            if [[ -z "$_fc_seen" ]]; then
+                printf '{"session_id":"%s","hook_event_name":"SubagentStart","agent_id":"%s"}' "$session_id" "$hook_agent_id" \
+                    | bash "${HANDLER_DIR}/formation-helper.sh" start >/dev/null || true
+            fi
+        fi
     fi
     exit 0
 fi
@@ -566,6 +587,22 @@ _fc_tool_marker=""
 [[ "$mode" == "tool" && "$hook_event" == "PostToolUse" && "$hook_not_work" != "1" ]] && _fc_tool_marker=1
 # The message check passes it to the client as mmry_get_formation_transmissions' fifth argument, which
 # adds the tool marker to the query last; with it empty the request is the one every other check sends.
+
+# THE OWN-SESSION-IDLE MARKER (#34678 round 3, A2; DD-209 in MMRY-AI/mmry). Lead 439's ruling, 2026-11-29: the
+# service offers queued work to a member whose work runs in its helper only when the member's OWN session is
+# idle, never mid-turn. Only the idle watch can say so: the Stop runtime (and the after-compaction re-arm,
+# which is the same watch) asks with idle=1, and only while the member's own session has had no prompt and no
+# tool call since its turn ended. The prompt and after-tool checks never send it and each leaves the busy
+# marker (.mmry-busy-<session>, one builtin write, no process); the member's own Stop removes it. A helper's
+# events never reach here (they leave at the agent test above). SubagentStop is not the member's own turn
+# ending. KNOWN LIMIT: the Stop runtime is backgrounded, so a prompt typed in the second or so before this
+# Stop's watch removes the marker is not seen by that watch; the next Stop's handover ends it, and the take
+# still needs the piece offered to the member (migration 109). Codex and the connector never send idle=1.
+_fc_idle_check=""
+if [[ "$mode" == "rearm" ]] || [[ "$mode" == "idle" && "$hook_event" != "SubagentStop" ]]; then
+    _fc_idle_check=1
+fi
+_fc_idle_q=""
 
 # ---- 1. Are we in a formation at all? One file test, then out. Key state by the resolved id. ----
 # IN-PROCESS (#31746). This was `bash formation-state.sh get`, and so was the last-seen read inside
@@ -675,6 +712,9 @@ _mutex_dir="${MMRY_TMPDIR}/.mmry-formation-cs-${_safe_sid}"
 # stays silent, and the prompt check below recognises that turn's own prompt. NOT named
 # .mmry-formation-*, which the hooks.json gate would take for a membership record.
 _renew_turn="${MMRY_TMPDIR}/.mmry-renewal-turn-${_safe_sid}"
+# #34678 round 3 (A2): the member's own session has worked since its turn ended (see THE OWN-SESSION-IDLE
+# MARKER). NOT named .mmry-formation-*, which the hooks.json gate would take for a membership record.
+_fc_busy_mark="${MMRY_TMPDIR}/.mmry-busy-${_safe_sid}"
 _poller_dir="${MMRY_TMPDIR}/.mmry-formation-poll-${_safe_sid}"
 _held_mutex=""
 _held_poller=""
@@ -949,6 +989,7 @@ _poll_once() {
     FORMATION_BLOCK=""
     FORMATION_NEWEST=""
     FORMATION_DIRECTED_IDS=""
+    FORMATION_WORK=""
 
     # Hold the mutex from BEFORE THE LAST-SEEN READ until after "seen" is written. The read is the
     # first half of the read-then-write that must not interleave, so leaving it outside the lock -
@@ -972,7 +1013,12 @@ _poll_once() {
     # Not enough time left to ask and still answer inside the budget: ask nothing (#31746).
     _fc_limit_request || { _release_mutex; return 1; }
 
-    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" 2>/dev/null; then
+    # #34678 round 3 (A2): idle=1 only from the idle watch, and only while the member's own session has not
+    # worked since its turn ended. Asked at every poll, so a prompt during a long watch ends it. File test only.
+    _fc_idle_q=""
+    if [[ -n "$_fc_idle_check" && ! -e "$_fc_busy_mark" ]]; then _fc_idle_q=1; fi
+
+    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" "$_fc_idle_q" 2>/dev/null; then
         # THE ACCOUNT HAS NO FORMATION UPGRADE (#34285). The client has already cleared this session's
         # membership, so this watch and every later hook ask nothing more. Say the server's sentence
         # once, through this runtime's own channel, as a block with nothing marked seen.
@@ -1094,7 +1140,7 @@ _poll_once() {
         # shellcheck source=/dev/null
         source "${HANDLER_DIR}/lib-waiting-actions.sh" 2>/dev/null || true
     fi
-    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" holdact=""
+    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work="" holdact=""
     {
         IFS= read -r -d '' count || true
         IFS= read -r -d '' directed_count || true
@@ -1105,6 +1151,7 @@ _poll_once() {
         IFS= read -r -d '' lines || true
         IFS= read -r -d '' wlines || true
         IFS= read -r -d '' person || true
+        IFS= read -r -d '' work || true
         IFS= read -r -d '' holdact || true
     } < <("$MMRY_JQ" -j --arg hn "${MMRY_HOLD_NOTICE_HOLD:-}" --arg ln "${MMRY_HOLD_NOTICE_LIFT:-}" --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
         def system: (.senderSessionID // null) == null and (.senderUserID // null) == null;
@@ -1112,6 +1159,10 @@ _poll_once() {
         def body: (.content // .topic // "") | mmry_text_clean;
         def cbody: (.content // "") | mmry_text_clean;
         def waitnote: system and (cbody | startswith("WAITING ON APPROVAL. "));
+        def worknote: system and (.recipientMemberID // null) != null and (cbody | startswith($astart));
+        def workno: (cbody | split("\n") | map(rtrimstr("\r"))) as $l
+            | ([$l | to_entries[] | select(.value | startswith("The text between >>> and <<<")) | .key] | first // ($l | length)) as $end
+            | [$l[0:$end][] | capture("^ *work: +(?<n>[0-9]{1,9}) *$") | .n] | last // empty;
         def listed($p; $w): ($p | test("^[a-z0-9]+$"))
             and ([$subs | split(";")[] | select(startswith($p + "= ")) | select(contains(" " + $w + " "))] | length) > 0;
         def interp($p): ($p | test("^[a-z0-9]+$")) and ($interps | contains(" " + $p + " "));
@@ -1165,6 +1216,8 @@ _poll_once() {
               ([ .[] | select(waitnote | not) | render ] | join("\n")),
               ([ .[] | select(waitnote) | render ] | join("\n")),
               (if $pon != "" then ([ .[] | select(waitnote) | person ] + [ .[] | select(unreadnote) | uperson ]) | join("\n") else "" end),
+              ([ .[] | select(worknote) | select((.recipientMemberID | type) == "number")
+                     | (.recipientMemberID | tostring) + " " + workno ] | last // ""),
               ([ .[] | select(system and (.recipientMemberID // null) != null and (away | not)) | cbody
                  | if $hn != "" and . == $hn then "hold" elif $ln != "" and . == $ln then "lift" else empty end ] | last // "")
             ] | map(gsub("\u0000"; "") + "\u0000") | .[]
@@ -1270,6 +1323,7 @@ _poll_once() {
     fi
     FORMATION_NEWEST="$newest"
     FORMATION_DIRECTED_IDS="${directed_ids//[!0-9,]/}"
+    FORMATION_WORK="${work//[!0-9 ]/}"
     return 0
 }
 
@@ -1310,6 +1364,16 @@ _mark_shown() {
             done
         fi
         mmry_formation_state_seen "$FORMATION_NEWEST" "$session_id" "$owed" || true
+    fi
+    # #34682: THE NUMBER OF THE WORK JUST SHOWN, recorded once the notice has been printed, so a report
+    # sent after it names this work and one written before it still names the earlier work. Only a
+    # notice the service itself wrote (no sender) and addressed to this session counts: the service
+    # withholds an addressed message from everybody else (#31045), and a member quoting the words has a
+    # sender. The work line is read from the field block only, above the note on member-typed text,
+    # and the last one there wins, so a "work:" typed inside the assignment text cannot replace it. A
+    # notice with no work line (an older service) records nothing and leaves the earlier number.
+    if [[ "${FORMATION_WORK:-}" =~ ^[0-9]+\ [0-9]+$ && -n "${formation_id:-}" ]]; then
+        mmry_formation_work_save "$formation_id" "${FORMATION_WORK%% *}" "${FORMATION_WORK##* }" "$session_id" || true
     fi
     # The claim is complete, so the mutex can go now rather than at exit; the idle poller needs it
     # released before it sleeps, or it would hold it for the rest of its budget.
@@ -1466,8 +1530,12 @@ _idle_confirmed_member() {
                 <<< "${MMRY_RESPONSE:-}" 2>/dev/null || true)"
             member="${member%$'\r'}"
             if [[ "$member" == "true" ]]; then
+                # #34433 (DD-216): the service's A8 lines for each open wait on the person (waitingText, with the
+                # safety line), after the idle text, cleaned the same way. A renewal with no wait reads as before.
                 _fc_idle_reminder="$("$MMRY_JQ" -r \
-                    "${MMRY_JQ_NAME_DEFS:-}"'if type == "object" and (.idleReminder | type) == "object" and (.idleReminder.text | type) == "string" then (.idleReminder.text | mmry_text_clean | .[0:4000]) else empty end' \
+                    "${MMRY_JQ_NAME_DEFS:-}"'if type == "object" and (.idleReminder | type) == "object"
+                     then (.idleReminder.text, .idleReminder.waitingText | select(type == "string") | mmry_text_clean | .[0:4000] | select(. != ""))
+                     else empty end' \
                     <<< "${MMRY_RESPONSE:-}" 2>/dev/null || true)"
                 _fc_idle_reminder="$(printf '%s' "$_fc_idle_reminder" | LC_ALL=C tr -d '\000-\010\013-\037\177')"
                 return 0
@@ -1501,6 +1569,8 @@ case "$mode" in
         # used.
         # Every route below writes the block, THEN calls _mark_shown, then exits (#31746). A write
         # that fails is a block nobody was shown, so it exits without marking anything.
+        # #34678 round 3 (A2): the member's own session is working (THE OWN-SESSION-IDLE MARKER).
+        : > "$_fc_busy_mark" 2>/dev/null || true
         _poll_once || exit 0
         if [[ "$(mmry_host)" == "codex" ]]; then
             printf '%s' "$FORMATION_BLOCK" | "$MMRY_JQ" -Rsc \
@@ -1575,6 +1645,9 @@ case "$mode" in
             if [[ -f "$_renew_turn" && "${payload:-}" == *"MMRY FORMATION WATCH RENEWED (formation ${formation_id})"* ]]; then
                 exit 0
             fi
+            # #34678 round 3 (A2): a prompt starts the member's own work (THE OWN-SESSION-IDLE MARKER). The
+            # renewal's own prompt above is not work: that turn ends at once and its Stop listens again.
+            : > "$_fc_busy_mark" 2>/dev/null || true
             # A person typed, so the next watch follows real work and must start at the fast end of
             # its schedule, not at the slow end a renewal earns (#31721), and its listening limit
             # starts again from now (#31850). One test each, no process unless a marker is there.
@@ -1643,6 +1716,12 @@ case "$mode" in
         # already waiting is delivered; one that arrives while the session sits idle is not, and is
         # picked up instead by the PostToolUse and UserPromptSubmit routes on the next thing that
         # happens. NOT hookSpecificOutput: stop.command.output.schema.json has no such property.
+        #
+        # #34678 round 3 (A2): the member's own turn has ended, so its session is idle again (THE
+        # OWN-SESSION-IDLE MARKER). A re-arm after a compaction is no turn ending and leaves the marker.
+        if [[ "$mode" == "idle" && -n "$_fc_idle_check" && -e "$_fc_busy_mark" ]]; then
+            rm -f -- "$_fc_busy_mark" 2>/dev/null || true
+        fi
         if [[ "$(mmry_host)" == "codex" ]]; then
             # Codex registers no after-compaction re-arm and has no idle watch to start again.
             [[ "$mode" == "rearm" ]] && exit 0
