@@ -574,6 +574,8 @@ _roster_avail() {  # availability word, heldSince (a quoted time or null)
 # ---------------------------------------------------------------------------------------------
 
 H20="The lead put you on hold, so the hold stays until the lead lifts it. Nothing was changed."
+# H20b (cmo-mmry, round 6): resume while the owner is both, instead of H20. Byte for byte.
+H20B="The lead put you on hold, so the hold stays until the lead lifts it. Your own hold stays too, so resume again after the lead lifts it. Nothing was changed."
 
 _owner() { tr -d '\r\n' < "$1"; }
 
@@ -630,7 +632,7 @@ _owner() { tr -d '\r\n' < "$1"; }
     [ "$output" = "$H4" ] || { echo "$output"; return 1; }
     [ "$(_owner "$MARKER")" = "both" ] || { echo "the member's hold left the owner as $(_owner "$MARKER")"; return 1; }
     run bash "$HH/formation-hold.sh" resume
-    [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
+    [ "$output" = "$H20B" ] || { echo "printed: $output"; return 1; }
     [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "both" ] || { echo "the lead's hold was ended"; return 1; }
 }
 
@@ -639,7 +641,7 @@ _owner() { tr -d '\r\n' < "$1"; }
     _check "$(_tx 8 "$H12" null 31)"
     [ -f "$MARKER" ] || { echo "the lead's hold removed the marker: $output"; return 1; }
     run bash "$HH/formation-hold.sh" resume
-    [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
+    [ "$output" = "$H20B" ] || { echo "printed: $output"; return 1; }
     _gate "$AGENT"
     [ "$(_deny_reason "$output")" = "$H6" ] || { echo "the member's resume ended the lead's hold: $output"; return 1; }
     _check "$(_tx 9 "$H13" null 31)"
@@ -737,4 +739,84 @@ _owner() { tr -d '\r\n' < "$1"; }
     _end_service
     [ "$status" -ne 0 ] || { echo "$output"; return 1; }
     [ "$output" = "Refused. $said" ] || { echo "printed: $output"; return 1; }
+}
+
+# ---------------------------------------------------------------------------------------------
+# Round 6 (cmo-mmry, v1.39/wording-34465-hold-cmo.md, "Round 5 check"): two sentences for the both
+# owner. H20b is resume's answer while the owner is both (H20 stays for lead). H22 follows the
+# server's HOLD LIFTED notice only when the marker goes from both to self, because H13 says the
+# helpers can continue and they cannot then. {resume} is this host's own resume command.
+# ---------------------------------------------------------------------------------------------
+
+H22_CC="Your own hold is still on, so your helper agents stay paused until you resume them with /mmry:formation resume."
+H22_CODEX="Your own hold is still on, so your helper agents stay paused until you resume them with the mmry_plugin formation_resume tool."
+H22_START="Your own hold is still on"
+
+@test "AH-63 round 6: resume on both prints H20b, keeps both and the stop request, and the helper is still refused" {
+    printf 'both\n' > "$MARKER"; printf '0\n' > "$STOPREQ"
+    run bash "$HH/formation-hold.sh" resume
+    [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
+    [ "$output" = "$H20B" ] || { echo "printed: $output"; return 1; }
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "both" ] && [ -f "$STOPREQ" ] || { echo "resume changed the hold files"; return 1; }
+    _gate "$AGENT"
+    [ "$(_decision "$output")" = "deny" ] && [ "$(_deny_reason "$output")" = "$H6" ] || { echo "the helper passed: $output"; return 1; }
+}
+
+@test "AH-64 round 6: resume on lead still prints H20, never H20b" {
+    printf 'lead\n' > "$MARKER"
+    run bash "$HH/formation-hold.sh" resume
+    [ "$output" = "$H20" ] && [ "$output" != "$H20B" ] || { echo "printed: $output"; return 1; }
+    [ "$(_owner "$MARKER")" = "lead" ] || { echo "owner now $(_owner "$MARKER")"; return 1; }
+}
+
+@test "AH-65 round 6 Codex: resume on both prints H20b under shape (a) and through formation_resume" {
+    mkdir -p "$TEST_TMPDIR/codexhome"
+    local m="$TMPDIR/.mmry-hold-conv-hold-$$" out kept=0
+    printf 'both\n' > "$m"
+    run env MMRY_HOST=codex CODEX_SESSION_ID="conv-hold-$$" CODEX_HOME="$TEST_TMPDIR/codexhome" MMRY_HOLD_CODEX_MODE=refuse-json \
+        bash "$HH/formation-hold.sh" resume
+    out="$(_mcp_call formation_resume '{}')"
+    [ -f "$m" ] && [ "$(_owner "$m")" = "both" ] && kept=1
+    rm -f "$m"
+    [ "$output" = "$H20B" ] || { echo "printed: $output"; return 1; }
+    [[ "$out" == *"$H20B"* ]] || { echo "tool: $out"; return 1; }
+    [ "$kept" -eq 1 ] || { echo "the Codex resume changed the both hold"; return 1; }
+}
+
+@test "AH-66 round 6: HOLD LIFTED on both leaves self and prints H22 with /mmry:formation resume, right after the notice" {
+    printf 'both\n' > "$MARKER"
+    _check "$(_tx 13 "$H13" null 31)"
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "self" ] || { echo "the lift did not leave self"; return 1; }
+    [[ "$output" == *"DIRECTED TO YOU: ${H13}"$'\n'"  ${H22_CC}"* ]] || { echo "no H22 after the notice: $output"; return 1; }
+    [ "$(grep -c "$H22_START" <<< "$output")" -eq 1 ] || { echo "H22 not printed exactly once: $output"; return 1; }
+}
+
+@test "AH-67 round 6 Codex: HOLD LIFTED on both prints H22 with the Codex resume tool and no slash command" {
+    local csid="conv-hold-$$"
+    mkdir -p "$TEST_TMPDIR/codexhome"
+    _fake_service
+    bash "$HH/formation-state.sh" set 4242 "$csid" >/dev/null 2>&1 || true
+    local m="$TMPDIR/.mmry-hold-$csid"
+    printf 'both\n' > "$m"
+    run env MMRY_HOST=codex CODEX_SESSION_ID="$csid" CODEX_HOME="$TEST_TMPDIR/codexhome" FAKE_TX="$(_tx 14 "$H13" null 31)" \
+        bash "$HH/formation-check.sh" < /dev/null
+    bash "$HH/formation-state.sh" clear "$csid" >/dev/null 2>&1 || true
+    _end_service
+    local owner=""; [ -f "$m" ] && owner="$(_owner "$m")"
+    rm -f "$m"
+    [ "$owner" = "self" ] || { echo "the Codex lift left owner '$owner'"; return 1; }
+    [[ "$output" == *"$H22_CODEX"* ]] || { echo "no Codex H22: $output"; return 1; }
+    [[ "$output" != *"/mmry:"* ]] || { echo "a slash command reached Codex: $output"; return 1; }
+}
+
+@test "AH-68 round 6: HOLD LIFTED on lead (removed) or on self (kept) prints no H22" {
+    printf 'lead\n' > "$MARKER"
+    _check "$(_tx 15 "$H13" null 31)"
+    [ ! -e "$MARKER" ] || { echo "marker kept after H13"; return 1; }
+    [[ "$output" == *"$H13"* ]] || { echo "the notice was not shown: $output"; return 1; }
+    [[ "$output" != *"$H22_START"* ]] || { echo "H22 on a lead lift: $output"; return 1; }
+    printf 'self\n' > "$MARKER"
+    _check "$(_tx 16 "$H13" null 31)"
+    [ "$(_owner "$MARKER")" = "self" ] || { echo "self changed"; return 1; }
+    [[ "$output" != *"$H22_START"* ]] || { echo "H22 with no both-to-self change: $output"; return 1; }
 }
