@@ -989,6 +989,7 @@ _poll_once() {
     FORMATION_BLOCK=""
     FORMATION_NEWEST=""
     FORMATION_DIRECTED_IDS=""
+    FORMATION_WORK=""
 
     # Hold the mutex from BEFORE THE LAST-SEEN READ until after "seen" is written. The read is the
     # first half of the read-then-write that must not interleave, so leaving it outside the lock -
@@ -1135,7 +1136,7 @@ _poll_once() {
         # shellcheck source=/dev/null
         source "${HANDLER_DIR}/lib-waiting-actions.sh" 2>/dev/null || true
     fi
-    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person=""
+    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work=""
     {
         IFS= read -r -d '' count || true
         IFS= read -r -d '' directed_count || true
@@ -1146,12 +1147,17 @@ _poll_once() {
         IFS= read -r -d '' lines || true
         IFS= read -r -d '' wlines || true
         IFS= read -r -d '' person || true
+        IFS= read -r -d '' work || true
     } < <("$MMRY_JQ" -j --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
         def system: (.senderSessionID // null) == null and (.senderUserID // null) == null;
         def away: (.sentWhileAway // false) == true;
         def body: (.content // .topic // "") | mmry_text_clean;
         def cbody: (.content // "") | mmry_text_clean;
         def waitnote: system and (cbody | startswith("WAITING ON APPROVAL. "));
+        def worknote: system and (.recipientMemberID // null) != null and (cbody | startswith($astart));
+        def workno: (cbody | split("\n") | map(rtrimstr("\r"))) as $l
+            | ([$l | to_entries[] | select(.value | startswith("The text between >>> and <<<")) | .key] | first // ($l | length)) as $end
+            | [$l[0:$end][] | capture("^ *work: +(?<n>[0-9]{1,9}) *$") | .n] | last // empty;
         def listed($p; $w): ($p | test("^[a-z0-9]+$"))
             and ([$subs | split(";")[] | select(startswith($p + "= ")) | select(contains(" " + $w + " "))] | length) > 0;
         def interp($p): ($p | test("^[a-z0-9]+$")) and ($interps | contains(" " + $p + " "));
@@ -1204,7 +1210,9 @@ _poll_once() {
                     | select(type == "number") | tostring] | join(",")),
               ([ .[] | select(waitnote | not) | render ] | join("\n")),
               ([ .[] | select(waitnote) | render ] | join("\n")),
-              (if $pon != "" then ([ .[] | select(waitnote) | person ] + [ .[] | select(unreadnote) | uperson ]) | join("\n") else "" end)
+              (if $pon != "" then ([ .[] | select(waitnote) | person ] + [ .[] | select(unreadnote) | uperson ]) | join("\n") else "" end),
+              ([ .[] | select(worknote) | select((.recipientMemberID | type) == "number")
+                     | (.recipientMemberID | tostring) + " " + workno ] | last // "")
             ] | map(gsub("\u0000"; "") + "\u0000") | .[]
         else empty end' <<< "$MMRY_RESPONSE" 2>/dev/null)
 
@@ -1301,6 +1309,7 @@ _poll_once() {
     fi
     FORMATION_NEWEST="$newest"
     FORMATION_DIRECTED_IDS="${directed_ids//[!0-9,]/}"
+    FORMATION_WORK="${work//[!0-9 ]/}"
     return 0
 }
 
@@ -1341,6 +1350,16 @@ _mark_shown() {
             done
         fi
         mmry_formation_state_seen "$FORMATION_NEWEST" "$session_id" "$owed" || true
+    fi
+    # #34682: THE NUMBER OF THE WORK JUST SHOWN, recorded once the notice has been printed, so a report
+    # sent after it names this work and one written before it still names the earlier work. Only a
+    # notice the service itself wrote (no sender) and addressed to this session counts: the service
+    # withholds an addressed message from everybody else (#31045), and a member quoting the words has a
+    # sender. The work line is read from the field block only, above the note on member-typed text,
+    # and the last one there wins, so a "work:" typed inside the assignment text cannot replace it. A
+    # notice with no work line (an older service) records nothing and leaves the earlier number.
+    if [[ "${FORMATION_WORK:-}" =~ ^[0-9]+\ [0-9]+$ && -n "${formation_id:-}" ]]; then
+        mmry_formation_work_save "$formation_id" "${FORMATION_WORK%% *}" "${FORMATION_WORK##* }" "$session_id" || true
     fi
     # The claim is complete, so the mutex can go now rather than at exit; the idle poller needs it
     # released before it sleeps, or it would hold it for the rest of its budget.
