@@ -12,8 +12,8 @@
 set -euo pipefail
 
 # The help line (the CMO's help-page sentence for formation-queue), on the command page (Claude Code)
-# and in the Codex skill. TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex'
-# joins this line (the CMO's {CODEX: and Codex} placeholder, left out until then).
+# and in the Codex skill. #34906: cmo-mmry's platform sentence (wording-34906-cmo.md sections 2 and 5c(a))
+# names Claude Code, Codex and connected assistants.
 MMRY_QUEUE_HELPER_HELP='A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, Codex and connected assistants. In Codex, the offer reaches the member with its next message after its turn ends. A connected assistant says it is idle when it reports its progress, and the offer comes back in the answer to that report.'
 
 # W5: the one line the hook prints when the server refuses the helper state, so a member is never left

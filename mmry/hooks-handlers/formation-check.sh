@@ -597,7 +597,9 @@ _fc_tool_marker=""
 # events never reach here (they leave at the agent test above). SubagentStop is not the member's own turn
 # ending. KNOWN LIMIT: the Stop runtime is backgrounded, so a prompt typed in the second or so before this
 # Stop's watch removes the marker is not seen by that watch; the next Stop's handover ends it, and the take
-# still needs the piece offered to the member (migration 109). Codex and the connector never send idle=1.
+# still needs the piece offered to the member (migration 109). Codex sends idle=1 once, from the main
+# thread's Stop (CODEX'S ONE-SHOT IDLE CHECK, #34678, #34906); the connector reports it with idle on
+# mmry_formation_progress (#34906), not through this script.
 _fc_idle_check=""
 if [[ "$mode" == "rearm" ]] || [[ "$mode" == "idle" && "$hook_event" != "SubagentStop" ]]; then
     _fc_idle_check=1
