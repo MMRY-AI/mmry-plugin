@@ -44,9 +44,10 @@
 #   3. a stop that still could not be recorded leaves clear:pending, and the member's own Stop, when its
 #      payload shows no helper running (background_tasks empty or absent; Claude Code measured,
 #      docs/evidence/31991), sends running false. A helper whose SubagentStop never came is cleared the
-#      same way. On Codex the Stop payload has no background_tasks, so a Stop while a helper still runs
-#      clears the mark too, and the helper's next tool-stamp sets it again (the fallback): the mark errs
-#      toward the 097 refusal, never away from it.
+#      same way. On Codex the Stop payload has no background_tasks, so the helpers file decides (#34906,
+#      QA round 1, finding 1): while it lists a helper that started and has not stopped, the Stop keeps the
+#      mark, because clearing it made the real take refuse the piece the Stop's idle check had just offered;
+#      once no helper is listed, a clear:pending is cleared at the Stop as on Claude Code.
 #
 # FAIL OPEN, ALWAYS EXIT 0. A hook never fails its host. No Formation, a lead, or no session: nothing is
 # sent and nothing printed. A refused or failed start prints W5 once on stderr.
@@ -158,6 +159,13 @@ elif [[ "$action" == "stop" ]]; then
 else
     # reconcile: the member's own Stop. A helper still running keeps everything as it is.
     (( running_helpers == 0 )) || exit 0
+    # #34906 (QA round 1, finding 1). Codex's Stop payload has no background_tasks, so running_helpers is
+    # always 0 there. A helper this session saw starting and not yet stopping is still listed in the helpers
+    # file: that helper is running, and the mark stays. Clearing it here made the real take refuse the piece
+    # the idle check had just offered with 097's sentence (Migration109.ps1 612-647: the take lifts 097's
+    # refusal only while the work keeps its helper mark). The mark is cleared when the helper's own
+    # SubagentStop removes it from the file, or by this Stop once no helper is listed (clear:pending).
+    if (( ${#known[@]} > 0 )) && [[ "$(mmry_host 2>/dev/null || true)" == "codex" ]]; then exit 0; fi
     # Nothing the server may hold: nothing to send.
     if (( ${#known[@]} == 0 )) && [[ -z "$pending" ]]; then exit 0; fi
     known=()
