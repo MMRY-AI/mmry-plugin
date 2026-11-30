@@ -450,6 +450,14 @@ FAKEJOIN
 # (running false) removes it, and an idle=1 check made while the mark is held stores the offer, which every
 # later check answers, as the service keeps it. The approved help sentence these cases make true:
 # "In Codex, the offer reaches the member with its next message after its turn ends." (wording-34906-cmo.md)
+#
+# THE TAKE FOLLOWS THE REAL PROCEDURE (QA round 1, finding 1, qa-34906-G.md). usp_Mnemo_TakeFormationQueuePiece
+# (mmry sql/lib/Migration109.ps1 612 to 647) lifts migration 097's one-piece refusal only while the member's
+# work still has its helper mark (HelperSince) AND the piece is offered to it; otherwise it throws 097's
+# sentence. The 109 LocalDB verifier pins both halves: HT-02 (marked and offered: taken) and HT-01 (no mark:
+# 097's sentence). The fake's take does exactly that, so a Stop that clears the mark while the helper still
+# runs makes the take fail here as it does on the real service. Round 1's fake kept the offer takeable
+# whatever the mark, which is how the defect passed.
 _svc34906_bin() {
     mkdir -p "$TEST_TMPDIR/svc34906-bin" "$TEST_TMPDIR/svc34906"
     : > "$TEST_TMPDIR/svc34906/log"
@@ -463,7 +471,7 @@ for arg in "$@"; do
 done
 S="$SVC34906"
 printf '%s %s\n' "$method" "$url" >> "$S/log"
-resp='{}'
+resp='{}'; code=200
 case "$method $url" in
     "PUT "*/helper)
         if [[ "$data" == @* && -f "${data#@}" ]] && grep -q '"running":false' "${data#@}"; then rm -f "$S/mark"; fi
@@ -474,9 +482,17 @@ case "$method $url" in
         resp='[]'; [[ -f "$S/offer" ]] && resp="$(cat "$S/offer")" ;;
     "GET "*/api/formations/45\?*)
         resp="$(printf '{"formation":{"id":45,"status":"Active"},"members":[{"id":11,"sessionId":null,"role":"Lead","leftDate":null},{"id":505,"sessionId":"%s","role":"Wingman","leftDate":null}]}' "$SVC34906_SID")" ;;
+    "POST "*/api/formations/45/queue/3/take)
+        # Migration109.ps1 612 to 647: taken only while marked AND offered (HT-02); else 097's sentence (HT-01).
+        if [[ -f "$S/mark" && -f "$S/offer" ]]; then
+            resp='{"id":3,"description":"Port the roster tests","confirmation":"You took it as one more piece while your earlier work runs in your helper."}'
+        else
+            code=400
+            resp='{"error":"You already hold work. Finish it, or report it Done or Abandoned, before taking a queued piece. Nothing was changed."}'
+        fi ;;
 esac
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
-printf '200'
+printf '%s' "$code"
 exit 0
 FAKECURL
     chmod +x "$TEST_TMPDIR/svc34906-bin/curl"
@@ -506,17 +522,25 @@ _codex_stop34906() {
         for (( i = 0; i < ${#cmds[@]}; i++ )); do stop34906_out+="$(_run34906 "${cmds[$i]}" "$(_stop34906)")"; done
     fi
 }
-# The member (505) in Formation 45; $1 yes gives its work to a running helper, as formation-helper start leaves it.
+# The member's take of piece 3, as a Codex member runs it (formation-queue.sh take 3).
+_take34906() {
+    env -u CLAUDE_SESSION_ID PATH="$TEST_TMPDIR/svc34906-bin:$PATH" SVC34906="$TEST_TMPDIR/svc34906" \
+        SVC34906_SID="$(_sid34906)" SVC34906_OFFER="$SVC34906_OFFER" MMRY_HOST=codex CODEX_HOME="$CODEX_DIR" \
+        CODEX_SESSION_ID="$(_sid34906)" bash "$HH/formation-queue.sh" take 3 2>&1 || true
+}
+# The member (505) in Formation 45. $1: yes, its work runs in a helper that is still running (the helpers
+# file lists the helper, and the service holds the mark); ended, its helper ended but that stop could not be
+# recorded (clear:pending, and the service still holds the mark); no, no helper at all.
 _member34906() {
     local sid; sid="$(_sid34906)"
     bash "$HH/formation-state.sh" clear "$sid" >/dev/null 2>&1 || true
     bash "$HH/formation-state.sh" set 45 "$sid" >/dev/null
     rm -f "${TMPDIR:-/tmp}/.mmry-helpers-${sid}" "$TEST_TMPDIR/svc34906/mark" "$TEST_TMPDIR/svc34906/offer"
     : > "$TEST_TMPDIR/svc34906/log"
-    if [[ "$1" == yes ]]; then
-        printf '%s\n' "019a0001-helper-34906" > "${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
-        : > "$TEST_TMPDIR/svc34906/mark"
-    fi
+    case "$1" in
+        yes)   printf '%s\n' "019a0001-helper-34906" > "${TMPDIR:-/tmp}/.mmry-helpers-${sid}"; : > "$TEST_TMPDIR/svc34906/mark" ;;
+        ended) printf '%s\n' "clear:pending" > "${TMPDIR:-/tmp}/.mmry-helpers-${sid}"; : > "$TEST_TMPDIR/svc34906/mark" ;;
+    esac
 }
 _done34906() {
     local sid; sid="$(_sid34906)"
@@ -524,27 +548,49 @@ _done34906() {
     rm -f "${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
 }
 _line34906() { grep -n -E "$1" "$TEST_TMPDIR/svc34906/log" | head -1 | cut -d: -f1; }
+_offer34906='[{"transmissionID":961,"senderRole":null,"senderSessionID":null,"senderUserID":null,"recipientMemberID":505,"content":"QUEUED WORK FOR YOU. LINE-34906","sentDate":"2026-11-30T15:10:00"}]'
 
-@test "34906 R1: a Codex Stop with a helper running sends the idle check, then the clear, in that order; the offer is stored and reaches the next message" {
-    # Red if: the Codex Stop sends no idle check (the offer is never made), or the helper clear can reach
-    # the service before it (the service then holds no mark and offers nothing), in either start order.
+@test "34906 R1: a Codex Stop while a helper still runs sends the idle check and KEEPS the helper mark; the offer reaches the next message and the take succeeds" {
+    # QA round 1, finding 1. Red if: the Codex Stop sends no idle check (no offer is made), or it clears the
+    # helper mark while the helper still runs (the real take then refuses with 097's sentence), in either
+    # Stop start order.
     _svc34906_bin
-    local order idle clear cmd next
-    export SVC34906_OFFER='[{"transmissionID":961,"senderRole":null,"senderSessionID":null,"senderUserID":null,"recipientMemberID":505,"content":"QUEUED WORK FOR YOU. LINE-34906","sentDate":"2026-11-30T15:10:00"}]'
+    local order cmd next took
+    export SVC34906_OFFER="$_offer34906"
     cmd="$(jq -r '[.hooks.UserPromptSubmit[]?.hooks[]?.command | select(type == "string" and contains("formation-check"))][0] // ""' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r')"
     [[ -n "$cmd" ]] || { echo "no Codex UserPromptSubmit formation-check registration"; return 1; }
     for order in forward reverse; do
         _member34906 yes
         _codex_stop34906 "$order"
-        idle="$(_line34906 '^GET [^ ]*/api/formations/45/transmissions\?[^ ]*&idle=1')"
-        clear="$(_line34906 '^PUT [^ ]*/api/formations/45/members/505/helper')"
-        [[ -n "$idle" ]] || { echo "${order}: no idle check"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
-        [[ -n "$clear" ]] || { echo "${order}: no helper clear"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
-        (( idle < clear )) || { echo "${order}: the clear (line ${clear}) came before the idle check (line ${idle})"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ -n "$(_line34906 '^GET [^ ]*/api/formations/45/transmissions\?[^ ]*&idle=1')" ]] || { echo "${order}: no idle check"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ -z "$(_line34906 '^PUT [^ ]*/api/formations/45/members/505/helper')" ]] || { echo "${order}: the Stop cleared the helper mark while the helper still runs"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ -f "$TEST_TMPDIR/svc34906/mark" ]] || { echo "${order}: the helper mark is gone"; _done34906; return 1; }
         [[ -f "$TEST_TMPDIR/svc34906/offer" ]] || { echo "${order}: no offer stored"; _done34906; return 1; }
         [[ "$stop34906_out" != *LINE-34906* ]] || { echo "${order}: the Stop showed the offer itself: ${stop34906_out}"; _done34906; return 1; }
         next="$(_run34906 "$cmd" "$(_prompt34906)")"
         [[ "$next" == *LINE-34906* ]] || { echo "${order}: the next message did not carry the offer: ${next}"; _done34906; return 1; }
+        took="$(_take34906)"
+        [[ "$took" == "You took piece 3 >>> Port the roster tests <<<."* ]] || { echo "${order}: the take did not succeed: ${took}"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        _done34906
+    done
+}
+
+@test "34906 R1 (round 1 fix): a Codex Stop with no helper still running clears the mark, after the idle check" {
+    # The helper ended but its stop could not be recorded (clear:pending): the member's own Stop is what
+    # clears the mark, so it never outlives the helper (F1). Red if: the fix stops clearing altogether, or
+    # the clear reaches the service before the idle check, in either Stop start order.
+    _svc34906_bin
+    local order idle clear
+    export SVC34906_OFFER="$_offer34906"
+    for order in forward reverse; do
+        _member34906 ended
+        _codex_stop34906 "$order"
+        idle="$(_line34906 '^GET [^ ]*/api/formations/45/transmissions\?[^ ]*&idle=1')"
+        clear="$(_line34906 '^PUT [^ ]*/api/formations/45/members/505/helper')"
+        [[ -n "$idle" ]] || { echo "${order}: no idle check"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ -n "$clear" ]] || { echo "${order}: no helper clear although no helper runs"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        (( idle < clear )) || { echo "${order}: the clear (line ${clear}) came before the idle check (line ${idle})"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ ! -f "$TEST_TMPDIR/svc34906/mark" ]] || { echo "${order}: the mark is still held"; _done34906; return 1; }
         _done34906
     done
 }
