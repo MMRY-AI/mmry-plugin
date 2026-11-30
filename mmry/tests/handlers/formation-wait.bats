@@ -160,10 +160,16 @@ _wait_codex() { PATH="$BIN:$PATH" run env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR
     grep -q "^DELETE http://fake.invalid/api/formations/4242/waits/7?sessionId=${SID}" "$LOG" || { cat "$LOG"; return 1; }
 }
 
+@test "34433 W-06b: when the need cannot be read, A4 is the short form and never prints an empty need" {
+    FAKE_GET_BODY='{}' FAKE_DELETE_CODE=204 _wait clear 7
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$output" = 'Cleared. Wait 7 on the person is closed.' ] || { echo "$output"; return 1; }
+}
+
 @test "34433 W-07: wait clear with no number, or not a number, prints A13 then the usage line and asks nothing" {
     # cmo-mmry section 9, A13: say what is wrong first, then the usage (the same as 34682's K11).
     # Mutation: print A2 instead (the light phase's placement), and this goes red.
-    local a13='wait clear needs the wait'"'"'s number, shown as (wait {n}) on the roster. Nothing was changed.'
+    local a13='wait clear needs the wait'"'"'s number, shown on the roster beside each wait. Nothing was changed.'
     local want="${a13}"$'\n''Usage: /mmry:formation wait clear <number>'
     _wait clear
     [ "$status" -ne 0 ] && [ "$output" = "$want" ] || { echo "none: $output"; return 1; }
@@ -324,7 +330,7 @@ _wait_codex() { PATH="$BIN:$PATH" run env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR
         | env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR" bash "$HH/mcp-server.sh" 2>/dev/null)"
     tools="$(printf '%s\n' "$out" | jq -c 'select(.id == 2) | .result.tools')"
     [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_wait") | .inputSchema.properties.need.description')" = 'What you need from the person, in 1 to 500 characters.' ] || { echo "$tools"; return 1; }
-    [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_wait_clear") | .inputSchema.properties.wait_id.description')" = 'The wait'"'"'s number, shown as (wait n) on the roster.' ] || { echo "$tools"; return 1; }
+    [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_wait_clear") | .inputSchema.properties.wait_id.description')" = 'The wait'"'"'s number, shown on the roster beside each wait.' ] || { echo "$tools"; return 1; }
 }
 
 @test "34433 W-19: the Codex skill lists both tools, and the handler is in the release file list" {

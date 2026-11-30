@@ -32,7 +32,7 @@ source "${HANDLER_DIR}/lib-formation-prompts.sh"
 # cmo-mmry A1 and A2 (the help text), A13 (a malformed clear) and R3 (an empty need).
 WAIT_A1_TEXT='Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.'
 WAIT_A2_TEXT='Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.'
-WAIT_A13="wait clear needs the wait's number, shown as (wait {n}) on the roster. Nothing was changed."
+WAIT_A13="wait clear needs the wait's number, shown on the roster beside each wait. Nothing was changed."
 WAIT_R3='Say what you need from the person in 1 to 500 characters. Nothing was recorded.'
 
 help_lines() {
@@ -125,7 +125,7 @@ if (( ok == 0 )); then
         400|403|409) printf '%s\n' "$(one_line "${server_said:-${MMRY_RESPONSE:-}}")" ;;
         # R6: the existing not-found answer of the Formation commands (formation-queue.sh).
         404) echo "Formation ${formation_id} no longer exists, or it belongs to another account. Nothing was changed." ;;
-        # TODO-CMO (sent to Seat C): formation-idle-limit.sh's pattern, with the roster as the place to check.
+        # cmo-mmry ask 2, confirmed as is: formation-idle-limit.sh's pattern, with the roster as the place to check.
         *)   echo "MMRY AI did not answer (HTTP ${code}), so nothing is confirmed. Run $(mmry_host_formation_ref roster) to check before trying again." ;;
     esac
     exit 1
@@ -133,7 +133,12 @@ fi
 
 if [[ "$verb" == "clear" ]]; then
     # cmo-mmry A4.
-    printf 'Cleared. Wait %s on the person for >>> %s <<< is closed.\n' "$wait_no" "$cleared_need"
+    # Ask 3: the short form whenever the need is unknown or empty, so ">>>  <<<" never prints.
+    if [[ -z "${cleared_need//[[:space:]]/}" ]]; then
+        printf 'Cleared. Wait %s on the person is closed.\n' "$wait_no"
+    else
+        printf 'Cleared. Wait %s on the person for >>> %s <<< is closed.\n' "$wait_no" "$cleared_need"
+    fi
     exit 0
 fi
 

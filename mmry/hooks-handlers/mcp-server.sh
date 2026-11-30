@@ -412,7 +412,7 @@ MMRY_MCP_TOOLS='[
     "description": "Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.",
     "inputSchema": {
       "type": "object",
-      "properties": {"wait_id": {"type": "integer", "description": "The wait'"'"'s number, shown as (wait n) on the roster."}},
+      "properties": {"wait_id": {"type": "integer", "description": "The wait'"'"'s number, shown on the roster beside each wait."}},
       "required": ["wait_id"]
     },
     "annotations": {"title": "Clear a wait", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
