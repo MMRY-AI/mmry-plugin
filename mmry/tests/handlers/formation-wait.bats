@@ -110,17 +110,34 @@ _wait_codex() { PATH="$BIN:$PATH" run env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR
     [ "$(printf '%s' "$body" | jq -r '.need')" = "the staging API key" ] || { echo "$body"; return 1; }
 }
 
-@test "34433 W-04: an empty need, and one of 501 characters, are refused with R3 before the server is asked; 500 is sent" {
+@test "34433 W-04: a need with nothing left after cleaning is refused with R3 before asking; the length is the server's, so 501 is sent and its R3 printed" {
+    # G's early review item 7, Seat C's call: the server owns the 500-character limit. The plugin cleans and
+    # sends, and keeps no count of its own (a byte count under a C locale would refuse 500 multibyte letters).
+    # Mutation: restore a ${#need} > 500 check in formation-wait.sh, and the 501 case goes red (no POST).
     _wait ""
     [ "$status" -ne 0 ] && [ "$output" = "$R3" ] || { echo "empty: $output"; return 1; }
     _wait "   "
     [ "$status" -ne 0 ] && [ "$output" = "$R3" ] || { echo "spaces: $output"; return 1; }
-    _wait "$(printf 'a%.0s' $(seq 1 501))"
-    [ "$status" -ne 0 ] && [ "$output" = "$R3" ] || { echo "501: $output"; return 1; }
+    _wait $'\n\e\t'
+    [ "$status" -ne 0 ] && [ "$output" = "$R3" ] || { echo "controls only: $output"; return 1; }
     [ ! -s "$LOG" ] || { cat "$LOG"; return 1; }
+    FAKE_POST_CODE=400 FAKE_POST_BODY="{\"error\":\"${R3}\"}" _wait "$(printf 'a%.0s' $(seq 1 501))"
+    [ "$status" -ne 0 ] && [ "$output" = "$R3" ] || { echo "501: $output"; return 1; }
+    grep -q '^POST ' "$LOG" || { echo "501 was not sent to the server"; return 1; }
+    : > "$LOG"
     FAKE_POST_CODE=201 FAKE_POST_BODY='{"number":8,"need":"x"}' _wait "$(printf 'a%.0s' $(seq 1 500))"
     [ "$status" -eq 0 ] || { echo "500: $output"; return 1; }
     grep -q '^POST ' "$LOG" || { cat "$LOG"; return 1; }
+}
+
+@test "34433 W-04b: a need of 500 multibyte characters is passed through whole, under a C locale too" {
+    # G's early review item 7, second edge. The plugin must not count bytes: 500 e-acute letters are 1000 bytes.
+    local need; need="$(printf '\xc3\xa9%.0s' $(seq 1 500))"
+    FAKE_POST_CODE=201 FAKE_POST_BODY='{"number":8,"need":"x"}' LC_ALL=C _wait "$need"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local body sent; body="$(grep '^POST ' "$LOG" | head -n1 | cut -d' ' -f3-)"
+    sent="$(printf '%s' "$body" | jq -r '.need')"
+    [ "$sent" = "$need" ] || { echo "sent: $sent"; return 1; }
 }
 
 @test "34433 W-05: a need with a line break and a terminal control byte is sent as one clean line and cannot add a line to the answer" {
@@ -143,12 +160,19 @@ _wait_codex() { PATH="$BIN:$PATH" run env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR
     grep -q "^DELETE http://fake.invalid/api/formations/4242/waits/7?sessionId=${SID}" "$LOG" || { cat "$LOG"; return 1; }
 }
 
-@test "34433 W-07: wait clear with no number, or not a number, prints the A2 line and asks nothing" {
+@test "34433 W-07: wait clear with no number, or not a number, prints A13 then the usage line and asks nothing" {
+    # cmo-mmry section 9, A13: say what is wrong first, then the usage (the same as 34682's K11).
+    # Mutation: print A2 instead (the light phase's placement), and this goes red.
+    local a13='wait clear needs the wait'"'"'s number, shown as (wait {n}) on the roster. Nothing was changed.'
+    local want="${a13}"$'\n''Usage: /mmry:formation wait clear <number>'
     _wait clear
-    [ "$status" -ne 0 ] && [ "$output" = "$A2" ] || { echo "none: $output"; return 1; }
+    [ "$status" -ne 0 ] && [ "$output" = "$want" ] || { echo "none: $output"; return 1; }
     _wait clear seven
-    [ "$status" -ne 0 ] && [ "$output" = "$A2" ] || { echo "word: $output"; return 1; }
+    [ "$status" -ne 0 ] && [ "$output" = "$want" ] || { echo "word: $output"; return 1; }
+    _wait clear 0
+    [ "$status" -ne 0 ] && [ "$output" = "$want" ] || { echo "zero: $output"; return 1; }
     ! grep -q '^DELETE ' "$LOG" || { cat "$LOG"; return 1; }
+    ! grep -q '^GET ' "$LOG" || { cat "$LOG"; return 1; }
 }
 
 # ---- refusals: the server's sentence, as sent, one line --------------------------------------------
@@ -210,6 +234,17 @@ _wait_codex() { PATH="$BIN:$PATH" run env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR
     printf '%s\n' "$output" | grep -qF "$LINE7" || { echo "$output"; return 1; }
 }
 
+@test "34433 W-13b: the person's view lists every member's open wait, not only the caller's own" {
+    # Seat D's brief check, mutation 8: the person sees every open wait for the Formation in one place
+    # (contract 4). Two members' waits, both listed. Mutation: filter the view to the caller's own
+    # member (or to the first wait), and this goes red.
+    local two='{"formation":{"id":4242,"objective":"Ship 1.39"},"members":[{"id":11,"role":"Lead","email":"l@x","displayName":"Lead"},{"id":12,"role":"Wingman","email":"c@x","displayName":"Seat C"},{"id":13,"role":"Wingman","email":"d@x","displayName":"Seat D"}],"waits":[{"number":7,"raisedByMemberId":12,"raisedByName":"Seat C","need":"the staging API key","raisedAt":"2026-11-29T08:35:00Z","waitedMinutes":25,"waited":"25 minutes"},{"number":8,"raisedByMemberId":13,"raisedByName":"Seat D","need":"a sign-in to the portal","raisedAt":"2026-11-29T08:20:00Z","waitedMinutes":40,"waited":"40 minutes"}]}'
+    PATH="$BIN:$PATH" FAKE_GET_BODY="$two" run env -u MMRY_HOST bash "$HH/formation-status.sh"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    printf '%s\n' "$output" | grep -qF "$LINE7" || { echo "$output"; return 1; }
+    printf '%s\n' "$output" | grep -qF 'Member 13 >>> Seat D <<<: needs >>> a sign-in to the portal <<< for 40 minutes (wait 8)' || { echo "$output"; return 1; }
+}
+
 @test "34433 W-14: with none open the person's view says so in the approved words" {
     PATH="$BIN:$PATH" FAKE_GET_BODY="$ROSTER_NONE" run env -u MMRY_HOST bash "$HH/formation-status.sh"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
@@ -265,6 +300,31 @@ _wait_codex() { PATH="$BIN:$PATH" run env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR
     text="$(printf '%s\n' "$out" | jq -r 'select(.id == 3) | .result.content[0].text')"
     grep -q "^DELETE http://fake.invalid/api/formations/4242/waits/7?sessionId=${sid}" "$LOG" || { cat "$LOG"; echo "$out"; return 1; }
     [ "$text" = 'Cleared. Wait 7 on the person for >>> the staging API key <<< is closed.' ] || { echo "$out"; return 1; }
+}
+
+@test "34433 W-18b: formation_wait_clear with a wait_id that is not a positive whole number keeps Codex's argument refusal and asks nothing" {
+    # cmo-mmry section 9, A13 (Codex): the existing pattern, as K11 does in 34682.
+    local sid="conv-wait-$$"
+    bash "$HH/formation-state.sh" set 4242 "$sid" >/dev/null
+    local out text
+    out="$(printf '%s\n' \
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"formation_wait_clear","arguments":{"wait_id":"seven"},"_meta":{"sessionId":"'"$sid"'"}}}' \
+        | PATH="$BIN:$PATH" env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR" bash "$HH/mcp-server.sh" 2>/dev/null)"
+    text="$(printf '%s\n' "$out" | jq -r 'select(.id == 4) | .result.content[0].text')"
+    [ "$text" = 'Nothing was done: wait_id must be a positive whole number' ] || { echo "$out"; return 1; }
+    [ ! -s "$LOG" ] || { cat "$LOG"; return 1; }
+}
+
+@test "34433 W-18c: the Codex tools describe their arguments in the approved words (A14)" {
+    local out tools
+    out="$(printf '%s\n' \
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
+        '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+        | env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR" bash "$HH/mcp-server.sh" 2>/dev/null)"
+    tools="$(printf '%s\n' "$out" | jq -c 'select(.id == 2) | .result.tools')"
+    [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_wait") | .inputSchema.properties.need.description')" = 'What you need from the person, in 1 to 500 characters.' ] || { echo "$tools"; return 1; }
+    [ "$(printf '%s' "$tools" | jq -r '.[] | select(.name == "formation_wait_clear") | .inputSchema.properties.wait_id.description')" = 'The wait'"'"'s number, shown as (wait n) on the roster.' ] || { echo "$tools"; return 1; }
 }
 
 @test "34433 W-19: the Codex skill lists both tools, and the handler is in the release file list" {
