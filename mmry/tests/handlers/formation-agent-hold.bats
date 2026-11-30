@@ -820,3 +820,91 @@ H22_START="Your own hold is still on"
     [ "$(_owner "$MARKER")" = "self" ] || { echo "self changed"; return 1; }
     [[ "$output" != *"$H22_START"* ]] || { echo "H22 with no both-to-self change: $output"; return 1; }
 }
+
+# ---------------------------------------------------------------------------------------------
+# Round 7: the Codex wait ends on the clock, 45 s from the hook's launch (B8)
+# ---------------------------------------------------------------------------------------------
+# On Codex 0.171.0 a PreToolUse hook that runs past its registered 60 s is ended and the held call
+# goes ahead (v1.39/codex-session-result-139.md, B8). So the wait has to end by the clock, counted
+# from the launch codex-hook.cmd stamps (MMRY_CODEX_HOOK_STARTED, cmd's %TIME%), and never by
+# counting sleeps: on a loaded Windows machine each sleep costs more than it asks for. These cases
+# hand the gate a launch stamp 40 s old, so 5 s of real waiting is left, and a sleep on PATH that
+# costs one second more than its argument and logs each argument. The test's own `timeout 12` ends a
+# gate that would have waited on (status 124), so a red here costs 12 s, not 75.
+
+_slow_sleep() {
+    SLOW="$TEST_TMPDIR/slow-bin"; mkdir -p "$SLOW"
+    NAPLOG="$TEST_TMPDIR/naps.log"; : > "$NAPLOG"
+    local real; real="$(command -v sleep)"
+    cat > "$SLOW/sleep" <<EOF
+#!/bin/sh
+printf '%s\n' "\$1" >> "$NAPLOG"
+exec "$real" "\$(( \$1 + 1 ))"
+EOF
+    chmod +x "$SLOW/sleep"
+}
+
+# cmd's %TIME% for a launch N seconds ago: a space-padded hour and hundredths, as cmd writes it.
+_started_ago() { local t; printf -v t '%(%k:%M:%S)T' "$(( EPOCHSECONDS - $1 ))"; printf '%s.00' "$t"; }
+
+# Runs the Codex gate held, with the slow sleep, a launch stamp $1 seconds old, and the given env.
+# SPENT is the seconds the gate took here; the launch seconds are added by the caller.
+_codex_timed() {
+    local ago="$1"; shift
+    local sid="conv-hold-$$"
+    mkdir -p "$TEST_TMPDIR/codexhome"
+    _slow_sleep
+    local t0=$EPOCHSECONDS
+    run timeout 12 env PATH="$SLOW:$PATH" MMRY_HOST=codex CODEX_SESSION_ID="$sid" CODEX_HOME="$TEST_TMPDIR/codexhome" \
+        MMRY_CODEX_HOOK_STARTED="$(_started_ago "$ago")" "$@" \
+        sh "$HH/codex-hook.sh" formation-hold --gate <<< '{"session_id":"'"$sid"'","hook_event_name":"PreToolUse","tool_name":"shell","agent_id":"sub-1"}'
+    SPENT=$(( EPOCHSECONDS - t0 ))
+}
+
+# 45 s from launch, plus 4 s for one slow sleep's extra second, the process starts and whole-second
+# clocks; and well under Codex's 60.
+_inside_cap() {
+    local total=$(( $1 + SPENT ))
+    (( total <= 49 && total < 60 )) || { echo "took $total s from launch ($SPENT s here); naps: $(tr '\n' ' ' < "$NAPLOG")"; return 1; }
+}
+
+@test "AH-69 round 7 Codex: a held call with slow sleeps is refused with H6 by 45 s from launch, never after Codex's 60" {
+    printf 'self\n' > "$TMPDIR/.mmry-hold-conv-hold-$$"
+    _codex_timed 40 MMRY_HOLD_WAIT_SECONDS=50 MMRY_HOLD_POLL_SECONDS=2
+    rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
+    [ "$status" -eq 0 ] || { echo "status $status (124: still waiting at the test's limit): $output"; return 1; }
+    [ "$(_decision "$output")" = "deny" ] && [ "$(_deny_reason "$output")" = "$H6" ] || { echo "$output"; return 1; }
+    _inside_cap 40
+}
+
+@test "AH-70 round 7 Codex: MMRY_HOLD_WAIT_SECONDS=90 is held to the 45 s cap from launch" {
+    printf 'self\n' > "$TMPDIR/.mmry-hold-conv-hold-$$"
+    _codex_timed 40 MMRY_HOLD_WAIT_SECONDS=90 MMRY_HOLD_POLL_SECONDS=2
+    rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
+    [ "$status" -eq 0 ] || { echo "status $status (124: still waiting at the test's limit): $output"; return 1; }
+    [ "$(_deny_reason "$output")" = "$H6" ] || { echo "$output"; return 1; }
+    _inside_cap 40
+}
+
+@test "AH-71 round 7 Codex: a huge MMRY_HOLD_POLL_SECONDS cannot sleep past the cap; no nap is over 5 s or the time left" {
+    printf 'self\n' > "$TMPDIR/.mmry-hold-conv-hold-$$"
+    _codex_timed 40 MMRY_HOLD_WAIT_SECONDS=50 MMRY_HOLD_POLL_SECONDS=1000
+    rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
+    [ "$status" -eq 0 ] || { echo "status $status (124: still waiting at the test's limit): $output"; return 1; }
+    [ "$(_deny_reason "$output")" = "$H6" ] || { echo "$output"; return 1; }
+    _inside_cap 40
+    local n
+    while IFS= read -r n; do
+        (( n >= 1 && n <= 5 )) || { echo "a nap of '$n' s: $(tr '\n' ' ' < "$NAPLOG")"; return 1; }
+    done < "$NAPLOG"
+}
+
+@test "AH-72 round 7 Codex: a hold lifted inside the wait still lets the call run (B7)" {
+    local m="$TMPDIR/.mmry-hold-conv-hold-$$"
+    printf 'self\n' > "$m"
+    ( command sleep 1; rm -f "$m" ) &
+    _codex_timed 30 MMRY_HOLD_WAIT_SECONDS=50 MMRY_HOLD_POLL_SECONDS=1
+    wait
+    rm -f "$m"
+    [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "status $status: $output"; return 1; }
+}
