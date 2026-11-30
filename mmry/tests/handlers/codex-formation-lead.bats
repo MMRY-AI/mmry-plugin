@@ -474,7 +474,12 @@ printf '%s %s\n' "$method" "$url" >> "$S/log"
 resp='{}'; code=200
 case "$method $url" in
     "PUT "*/helper)
-        if [[ "$data" == @* && -f "${data#@}" ]] && grep -q '"running":false' "${data#@}"; then rm -f "$S/mark"; fi
+        # running false removes the mark, running true sets it (usp_Mnemo_SetFormationMemberHelper sets or
+        # clears HelperSince); each one's value is also recorded in helper-puts, one line per call.
+        if [[ "$data" == @* && -f "${data#@}" ]]; then
+            if grep -q '"running":false' "${data#@}"; then rm -f "$S/mark"; printf 'false\n' >> "$S/helper-puts"
+            elif grep -q '"running":true' "${data#@}"; then : > "$S/mark"; printf 'true\n' >> "$S/helper-puts"; fi
+        fi
         resp='{"memberId":505,"changed":1}' ;;
     "GET "*/transmissions/sent*) resp='{"formationId":45,"member":true,"messages":[]}' ;;
     "GET "*/transmissions\?*)
@@ -605,5 +610,102 @@ _offer34906='[{"transmissionID":961,"senderRole":null,"senderSessionID":null,"se
         if grep -q -E '^PUT [^ ]*/helper' "$TEST_TMPDIR/svc34906/log"; then echo "${order}: a helper clear was sent"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; fi
         [[ ! -f "$TEST_TMPDIR/svc34906/offer" ]] || { echo "${order}: an offer was stored for a member with no helper"; _done34906; return 1; }
         _done34906
+    done
+}
+
+# ---- #34906 requirement 1, QA round 3 (qa-34906-G.md): a helper REUSED across turns -----------------------
+# Measured on Codex 0.171.0 (codex-session-result-139.md, B10): SubagentStop fires at the end of EACH
+# sub-agent turn, SubagentStart only once per sub-agent. So a helper reused across turns is cleared at its
+# first SubagentStop (formation-helper.sh stop), and when it works again nothing but the Codex fallback (its
+# first tool call, PostToolUse through formation-check.sh, runs formation-helper.sh start) sets the mark again.
+_agent34906r='019a0002-helper-reuse-34906'
+_subagent34906r() { # $1 SubagentStart or SubagentStop
+    printf '{"session_id":"%s","turn_id":"turn-34906r","transcript_path":null,"agent_transcript_path":null,"cwd":"/work/p34906","hook_event_name":"%s","model":"gpt-5","permission_mode":"default","stop_hook_active":false,"agent_id":"%s","agent_type":"default","last_assistant_message":"tick"}' "$(_sid34906)" "$1" "$_agent34906r"
+}
+_tool34906r() {
+    printf '{"session_id":"%s","turn_id":"turn-34906r","transcript_path":null,"cwd":"/work/p34906","hook_event_name":"PostToolUse","model":"gpt-5","permission_mode":"default","agent_id":"%s","agent_type":"default","tool_name":"Bash","tool_use_id":"call-34906r","tool_input":{"command":"date >> ticks.txt"},"tool_response":"ok"}' "$(_sid34906)" "$_agent34906r"
+}
+# Every Codex registration of event $1, $2 forward or reverse, payload $3, as Codex runs them. Sets ev34906_out.
+_codex_ev34906r() {
+    local cmds=() line i
+    while IFS= read -r line; do [[ -n "$line" ]] && cmds+=("$line"); done < <(
+        jq -r --arg e "$1" '.hooks[$e][]?.hooks[]?.command | select(type == "string")' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r')
+    (( ${#cmds[@]} > 0 )) || { ev34906_out="no Codex $1 registration"; return 1; }
+    ev34906_out=""
+    if [[ "$2" == reverse ]]; then
+        for (( i = ${#cmds[@]} - 1; i >= 0; i-- )); do ev34906_out+="$(_run34906 "${cmds[$i]}" "$3")"; done
+    else
+        for (( i = 0; i < ${#cmds[@]}; i++ )); do ev34906_out+="$(_run34906 "${cmds[$i]}" "$3")"; done
+    fi
+}
+# The fake's record of one step: the request log and the helper PUT values, emptied before the step.
+_step34906r() { : > "$TEST_TMPDIR/svc34906/log"; : > "$TEST_TMPDIR/svc34906/helper-puts"; }
+_puts34906r() { grep -c -x -F -- "$1" "$TEST_TMPDIR/svc34906/helper-puts" || true; }
+_reqs34906r() { grep -c -E '^PUT [^ ]*/api/formations/45/members/505/helper' "$TEST_TMPDIR/svc34906/log" || true; }
+# The member's own Codex Stop (no agent_id) while the reused helper holds the mark again: the idle check is
+# sent, no helper call at all, the mark held, the offer stored. $1 the Stop start order, $2 the sub-sequence.
+_held_stop34906r() {
+    _step34906r
+    _codex_stop34906 "$1"
+    [[ -n "$(_line34906 '^GET [^ ]*/api/formations/45/transmissions\?[^ ]*&idle=1')" ]] || { echo "$2: step 4, no idle check"; cat "$TEST_TMPDIR/svc34906/log"; return 1; }
+    [[ "$(_reqs34906r)" == 0 ]] || { echo "$2: step 4, the Stop sent a helper call (clear) while the reused helper runs"; cat "$TEST_TMPDIR/svc34906/log"; return 1; }
+    [[ -f "$TEST_TMPDIR/svc34906/mark" ]] || { echo "$2: step 4, the helper mark is gone"; return 1; }
+    [[ -f "$TEST_TMPDIR/svc34906/offer" ]] || { echo "$2: step 4, no offer stored"; cat "$TEST_TMPDIR/svc34906/log"; return 1; }
+    [[ "$stop34906_out" != *LINE-34906* ]] || { echo "$2: step 4, the Stop showed the offer itself: ${stop34906_out}"; return 1; }
+}
+
+@test "34906 R1 (QA round 3): a Codex helper reused across turns is cleared at its SubagentStop, re-marked once by its next tool call, and the member's Stop then offers a piece it takes" {
+    # Red if: the SubagentStop does not clear; the helper's next tool call (PostToolUse) does not set the mark
+    # again, or sets it more than once; the member's Stop clears the re-set mark, sends no idle check or stores
+    # no offer; the next message does not carry the offer; or the take is refused. Four sub-sequences in one
+    # case: the re-mark before the member's Stop and the member's Stop before the re-mark (then its next Stop),
+    # each with the Stop registrations in file order and in reverse.
+    _svc34906_bin
+    local seq order when cmd next took sid hf
+    export SVC34906_OFFER="$_offer34906"
+    sid="$(_sid34906)"; hf="${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
+    cmd="$(jq -r '[.hooks.UserPromptSubmit[]?.hooks[]?.command | select(type == "string" and contains("formation-check"))][0] // ""' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r')"
+    [[ -n "$cmd" ]] || { echo "no Codex UserPromptSubmit formation-check registration"; return 1; }
+    for seq in remark-first:forward remark-first:reverse stop-first:forward stop-first:reverse; do
+        when="${seq%%:*}"; order="${seq#*:}"
+        _member34906 no
+        # 1. SubagentStart for X: the helper is marked running, once.
+        _step34906r
+        _codex_ev34906r SubagentStart forward "$(_subagent34906r SubagentStart)" || { echo "$seq: $ev34906_out"; _done34906; return 1; }
+        [[ "$(_reqs34906r)" == 1 && "$(_puts34906r true)" == 1 && "$(_puts34906r false)" == 0 ]] || { echo "$seq: step 1, expected one PUT running true"; cat "$TEST_TMPDIR/svc34906/log" "$TEST_TMPDIR/svc34906/helper-puts"; _done34906; return 1; }
+        [[ -f "$TEST_TMPDIR/svc34906/mark" ]] || { echo "$seq: step 1, no mark"; _done34906; return 1; }
+        # 2. SubagentStop for X (the end of its first turn): the mark is cleared, once.
+        _step34906r
+        _codex_ev34906r SubagentStop forward "$(_subagent34906r SubagentStop)" || { echo "$seq: $ev34906_out"; _done34906; return 1; }
+        [[ "$(_reqs34906r)" == 1 && "$(_puts34906r false)" == 1 && "$(_puts34906r true)" == 0 ]] || { echo "$seq: step 2, expected one PUT running false"; cat "$TEST_TMPDIR/svc34906/log" "$TEST_TMPDIR/svc34906/helper-puts"; _done34906; return 1; }
+        [[ ! -f "$TEST_TMPDIR/svc34906/mark" ]] || { echo "$seq: step 2, the mark is still held"; _done34906; return 1; }
+        if [[ "$when" == stop-first ]]; then
+            # The member's Stop before X works again: the idle check is sent and no helper call (nothing is
+            # listed, so there is nothing to clear).
+            _step34906r
+            _codex_stop34906 "$order"
+            [[ -n "$(_line34906 '^GET [^ ]*/api/formations/45/transmissions\?[^ ]*&idle=1')" ]] || { echo "$seq: early Stop, no idle check"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+            [[ "$(_reqs34906r)" == 0 ]] || { echo "$seq: early Stop, a helper call was sent"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        fi
+        # 3. X works again with no new SubagentStart: its tool call (PostToolUse with agent_id X) re-marks it,
+        # exactly once, and a second tool call of the same turn sends nothing more.
+        _step34906r
+        _codex_ev34906r PostToolUse forward "$(_tool34906r)" || { echo "$seq: $ev34906_out"; _done34906; return 1; }
+        [[ "$(_reqs34906r)" == 1 && "$(_puts34906r true)" == 1 && "$(_puts34906r false)" == 0 ]] || { echo "$seq: step 3, expected exactly one PUT running true from the fallback, got $(_puts34906r true) true and $(_puts34906r false) false"; cat "$TEST_TMPDIR/svc34906/log" "$TEST_TMPDIR/svc34906/helper-puts"; _done34906; return 1; }
+        [[ -f "$TEST_TMPDIR/svc34906/mark" ]] || { echo "$seq: step 3, no mark after the re-mark"; _done34906; return 1; }
+        _codex_ev34906r PostToolUse forward "$(_tool34906r)" || { echo "$seq: $ev34906_out"; _done34906; return 1; }
+        [[ "$(_reqs34906r)" == 1 ]] || { echo "$seq: step 3, a second tool call of X sent another helper call"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        # 4. The member's own Codex Stop: idle check, no clear, mark held, offer stored.
+        _held_stop34906r "$order" "$seq" || { _done34906; return 1; }
+        # 5. The member's next message carries the offer.
+        next="$(_run34906 "$cmd" "$(_prompt34906)")"
+        [[ "$next" == *LINE-34906* ]] || { echo "$seq: step 5, the next message did not carry the offer: ${next}"; _done34906; return 1; }
+        # 6. The take of the offered piece succeeds (the fake takes only while marked AND offered).
+        _step34906r
+        took="$(_take34906)"
+        [[ -n "$(_line34906 '^POST [^ ]*/api/formations/45/queue/3/take')" ]] || { echo "$seq: step 6, no take call"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ "$took" == "You took piece 3 >>> Port the roster tests <<<."* ]] || { echo "$seq: step 6, the take did not succeed: ${took}"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        _done34906
+        rm -f "$TEST_TMPDIR/svc34906/helper-puts"
     done
 }
