@@ -941,9 +941,16 @@ _inside_cap() {
     rm -f "$TMPDIR/.mmry-hold-conv-hold-$$"
     [ "$status" -eq 0 ] || { echo "status $status (124: still waiting at the test's limit): $output"; return 1; }
     [ "$(_decision "$output")" = "deny" ] && [ "$(_deny_reason "$output")" = "$H6" ] || { echo "$output"; return 1; }
-    _inside_cap 0
-    local n at
+    # With no stamp the gate counts from its own start, so its deadline is measured from its first nap,
+    # not from this test's clock: the shell's launch under load (9 s seen) is not the gate's to count.
+    # Every nap must end by 45 s after the first, within 3 s; every nap 1 to 5 s; and the whole call,
+    # launch included, still ends before Codex's 60.
+    local first="" n at
     while read -r n at; do
+        [[ -n "$first" ]] || first="$at"
         (( n >= 1 && n <= 5 )) || { echo "a nap of '$n' s: $(tr '\n' ' ' < "$NAPLOG")"; return 1; }
+        (( at - first + n <= 48 )) || { echo "a nap of $n s asked $(( at - first )) s after the first, past 45 s; naps (s, epoch): $(tr '\n' ' ' < "$NAPLOG")"; return 1; }
     done < "$NAPLOG"
+    [[ -n "$first" ]] || { echo "the gate never napped, so it did not wait at all"; return 1; }
+    (( SPENT < 60 )) || { echo "took $SPENT s in all, past Codex's 60; naps (s, epoch): $(tr '\n' ' ' < "$NAPLOG")"; return 1; }
 }
