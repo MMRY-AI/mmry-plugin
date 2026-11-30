@@ -301,8 +301,8 @@ _taken() {
 
 @test "QH8b (#34906, Q7 on every app): a helper-marked member's refused take prints the server's Q7 on Claude Code and on Codex byte for byte, exit 1" {
     # cmo-mmry, wording-34906-cmo.md section 4: once 34906 ships, Q7 applies on Claude Code and Codex, a connected
-    # assistant gets Q7c, and Q7b is retired. The plugin prints whichever sentence the server sends, verbatim, as it
-    # does 097's sentence (QH8), so both apps are pinned on Q7.
+    # assistant gets Q7c, and Q7b is retired. The server picks the sentence (FormationHelperWork.HelperTakeRefusalFor);
+    # the plugin prints whichever it is sent, verbatim, as it does 097's sentence (QH8), so both apps are pinned on Q7.
     local q7='Your work is running in your helper, so you can take only a piece the queue offers you, and it offers one when your own window has finished its turn. Nothing was changed.'
     bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
     bin="$(_fake_curl_dir)"
