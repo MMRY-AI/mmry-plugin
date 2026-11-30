@@ -322,10 +322,13 @@ _codex_stop_all() {
 _own_roster() {
     printf '{"formation":{"id":45,"status":"Active"},"members":[{"id":11,"sessionId":null,"role":"Lead","leftDate":null},{"id":505,"sessionId":"%s","role":"Wingman","leftDate":null}]}' "$SID"
 }
-# The member's work runs in a helper: the session's helpers file names one running helper (as
-# formation-helper.sh start leaves it), and the service holds the mark.
+# The service holds the helper mark and the member's own Stop is to clear it: the helper has ended but its
+# stop could not be recorded, so the helpers file holds clear:pending (as formation-helper.sh leaves it).
+# #34906 (QA round 1, finding 1): while the file still LISTS a running helper, the Codex Stop keeps the mark
+# and sends no clear (codex-formation-lead.bats 34906 R1), so CI9, CI10 and CI12, which are about the clear's
+# order and budget, start from the state in which the Stop must clear.
 _helper_marked() {
-    printf '%s\n' "019a0001-helper-34678" > "${TMPDIR:-/tmp}/.mmry-helpers-${SID}"
+    printf '%s\n' "clear:pending" > "${TMPDIR:-/tmp}/.mmry-helpers-${SID}"
     mkdir -p "$TEST_TMPDIR/svc"; : > "$TEST_TMPDIR/svc/mark"; rm -f "$TEST_TMPDIR/svc/offer"
 }
 # Line numbers in the request log of the first idle=1 check and the first helper clear (PUT).
