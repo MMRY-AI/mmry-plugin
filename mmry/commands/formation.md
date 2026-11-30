@@ -657,6 +657,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-wait.sh" clear <number>
 - `wait "<what is needed>"`: Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.
 - `wait clear <number>`: Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.
 
+Name what you need; never put a password, key or other secret in it, because every member can read it.
+
 Pass what is needed as one quoted argument, in the person's or the member's own words; the script and the service clean it to one line, and the service checks its length. Print the script's output as it is, including a refusal, and do not send the command again for it (#34433).
 
 ### idle-limit

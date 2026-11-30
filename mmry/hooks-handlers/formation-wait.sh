@@ -146,6 +146,6 @@ number="$(field '.number')"
 said_need="$(clean_need "$(field '.need')")"
 [[ -n "$said_need" ]] || said_need="$need"
 # cmo-mmry A3, with the wait's number from the 201.
-printf 'Recorded as wait %s. The lead and the person can see that you are waiting on >>> %s <<<. You are shown as free for other work, so the lead can give you something else.\n' \
+printf 'Recorded as wait %s. Every member of this Formation and the person who started it can see that you are waiting on >>> %s <<<. You are shown as free for other work, so the lead can give you something else.\n' \
     "${number%.0}" "$said_need"
 exit 0

@@ -103,7 +103,7 @@ _wait_codex() { PATH="$BIN:$PATH" run env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR
 @test "34433 W-03: wait sends the need and this session to POST /waits and prints A3 with the wait number" {
     FAKE_POST_CODE=201 FAKE_POST_BODY='{"formationId":4242,"number":7,"need":"the staging API key"}' _wait "the staging API key"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ "$output" = 'Recorded as wait 7. The lead and the person can see that you are waiting on >>> the staging API key <<<. You are shown as free for other work, so the lead can give you something else.' ] || { echo "$output"; return 1; }
+    [ "$output" = 'Recorded as wait 7. Every member of this Formation and the person who started it can see that you are waiting on >>> the staging API key <<<. You are shown as free for other work, so the lead can give you something else.' ] || { echo "$output"; return 1; }
     grep -q "^POST http://fake.invalid/api/formations/4242/waits " "$LOG" || { cat "$LOG"; return 1; }
     local body; body="$(grep '^POST ' "$LOG" | head -n1 | cut -d' ' -f3-)"
     [ "$(printf '%s' "$body" | jq -r '.sessionId')" = "$SID" ] || { echo "$body"; return 1; }
