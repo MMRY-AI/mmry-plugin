@@ -143,7 +143,7 @@ def mmry_roster_has_availability: [(.members // [])[] | mmry_availability_word |
 # codepoint (C0, DEL, C1, U+2028 and U+2029 become a space), so a need can never add a line or move the
 # cursor. By codepoint and with no backslash, for jq.exe on Windows (see the note above).
 #
-# The state word ("waiting on you and free for other work") is never held here: the roster prints the word
+# The availability word for a member with an open wait is never held here: the roster prints the word
 # the service sends (W-15).
 MMRY_FORMATION_WAITS_HEADING="Waiting on you:"
 MMRY_FORMATION_PERSON_VIEW_HEADING="Waiting on you in this Formation:"
