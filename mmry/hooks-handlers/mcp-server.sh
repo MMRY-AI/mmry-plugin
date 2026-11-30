@@ -396,6 +396,28 @@ MMRY_MCP_TOOLS='[
     "annotations": {"title": "Mark a queued piece done", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
+    "name": "formation_wait",
+    "title": "Mark your work as waiting on the person",
+    "description": "Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"need": {"type": "string", "description": "What you need from the person, in 1 to 500 characters."}},
+      "required": ["need"]
+    },
+    "annotations": {"title": "Mark your work as waiting on the person", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_wait_clear",
+    "title": "Clear a wait",
+    "description": "Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"wait_id": {"type": "integer", "description": "The wait'"'"'s number, shown as (wait n) on the roster."}},
+      "required": ["wait_id"]
+    },
+    "annotations": {"title": "Clear a wait", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
     "name": "formation_status",
     "title": "Show this conversation'"'"'s coordination group status",
     "description": "Show which formation this conversation is in, its own member id and name, and every member with its name beside its member id. Reading it also delivers anything waiting.",
@@ -506,6 +528,10 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    elif $n == "formation_queue_decline" then ["formation-queue.sh", "decline", (int("piece_id") | need("piece_id"))]
    elif $n == "formation_queue_withdraw" then ["formation-queue.sh", "withdraw", (int("piece_id") | need("piece_id"))]
    elif $n == "formation_queue_done" then ["formation-queue.sh", "done", (int("piece_id") | need("piece_id"))]
+   # #34433: the same handler as /mmry:formation wait. The need goes as one argument; the handler cleans it
+   # and the server counts it. A wait_id that is not a positive whole number keeps the existing refusal (A13, Codex).
+   elif $n == "formation_wait" then ["formation-wait.sh", (str("need") | need("need"))]
+   elif $n == "formation_wait_clear" then ["formation-wait.sh", "clear", (int("wait_id") | need("wait_id"))]
    elif $n == "formation_roster" then ["formation-roster.sh"]
    elif $n == "formation_status" then ["formation-status.sh"]
    elif $n == "formation_leave" then ["formation-leave.sh"]

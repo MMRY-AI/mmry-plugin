@@ -132,6 +132,42 @@ def mmry_work_lines:
 def mmry_roster_has_availability: [(.members // [])[] | mmry_availability_word | select(. != null)] | length > 0;
 '
 
+# ---- Work waiting on the person (#34433, DD-216 in MMRY-AI/mmry) ------------------------------------------
+#
+# The service sends the open waits on GET /api/formations/{id} as `waits`, oldest first, each with number,
+# raisedByMemberId, raisedByName, need, raisedAt, waitedMinutes, waited and workId. The roster lists them
+# under cmo-mmry's A5 heading as A6 lines, and the person's view (formation-status.sh) under A9, or A10 when
+# none is open. The line is composed here once, so the roster and the person's view cannot differ.
+#
+# THE NEED IS MEMBER-TYPED TEXT. The service cleans it before it is stored; it is cleaned again here, by
+# codepoint (C0, DEL, C1, U+2028 and U+2029 become a space), so a need can never add a line or move the
+# cursor. By codepoint and with no backslash, for jq.exe on Windows (see the note above).
+#
+# The state word ("waiting on you and free for other work") is never held here: the roster prints the word
+# the service sends (W-15).
+MMRY_FORMATION_WAITS_HEADING="Waiting on you:"
+MMRY_FORMATION_PERSON_VIEW_HEADING="Waiting on you in this Formation:"
+MMRY_FORMATION_PERSON_VIEW_NONE="Nothing in this Formation is waiting on you."
+
+MMRY_JQ_WAIT_DEFS='
+def mmry_wait_clean: tostring | explode
+    | map(if . < 32 or . == 127 or (. >= 128 and . <= 159) or . == 8232 or . == 8233 then 32 else . end)
+    | implode | sub("^ +"; "") | sub(" +$"; "");
+def mmry_wait_number: if type == "number" and . >= 1 and . == floor then tostring else null end;
+def mmry_wait_line:
+    (.number | mmry_wait_number) as $n
+    | (.raisedByMemberId | mmry_wait_number) as $m
+    | if $n == null or $m == null then empty
+      else "Member " + $m
+           + (((.raisedByName // "") | mmry_wait_clean) as $name | if $name != "" then " >>> " + $name + " <<<" else "" end)
+           + ": needs >>> " + ((.need // "") | mmry_wait_clean) + " <<< for " + ((.waited // "") | mmry_wait_clean)
+           + " (wait " + $n + ")"
+      end;
+def mmry_wait_lines: (.waits // []) | if type == "array" then .[] | select(type == "object") | mmry_wait_line else empty end;
+def mmry_wait_need($n): [(.waits // []) | if type == "array" then .[] else empty end
+    | select(type == "object" and ((.number | mmry_wait_number) == $n)) | (.need // "") | mmry_wait_clean][0] // "";
+'
+
 # ---- The lead's state and each member's time since progress (#34088, #34089, DD-203 in MMRY-AI/mmry) --
 #
 # The service decides both and sends them on each roster row: leadState ("quiet", "waiting" or "left",

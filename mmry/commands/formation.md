@@ -1,6 +1,6 @@
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>`
 
 ## What This Does
 
@@ -646,6 +646,18 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" done <piece>
 
 <!-- TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex' joins the next line (#34678). -->
 A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
+
+### wait
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-wait.sh" "<what is needed>"
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-wait.sh" clear <number>
+```
+
+- `wait "<what is needed>"`: Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.
+- `wait clear <number>`: Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.
+
+Pass what is needed as one quoted argument, in the person's or the member's own words; the script and the service clean it to one line, and the service checks its length. Print the script's output as it is, including a refusal, and do not send the command again for it (#34433).
 
 ### idle-limit
 

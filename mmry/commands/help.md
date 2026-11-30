@@ -51,6 +51,8 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation queue decline <piece>`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
   - `/mmry:formation queue withdraw <piece>`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
   - `/mmry:formation queue done <piece>`: Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can.
+  - `/mmry:formation wait "<what is needed>"`: Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.
+  - `/mmry:formation wait clear <number>`: Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.
   - `/mmry:formation idle-limit [<minutes>|default]`: idle-limit <minutes> sets how long a member of this Formation can have no work before the lead is reminded, from 1 to 1440 minutes (5 by default). Use idle-limit default to go back to 5, or idle-limit alone to see the current limit.
   - `/mmry:formation progress-limit [<minutes>|default]`: progress-limit <minutes> sets how long a member with an assignment can go without progress before the lead is told, from 5 to 1440 minutes (5 by default). Use progress-limit default to go back to 5, or progress-limit alone to see the current limit.
 - `/mmry:database <subcommand>` starts and uses a database in your AI database. Asking in plain words does the same. The subcommands:

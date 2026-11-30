@@ -43,6 +43,7 @@ hooks-handlers/formation-say.sh
 hooks-handlers/formation-start.sh
 hooks-handlers/formation-state.sh
 hooks-handlers/formation-status.sh
+hooks-handlers/formation-wait.sh
 hooks-handlers/formation-waiting.sh
 hooks-handlers/foundation-cut.awk
 hooks-handlers/foundation-directive.sh

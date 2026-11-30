@@ -81,4 +81,18 @@ if [[ -z "$lines" ]]; then
     exit 0
 fi
 printf '%s\n' "${lines//$'\r'/}"
+
+# #34433 (DD-216): THE PERSON'S VIEW, every open wait on the person in this Formation in one place (contract
+# 4), whoever raised it, never only this session's own (Seat D's mutation 8). cmo-mmry's A9 with the A6
+# lines, or A10 when none is open; placement approved in section 9. Only under a service that sends `waits`,
+# so an older service reads exactly as before.
+_mmry_has_waits="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r 'has("waits") and ((.waits | type) == "array")' 2>/dev/null | tr -d '\r' || true)"
+if [[ "$_mmry_has_waits" == "true" ]]; then
+    _mmry_wait_lines="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r "${MMRY_JQ_WAIT_DEFS}"' mmry_wait_lines' 2>/dev/null | tr -d '\r' || true)"
+    if [[ -n "$_mmry_wait_lines" ]]; then
+        printf '%s\n%s\n' "$MMRY_FORMATION_PERSON_VIEW_HEADING" "$_mmry_wait_lines"
+    else
+        printf '%s\n' "$MMRY_FORMATION_PERSON_VIEW_NONE"
+    fi
+fi
 exit 0

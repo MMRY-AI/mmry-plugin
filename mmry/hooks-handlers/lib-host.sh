@@ -681,6 +681,8 @@ mmry_host_tool_ref() {
         formation_queue_add|formation_queue_list|formation_queue_take|formation_queue_decline) ;;
         # #34680: the lead withdraws a piece, or marks it done.
         formation_queue_withdraw|formation_queue_done) ;;
+        # #34433: work waiting on the person.
+        formation_wait|formation_wait_clear) ;;
         # #34432: the Formation's idle limit.
         formation_idle_limit) ;;
         # #34089: the Formation's progress limit.
@@ -773,6 +775,14 @@ _mmry_host_formation_tool() {
                     ;;
                 *) return 1 ;;
             esac
+            ;;
+        # #34433: the wait's own tools, named by their own arguments.
+        wait)
+            if [[ "${1:-}" == clear* ]]; then
+                mmry_host_tool_ref formation_wait_clear "with wait_id"
+            else
+                mmry_host_tool_ref formation_wait "with need"
+            fi
             ;;
         say)
             if (( $# == 0 )); then
@@ -1111,6 +1121,8 @@ mmry_host_codex_access_hint() {
         echo "formation_roster, formation_status, formation_report, formation_debrief, formation_remove,"
         echo "formation_queue_add, formation_queue_list, formation_queue_take, formation_queue_decline,"
         echo "formation_queue_withdraw, formation_queue_done,"
+        # #34433: tool names only, as 34680 added its own; the category words above are unchanged.
+        echo "formation_wait, formation_wait_clear,"
         echo "formation_idle_limit, formation_progress_limit, formation_leave), which needs"
         echo "none. For anything else, call request_permissions with"
     else
