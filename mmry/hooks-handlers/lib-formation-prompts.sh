@@ -154,6 +154,11 @@ def mmry_lead_state_suffix:
       elif $s == "waiting" then "  (waiting on approval)"
       elif $s == "left" then "  (left)"
       else "" end;
+# #34682: the number of the current work of the member, as the service returns it (workNo), or null when it
+# returns none: an older service reads exactly as before. A positive whole number only.
+def mmry_work_no: (.workNo // null) | if type == "number" and . >= 1 and . == floor then . else null end;
+# cmo-mmry K6: " (work {n})" after the assignment on the roster line, for a member holding work.
+def mmry_work_suffix: if mmry_work_no != null then " (work " + (mmry_work_no | tostring) + ")" else "" end;
 def mmry_progress_suffix:
     if (has("minutesSinceProgress") | not) or .leftDate != null then ""
     elif .minutesSinceProgress == null then "  (no assignment)"

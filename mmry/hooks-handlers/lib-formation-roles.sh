@@ -48,6 +48,9 @@ MMRY_FORMATION_FREE_BLOCKED="Your work is reported as Blocked, so you cannot rep
 MMRY_FORMATION_OFFER="Is there anything else I can do?"
 # What the member that reported its own Done is shown: its report carried the question.
 MMRY_FORMATION_OFFER_SENT="Your report to the lead ends with: ${MMRY_FORMATION_OFFER} Keep listening for the answer."
+# #34682: cmo-mmry's approved K4 (wording-drafts-34682-cmo.md), what --work does, byte for byte. The
+# command help, the Codex skill and the Codex tool's work_no description carry the same sentence.
+MMRY_FORMATION_WORK_HELP="Say which work this report is for. Without it, the report is for the work in your latest assignment."
 
 # The rule for a role as the roster stores it. Lead gets the lead rule; anything else, including no
 # role at all, gets the member rule, then the progress rule, then the free rule (#34650), because a join

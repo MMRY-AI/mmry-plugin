@@ -2248,7 +2248,7 @@ mmry_set_formation_member_helper() {
 }
 
 mmry_update_formation_member_progress() {
-    # Usage: mmry_update_formation_member_progress FORMATION_ID MEMBER_ID SESSION_ID PROGRESS [NOTE]
+    # Usage: mmry_update_formation_member_progress FORMATION_ID MEMBER_ID SESSION_ID PROGRESS [NOTE] [WORK_NO]
     #
     # Record how the work on one member's assignment is going, or how it ended: Assigned, Accepted,
     # Done, Blocked or Abandoned. A member moves its OWN state; the lead, the person who started
@@ -2266,9 +2266,14 @@ mmry_update_formation_member_progress() {
     # The NOTE is optional and IS NEVER STORED. It rides in the message the lead receives and is
     # written to no column, so it cannot turn up later in the close-out record as though it were
     # part of the account.
-    local formation_id="$1" member_id="$2" session_id="$3" progress="$4" note="${5:-}"
+    #
+    # #34682: WORK_NO, when given, is the number of the work this report is for, sent as workNo. The
+    # service refuses a report whose number is not the member's current work (409, progress_stale_work)
+    # and applies one without a number as before. Anything but a whole number is not sent.
+    local formation_id="$1" member_id="$2" session_id="$3" progress="$4" note="${5:-}" work_no="${6:-}"
+    [[ "$work_no" =~ ^[0-9]{1,9}$ ]] || work_no=""
     local body
-    body="$(_mmry_build_json         "sessionId" "$session_id"         "progress"  "$progress"         "note"      "$note")"
+    body="$(_mmry_build_json         "sessionId" "$session_id"         "progress"  "$progress"         "note"      "$note"         "#workNo"   "$work_no")"
 
     _mmry_request PUT "/api/formations/${formation_id}/members/${member_id}/progress" "$body"
 }

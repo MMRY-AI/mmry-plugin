@@ -16,6 +16,7 @@
 #   formation-state.sh get [sessionId]                 print "formationId lastSeenIso" or nothing
 #   formation-state.sh seen <iso8601> [sessionId]      record the newest message already surfaced
 #   formation-state.sh clear [sessionId]               forget it (on leaving or standing down)
+#   formation-state.sh work [sessionId]                print "formationId memberId workNo" or nothing (#34682)
 #
 # Every path exits 0 except a genuinely malformed request. This is called from a hook, and a state
 # helper that fails loudly would take a working session down with it.
@@ -423,6 +424,51 @@ mmry_formation_state_resume() {
     return 0
 }
 
+# ---------------------------------------------------------------------------------------------
+# THE NUMBER OF THIS SESSION'S CURRENT WORK (#34682).
+#
+# The service numbers each assignment and prints it as "work: N" in the ASSIGNMENT notice (cmo-mmry
+# K1). formation-check.sh records the number here at the moment a notice addressed to THIS session is
+# shown, and formation-progress.sh sends it with every report, so a Done written for earlier work
+# carries the earlier number and the service refuses it rather than closing the new work.
+#
+# One line, "formationId memberId workNo", in its own file beside the membership record and keyed the
+# same way. Its own file, not a fourth line of the record, because every "seen" write rewrites the
+# record from the three lines it knows. Its name does not start with .mmry-formation-, so the hooks'
+# membership gates (hooks.json, codex-hooks.json, codex-hook.cmd) never mistake it for a membership.
+# The formation and member ids are kept so a number is only ever sent for the entry it was given to:
+# never for another member the lead reports for, never in another formation. Removed by "clear".
+# ---------------------------------------------------------------------------------------------
+mmry_formation_work_path() {
+    mmry_formation_state_path "${1:-}"
+    MMRY_FS_WORK_PATH="${MMRY_TMPDIR}/.mmry-work-${MMRY_FS_SAFE}"
+}
+
+# Record work number $3 for member $2 in formation $1. Anything that is not three whole numbers is
+# not written, so a malformed notice can never replace a good number.
+mmry_formation_work_save() {
+    local fid="${1:-}" mid="${2:-}" n="${3:-}"
+    [[ "$fid" =~ ^[0-9]+$ && "$mid" =~ ^[0-9]+$ && "$n" =~ ^[0-9]{1,9}$ ]] || return 0
+    mmry_formation_work_path "${4:-}"
+    printf '%s %s %s\n' "$fid" "$mid" "$n" > "$MMRY_FS_WORK_PATH" 2>/dev/null || true
+    return 0
+}
+
+# Sets MMRY_FS_WORK_FORMATION, MMRY_FS_WORK_MEMBER and MMRY_FS_WORK_NO; returns 1 with all three empty
+# when nothing usable is recorded.
+mmry_formation_work_read() {
+    MMRY_FS_WORK_FORMATION=""; MMRY_FS_WORK_MEMBER=""; MMRY_FS_WORK_NO=""
+    mmry_formation_work_path "${1:-}"
+    [[ -f "$MMRY_FS_WORK_PATH" ]] || return 1
+    local line="" f="" m="" n="" extra=""
+    { IFS= read -r line || true; } < "$MMRY_FS_WORK_PATH" 2>/dev/null || true
+    line="${line%$'\r'}"
+    read -r f m n extra <<< "$line" || true
+    [[ -z "$extra" && "$f" =~ ^[0-9]+$ && "$m" =~ ^[0-9]+$ && "$n" =~ ^[0-9]{1,9}$ ]] || return 1
+    MMRY_FS_WORK_FORMATION="$f"; MMRY_FS_WORK_MEMBER="$m"; MMRY_FS_WORK_NO="$n"
+    return 0
+}
+
 # Sourced as a library: the functions above are all the caller wants. Run as a command: carry on.
 if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
     return 0
@@ -459,6 +505,14 @@ case "$cmd" in
     clear)
         mmry_formation_state_path "${2:-}"
         rm -f "$MMRY_FS_PATH" 2>/dev/null || true
+        mmry_formation_work_path "${2:-}"
+        rm -f "$MMRY_FS_WORK_PATH" 2>/dev/null || true
+        exit 0
+        ;;
+    work)
+        # #34682: "formationId memberId workNo" for this session's current work, or nothing.
+        mmry_formation_work_read "${2:-}" || exit 0
+        printf '%s %s %s\n' "$MMRY_FS_WORK_FORMATION" "$MMRY_FS_WORK_MEMBER" "$MMRY_FS_WORK_NO"
         exit 0
         ;;
     sweep)
@@ -474,7 +528,7 @@ case "$cmd" in
         exit 0
         ;;
     *)
-        echo "usage: formation-state.sh {set|get|seen|clear|sweep|keep|resume} ..." >&2
+        echo "usage: formation-state.sh {set|get|seen|clear|work|sweep|keep|resume} ..." >&2
         exit 1
         ;;
 esac
