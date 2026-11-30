@@ -640,8 +640,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" done <piece>
 - `withdraw`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
 - `done`: Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can.
 
-<!-- TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex' joins the next line (#34678). -->
-A member whose work is running in a helper agent, and whose own window is free, also counts as idle and ready, so it can be offered one more piece. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, and a connected assistant tells MMRY AI when its work is running in a helper.
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
 
 ### idle-limit
 

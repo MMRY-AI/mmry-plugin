@@ -43,6 +43,15 @@
 #        own Stop is wired to the reconcile on both hosts.
 #   QH2c F3: a lead's helper, or a member whose helper call was refused, is tried once per agent_id: two
 #        helper tool calls make exactly one roster read.
+#
+# QA ROUND 2 FIXES (round 3, 2026-11-29):
+#   QH13b R3 (B2): a member whose only open piece is in its helper shows that one line on the roster and
+#        status, on Claude Code and Codex.
+#   QH19 R4 (B1): a start the server commits but the plugin sees time out (or a 5xx) leaves clear:pending, so
+#        the member's own Stop clears the mark and a take is refused with 097's sentence; 400, 403 and 404
+#        leave nothing pending.
+#   QH17, QH18 A2 (lead's ruling): the idle watch says idle=1 and the prompt and after-tool checks never do; a
+#        working member's re-armed watch never says idle; the client's sixth argument.
 
 setup() {
     HANDLERS="${BATS_TEST_DIRNAME}/../../hooks-handlers"
@@ -290,6 +299,22 @@ _taken() {
     [[ "$output" == "Refused. ${HOLDS_WORK}" ]] || { echo "$output"; return 1; }
 }
 
+@test "QH8b (round 3, Q7 and Q7b): a helper-marked member's refused take prints the server's Q7 on Claude Code and Q7b on Codex byte for byte, exit 1" {
+    # cmo-mmry, wording-34678-idle-rule-cmo.md: the server picks Q7 for a Claude Code session and Q7b for Codex
+    # and a connected assistant (FormationHelperWork.HelperTakeRefusalFor, xUnit Round_3_Q7*). The plugin prints
+    # whichever it is sent, verbatim, as it does 097's sentence (QH8).
+    local q7='Your work is running in your helper, so you can take only a piece the queue offers you, and it offers one when your own window has finished its turn. Nothing was changed.'
+    local q7b='Your work is running in your helper. MMRY AI cannot yet tell here when your own window is free, so you can take a queued piece once that work is finished. Nothing was changed.'
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    FAKE_CODE=400 FAKE_BODY="{\"error\":\"${q7}\"}" _run_queue take 3
+    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+    [[ "$output" == "Refused. ${q7}" ]] || { echo "$output"; return 1; }
+    FAKE_CODE=400 FAKE_BODY="{\"error\":\"${q7b}\"}" _run_queue_codex take 3
+    [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+    [[ "$output" == "Refused. ${q7b}" ]] || { echo "$output"; return 1; }
+}
+
 # ---------------------------------------------------------------- QH9 the help line
 
 @test "QH9: the helper help line is on the command page and in the Codex skill, once each" {
@@ -507,6 +532,137 @@ _show() {
     done
 }
 
+_show_host() {
+    # $1 roster|status, $2 claude|codex
+    local script="formation-roster.sh"
+    [[ "$1" == "status" ]] && script="formation-status.sh"
+    local hostenv=(env -u MMRY_HOST)
+    [[ "$2" == "codex" ]] && hostenv=(env MMRY_HOST=codex CODEX_SESSION_ID="$CLAUDE_SESSION_ID")
+    PATH="${bin}:${PATH}" MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+        run "${hostenv[@]}" bash "${HANDLERS}/${script}"
+}
+
+@test "QH13b (round 3, R3): a member whose only open piece is in its helper shows that one line on the roster and status, on Claude Code and Codex" {
+    # G's QA round 2, B2. After the member reports its own piece Done, the service sends ONE work line, the
+    # helper piece (FormationHelperWork.RosterLines). The roster and status print it under the member.
+    # Mutation: require two lines in mmry_work_lines (lib-formation-prompts.sh, `$n >= 1` to `$n >= 2`), red.
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    local one='["In its helper: >>> Run the migration rehearsal <<<"]'
+    local view host out
+    for host in claude codex; do
+        for view in roster status; do
+            FAKE_ROSTER="$(_avail_roster 'working' "$one")" _show_host "$view" "$host"
+            out="$(printf '%s' "$output" | tr -d '\r')"
+            [[ "$out" == *$'\n'"    In its helper: >>> Run the migration rehearsal <<<"* ]] || { echo "${host} ${view}: $out"; return 1; }
+            [[ "$out" != *"    Work: >>>"* ]] || { echo "${host} ${view} printed a Work line: $out"; return 1; }
+        done
+    done
+}
+
+# ---------------------------------------------------------------- QH17, QH18 round 3 (A2): the own-session-idle signal
+#
+# The lead's ruling (about 6:07 AM PT, 2026-11-29): the offer and the take need the member's OWN session idle,
+# not only the helper mark. The plugin says so on its message check: the idle watch, which Claude Code starts
+# at the member's own Stop, asks with idle=1; the prompt and after-tool checks never do; and once the member's
+# own session has had a prompt or a tool call since its turn ended, no idle-mode poll says idle again until
+# its next Stop. The server offers a helper-marked member only on an idle=1 check (FormationOwnSessionIdle).
+
+_qh_directed() {
+    printf '[{"transmissionID":951,"senderRole":null,"senderSessionID":null,"senderUserID":null,"recipientMemberID":505,"content":"QUEUED WORK FOR YOU. a test line","sentDate":"2026-11-29T09:05:00"}]'
+}
+
+_qh_check() {
+    # $1 host (claude|codex), $2 hook event, $3 response body, $4 extra payload fields (",\"source\":\"compact\"")
+    local payload
+    payload="$(printf '{"session_id":"%s","hook_event_name":"%s"%s}' "$CLAUDE_SESSION_ID" "$2" "${4:-}")"
+    local hostenv=(env -u MMRY_HOST)
+    [[ "$1" == "codex" ]] && hostenv=(env MMRY_HOST=codex CODEX_SESSION_ID="$CLAUDE_SESSION_ID")
+    PATH="${bin}:${PATH}" FAKE_CODE=200 FAKE_BODY="$3" FAKE_URL_LOG="$urls" \
+        MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+        MMRY_FORMATION_LISTEN_MINUTES=1 MMRY_IDLE_POLL_SECONDS=2 MMRY_IDLE_POLL_INTERVAL=1 \
+        run "${hostenv[@]}" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "${HANDLERS}/formation-check.sh"
+}
+
+_qh_polls() { tr -d '\r' < "$urls" | grep ' http://fake.invalid/api/formations/45/transmissions?' || true; }
+
+@test "QH17 (round 3, A2): the member's own idle watch (Stop) asks with idle=1; its prompt and after-tool checks never do, on Claude Code or Codex" {
+    # Seen red: no check sent idle=1, so the server could not tell a member's idle session from a working one.
+    # Mutation: drop the idle marker from formation-check.sh (or from the client), and this goes red.
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh17-urls"
+    : > "$urls"
+    _qh_check claude Stop "$(_qh_directed)"
+    [[ -n "$(_qh_polls)" ]] || { echo "the idle watch made no poll: $(cat "$urls")"; return 1; }
+    [[ "$(_qh_polls)" == *"&idle=1"* ]] || { echo "idle watch: $(_qh_polls)"; return 1; }
+    [[ "$(_qh_polls)" != *"tool=1"* ]] || { echo "idle watch sent the tool marker: $(_qh_polls)"; return 1; }
+    local host event
+    for host in claude codex; do
+        for event in UserPromptSubmit PostToolUse; do
+            : > "$urls"
+            _qh_check "$host" "$event" '[]'
+            [[ -n "$(_qh_polls)" ]] || { echo "${host} ${event}: no poll: $(cat "$urls")"; return 1; }
+            [[ "$(_qh_polls)" != *"idle="* ]] || { echo "${host} ${event} said idle: $(_qh_polls)"; return 1; }
+        done
+    done
+}
+
+@test "QH18 (round 3, A2): after a prompt of the member's own session, a re-armed watch never says idle; the member's next Stop does" {
+    # A compaction mid-turn re-arms a watch (SessionStart "compact") while the member is working. Its polls must
+    # not say idle. Seen red: the Stop below sent no idle=1. Mutation: send idle=1 on every idle-mode poll,
+    # ignoring the member's own prompt and tool events since its turn ended, and the re-armed case goes red.
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh18-urls"
+    : > "$urls"
+    _qh_check claude UserPromptSubmit '[]'
+    : > "$urls"
+    _qh_check claude SessionStart '[]' ',"source":"compact"'
+    [[ -n "$(_qh_polls)" ]] || { echo "the re-armed watch made no poll: $(cat "$urls")"; return 1; }
+    [[ "$(_qh_polls)" != *"idle="* ]] || { echo "a working member's re-armed watch said idle: $(_qh_polls)"; return 1; }
+    # The member's own Stop: its turn ended, so its idle watch says idle again.
+    : > "$urls"
+    _qh_check claude Stop "$(_qh_directed)"
+    [[ "$(_qh_polls)" == *"&idle=1"* ]] || { echo "after its own Stop: $(_qh_polls)"; return 1; }
+}
+
+@test "QH18b (round 3, A2): after a tool call of the member's own session, a re-armed watch never says idle; the member's next Stop does" {
+    # QH18's twin for the after-tool check, which writes the same marker. Mutation: the after-tool check does not
+    # write the busy marker, and the re-armed watch says idle mid-turn (red). Mutation: the Stop does not remove
+    # it, and the Stop below sends no idle=1 (red).
+    bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh18b-urls"
+    : > "$urls"
+    _qh_check claude PostToolUse '[]'
+    : > "$urls"
+    _qh_check claude SessionStart '[]' ',"source":"compact"'
+    [[ -n "$(_qh_polls)" ]] || { echo "the re-armed watch made no poll: $(cat "$urls")"; return 1; }
+    [[ "$(_qh_polls)" != *"idle="* ]] || { echo "a working member's re-armed watch said idle after a tool call: $(_qh_polls)"; return 1; }
+    : > "$urls"
+    _qh_check claude Stop "$(_qh_directed)"
+    [[ "$(_qh_polls)" == *"&idle=1"* ]] || { echo "after its own Stop: $(_qh_polls)"; return 1; }
+}
+
+@test "QH17 (round 3, A2): the client's sixth argument 1 adds &idle=1 last; anything else adds nothing" {
+    bin="$(_fake_curl_dir)"
+    urls="${BATS_TEST_TMPDIR}/qh17c-urls"
+    local out arg
+    for arg in 1 "" yes; do
+        : > "$urls"
+        PATH="${bin}:${PATH}" FAKE_CODE=200 FAKE_BODY='[]' FAKE_URL_LOG="$urls" \
+            MMRY_AUTH_METHOD=apikey MMRY_API_KEY=fake-key MMRY_API_URL="http://fake.invalid" \
+            bash -c 'unset MMRY_HOST; source "$1/mmry-client.sh"; mmry_get_formation_transmissions 45 s-1 "" "" "" "$2"' _ "$HANDLERS" "$arg" >/dev/null 2>&1 || true
+        out="$(tr -d '\r' < "$urls")"
+        if [[ "$arg" == "1" ]]; then
+            [[ "$out" == 'GET http://fake.invalid/api/formations/45/transmissions?sessionId=s-1&idle=1' ]] || { echo "1: $out"; return 1; }
+        else
+            [[ "$out" == 'GET http://fake.invalid/api/formations/45/transmissions?sessionId=s-1' ]] || { echo "${arg}: $out"; return 1; }
+        fi
+    done
+}
+
 # ---------------------------------------------------------------- QH14..QH16 F1: the mark never outlives the helper
 
 # A fake SERVICE, not only a fake curl: it keeps the helper mark in ${FAKE_STATE}/mark. A helper PUT
@@ -543,6 +699,12 @@ if [[ "$url" == */helper ]]; then
     read -r -a codes <<< "${FAKE_HELPER_CODES:-200}"
     i=$n; (( i < ${#codes[@]} )) || i=$(( ${#codes[@]} - 1 ))
     code="${codes[$i]}"
+    if [[ "$code" == "T" ]]; then
+        # Round 3 (R4): the server COMMITS the change, but the answer never reaches the client in time.
+        # curl gives up with exit 28 (operation timed out) and prints no status.
+        if [[ "$data" == *'"running":true'* ]]; then : > "${FAKE_STATE}/mark"; else rm -f "${FAKE_STATE}/mark"; fi
+        exit 28
+    fi
     if [[ "$code" == 2* ]]; then
         if [[ "$data" == *'"running":true'* ]]; then : > "${FAKE_STATE}/mark"; else rm -f "${FAKE_STATE}/mark"; fi
         [[ -n "$out" ]] && printf '{"memberId":505,"changed":1}' > "$out"
@@ -677,6 +839,63 @@ _helper_puts() { grep -c '/members/505/helper$' "${FAKE_STATE}/urls" || true; }
     rm -f "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"; : > "${FAKE_STATE}/urls"
     _own_stop '[]'
     [[ -z "$(cat "${FAKE_STATE}/urls")" ]] || { echo "sent with nothing to clear: $(cat "${FAKE_STATE}/urls")"; return 1; }
+}
+
+@test "QH19 (round 3, R4): a start the server commits but the plugin sees time out leaves clear:pending; the member's own Stop with [] clears the mark, and a take is refused with 097's sentence" {
+    # G's QA round 2, B1. Seen red before the fix: _fh_not_kept recorded only notkept:<agent> for a start, so
+    # the member's own Stop found nothing to clear and the mark stayed set for good.
+    # Mutation: drop the clear:pending for an indefinite start failure in _fh_not_kept, and this goes red.
+    _srv_setup
+    _srv_codes T
+    _hook start SubagentStart agentA
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ -f "${FAKE_STATE}/mark" ]] || { echo "the fake did not commit the start"; return 1; }
+    # Control: this is the defect. With the mark stuck, the service lets a take through.
+    _run_queue take 3
+    [ "$status" -eq 0 ] || { echo "control: the stuck mark should let a take through: $output"; return 1; }
+    # The member's own Stop with no helper running clears it.
+    : > "${FAKE_STATE}/urls"
+    _srv_codes 200
+    _own_stop '[]'
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$(_helper_puts)" == "1" ]] || { echo "reconcile PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    run tail -n 1 "${FAKE_STATE}/bodies"
+    [[ "$output" == *'"running":false'* ]] || { echo "$output"; return 1; }
+    [[ ! -f "${FAKE_STATE}/mark" ]] || { echo "the member's own Stop left the mark"; return 1; }
+    _run_queue take 3
+    [ "$status" -eq 1 ] || { echo "take was allowed: $output"; return 1; }
+    [[ "$output" == "Refused. ${HOLDS_WORK}" ]] || { echo "$output"; return 1; }
+}
+
+@test "QH19 (round 3, R4): a 5xx start also leaves clear:pending, so the next own Stop sends running false once" {
+    _srv_setup
+    _srv_codes 503
+    _hook start SubagentStart agentA
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    : > "${FAKE_STATE}/urls"
+    _srv_codes 200
+    _own_stop '[]'
+    [[ "$(_helper_puts)" == "1" ]] || { echo "reconcile PUTs: $(cat "${FAKE_STATE}/urls")"; return 1; }
+    : > "${FAKE_STATE}/urls"
+    _own_stop '[]'
+    [[ "$(_helper_puts)" == "0" ]] || { echo "a second Stop sent again: $(cat "${FAKE_STATE}/urls")"; return 1; }
+}
+
+@test "QH19 (round 3, R4) control: a definite refusal of the start (400, 403, 404) leaves nothing pending: the own Stop sends nothing" {
+    local code
+    for code in 400 403 404; do
+        _srv_setup
+        _srv_codes "$code"
+        _hook start SubagentStart agentA
+        [ "$status" -eq 0 ] || { echo "${code}: $output"; return 1; }
+        run grep -c '^clear:pending$' "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"
+        [[ "$output" == "0" ]] || { echo "${code}: pending left: $(cat "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}")"; return 1; }
+        : > "${FAKE_STATE}/urls"
+        _srv_codes 200
+        _own_stop '[]'
+        [[ "$(_helper_puts)" == "0" ]] || { echo "${code}: sent after a definite refusal: $(cat "${FAKE_STATE}/urls")"; return 1; }
+        rm -f "${TMPDIR}/.mmry-helpers-${CLAUDE_SESSION_ID}"
+    done
 }
 
 @test "QH16: the helper call's client limit is above the server's 10-second lock wait" {
