@@ -63,7 +63,7 @@ Formation is an upgrade to your MMRY AI plan. If your account does not have it, 
 - **Remove a member whose session has dropped,** as the lead or an administrator. (formation_remove)
 - **Leave the Formation.** (formation_leave)
 - **Queue a piece of work for this Formation (lead only).** Name a host to offer it only to members on that host. (formation_queue_add)
-- **Show the queue:** each piece, the host it needs, and who took it and when. (formation_queue_list)
+- **Show the queue:** each piece, the host it needs, who took it and when, and how and when it was closed. (formation_queue_list)
 - **Take the queued piece you were offered.** It becomes your assignment. (formation_queue_take)
 - **Turn down the queued piece you were offered.** It goes back to the queue for the next member. (formation_queue_decline)
 - **Withdraw a queued piece so it is not offered again.** Only the lead can. If a member holds the piece, that member is told. (formation_queue_withdraw)

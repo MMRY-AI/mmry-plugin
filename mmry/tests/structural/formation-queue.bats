@@ -194,7 +194,7 @@ _piece() {
     local page="${BATS_TEST_DIRNAME}/../../commands/formation.md" skill="${BATS_TEST_DIRNAME}/../../skills-codex/memory-system/SKILL.md" line
     for line in \
         'Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.' \
-        'Show the queue: each piece, the host it needs, and who took it and when.' \
+        'Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed.' \
         'Take the queued piece you were offered. It becomes your assignment.' \
         'Turn down the queued piece you were offered. It goes back to the queue for the next member.'; do
         grep -qF -- "$line" "$page" || { echo "command page lacks: $line"; return 1; }

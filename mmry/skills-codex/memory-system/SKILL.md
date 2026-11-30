@@ -33,7 +33,7 @@ approves Internet access for the conversation, which is the prompt these tools e
 | As the lead or an administrator, remove a member whose session has dropped | `formation_remove` | `member_id`; optional `formation_id` |
 | Leave the formation | `formation_leave` | nothing |
 | Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host. | `formation_queue_add` | `description`; optional `host` (`codex` or `claude-code`) |
-| Show the queue: each piece, the host it needs, and who took it and when. | `formation_queue_list` | nothing |
+| Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed. | `formation_queue_list` | nothing |
 | Take the queued piece you were offered. It becomes your assignment. | `formation_queue_take` | `piece_id` |
 | Turn down the queued piece you were offered. It goes back to the queue for the next member. | `formation_queue_decline` | `piece_id` |
 | Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told. | `formation_queue_withdraw` | `piece_id` |
