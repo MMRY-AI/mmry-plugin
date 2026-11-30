@@ -19,11 +19,20 @@
 # No jq, no node, no network and no sleep is started unless this session is held.
 #
 # THE TWO SHAPES (plan-34465-C.md design item 2). A refusal stops one action; it does not freeze the
-# agent. (b) wait-while-held: the hook re-checks the marker every MMRY_HOLD_POLL_SECONDS (2) for up to
-# MMRY_HOLD_WAIT_SECONDS (50, inside the registered 60 s timeout) and lets the call run the moment the
+# agent. (b) wait-while-held: the hook re-checks the marker every MMRY_HOLD_POLL_SECONDS (2, at most 5)
+# for up to MMRY_HOLD_WAIT_SECONDS (50, at most 45 by the clock) and lets the call run the moment the
 # hold is lifted, so resume really continues it; still held at the end, it refuses with H6. (a)
 # refuse-every-call: refused at once with H6a, and a helper may end instead of waiting, so resume says
 # H5a. Claude Code runs (b).
+#
+# THE WAIT ENDS BY THE CLOCK, 45 s FROM THE HOOK'S LAUNCH (#34465 round 7). Both hosts register this
+# hook with a 60 s timeout, and on Codex 0.171.0 a PreToolUse hook that runs past it is ended and the
+# held call GOES AHEAD (v1.39/codex-session-result-139.md, B8), while a deny or exit 2 is honoured.
+# Counting sleeps cannot keep that promise: each sleep is a process start, about 1.5 s on a loaded
+# Windows machine, and Codex's cmd launch can take 4 to 7 s before this file runs. So the wait is
+# bash's own clock (SECONDS, no process) against a deadline of 45 s less the launch seconds already
+# spent (Codex on Windows: since codex-hook.cmd's MMRY_CODEX_HOOK_STARTED stamp; elsewhere 0), never
+# sleeps past it, and leaves 15 s for the refusal to be printed and read.
 #
 # THE CODEX SWITCH, ONE PLACE: MMRY_HOLD_CODEX_DEFAULT below, overridable per run by MMRY_HOLD_CODEX_MODE
 # (the probe and the tests). Its value is <shape>-<output>, shape wait or refuse, output json (a
@@ -123,12 +132,37 @@ if [[ "$_h_mode" == "--gate" ]]; then
     [[ "$_h_how" == "off" ]] && exit 0
     if [[ "$_h_how" == wait-* ]]; then
         _h_wait="${MMRY_HOLD_WAIT_SECONDS:-50}"; _h_poll="${MMRY_HOLD_POLL_SECONDS:-2}"
-        [[ "$_h_wait" =~ ^[0-9]+$ ]] || _h_wait=50
-        [[ "$_h_poll" =~ ^[1-9][0-9]*$ ]] || _h_poll=2
-        _h_waited=0
-        while [[ -f "$_h_marker" ]] && (( _h_waited < _h_wait )); do
-            sleep "$_h_poll" || true
-            _h_waited=$(( _h_waited + _h_poll ))
+        [[ "$_h_wait" =~ ^[0-9]{1,5}$ ]] || _h_wait=50
+        [[ "$_h_poll" =~ ^[1-9][0-9]{0,4}$ ]] || _h_poll=2
+        _h_wait=$(( 10#$_h_wait )); _h_poll=$(( 10#$_h_poll ))
+        (( _h_wait <= 45 )) || _h_wait=45
+        (( _h_poll <= 5 )) || _h_poll=5
+        # The launch seconds already spent: codex-hook.cmd's %TIME% stamp to now, by builtins (the same
+        # reading codex-hook.sh makes for the per-message checks). Unreadable, or over 120 s, is 0.
+        _h_launch=0
+        if [[ "${MMRY_HOST:-}" == "codex" ]]; then
+            _h_t0="${MMRY_CODEX_HOOK_STARTED:-}"; _h_t0="${_h_t0// /}"; _h_t0="${_h_t0%%[.,]*}"
+            _h_re_t='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
+            if [[ "$_h_t0" =~ $_h_re_t ]]; then
+                _h_t0s=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} ))
+                _h_now=""
+                printf -v _h_now '%(%H:%M:%S)T' -1 2>/dev/null || _h_now=""
+                if [[ "$_h_now" =~ $_h_re_t ]]; then
+                    _h_launch=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} - _h_t0s ))
+                    (( _h_launch >= 0 )) || _h_launch=$(( _h_launch + 86400 ))
+                    (( _h_launch <= 120 )) || _h_launch=0
+                fi
+            fi
+        fi
+        # This hook's seconds to wait: the smaller of the setting and what the 45 s from launch leaves.
+        (( _h_wait <= 45 - _h_launch )) || _h_wait=$(( 45 - _h_launch ))
+        _h_t1=$SECONDS
+        while [[ -f "$_h_marker" ]]; do
+            _h_left=$(( _h_wait - (SECONDS - _h_t1) ))
+            (( _h_left > 0 )) || break
+            _h_nap=$_h_poll
+            (( _h_nap <= _h_left )) || _h_nap=$_h_left
+            sleep "$_h_nap" || true
         done
         # Lifted inside the wait: the call runs, so the helper resumes where it was.
         [[ -f "$_h_marker" ]] || exit 0
