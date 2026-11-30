@@ -443,3 +443,121 @@ FAKEJOIN
         [[ "$out" != *"$bg"* ]] || { echo "$role: the Claude Code background sentence appeared on Codex"; echo "$out"; return 1; }
     done
 }
+
+# ---- #34906 requirement 1: a Codex member whose work runs in a helper is offered queued work -----------
+# Codex runs every Stop registration of a turn at once and in no fixed order, so each case runs all of
+# them, once in file order and once in reverse. A fake MMRY AI keeps the helper mark as a file: a clear
+# (running false) removes it, and an idle=1 check made while the mark is held stores the offer, which every
+# later check answers, as the service keeps it. The approved help sentence these cases make true:
+# "In Codex, the offer reaches the member with its next message after its turn ends." (wording-34906-cmo.md)
+_svc34906_bin() {
+    mkdir -p "$TEST_TMPDIR/svc34906-bin" "$TEST_TMPDIR/svc34906"
+    : > "$TEST_TMPDIR/svc34906/log"
+    cat > "$TEST_TMPDIR/svc34906-bin/curl" <<'FAKECURL'
+#!/usr/bin/env bash
+out=""; method="GET"; url=""; prev=""; data=""
+for arg in "$@"; do
+    case "$prev" in -o) out="$arg" ;; -X) method="$arg" ;; --data-binary) data="$arg" ;; esac
+    case "$arg" in http://*|https://*) url="$arg" ;; esac
+    prev="$arg"
+done
+S="$SVC34906"
+printf '%s %s\n' "$method" "$url" >> "$S/log"
+resp='{}'
+case "$method $url" in
+    "PUT "*/helper)
+        if [[ "$data" == @* && -f "${data#@}" ]] && grep -q '"running":false' "${data#@}"; then rm -f "$S/mark"; fi
+        resp='{"memberId":505,"changed":1}' ;;
+    "GET "*/transmissions/sent*) resp='{"formationId":45,"member":true,"messages":[]}' ;;
+    "GET "*/transmissions\?*)
+        if [[ "$url" == *"&idle=1"* && -f "$S/mark" ]]; then printf '%s' "$SVC34906_OFFER" > "$S/offer"; fi
+        resp='[]'; [[ -f "$S/offer" ]] && resp="$(cat "$S/offer")" ;;
+    "GET "*/api/formations/45\?*)
+        resp="$(printf '{"formation":{"id":45,"status":"Active"},"members":[{"id":11,"sessionId":null,"role":"Lead","leftDate":null},{"id":505,"sessionId":"%s","role":"Wingman","leftDate":null}]}' "$SVC34906_SID")" ;;
+esac
+[[ -n "$out" ]] && printf '%s' "$resp" > "$out"
+printf '200'
+exit 0
+FAKECURL
+    chmod +x "$TEST_TMPDIR/svc34906-bin/curl"
+}
+_sid34906() { printf 'codex-34906-%s' "$$"; }
+_stop34906() {
+    printf '{"session_id":"%s","turn_id":"turn-34906","transcript_path":null,"cwd":"/work/p34906","hook_event_name":"Stop","model":"gpt-5","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"done"}' "$(_sid34906)"
+}
+_prompt34906() {
+    printf '{"session_id":"%s","turn_id":"turn-34906b","transcript_path":null,"cwd":"/work/p34906","hook_event_name":"UserPromptSubmit","model":"gpt-5","permission_mode":"default","prompt":"carry on"}' "$(_sid34906)"
+}
+# Runs one registered Codex command as Codex does (sh, payload on stdin), on the fake service.
+_run34906() { # $1 command, $2 payload
+    printf '%s' "$2" | env -u CLAUDE_SESSION_ID PATH="$TEST_TMPDIR/svc34906-bin:$PATH" \
+        SVC34906="$TEST_TMPDIR/svc34906" SVC34906_SID="$(_sid34906)" SVC34906_OFFER="$SVC34906_OFFER" \
+        CODEX_HOME="$CODEX_DIR" sh -c "$1" 2>&1 || true
+}
+# Every Codex Stop registration, $1 forward or reverse. Sets stop34906_out.
+_codex_stop34906() {
+    local cmds=() line i
+    while IFS= read -r line; do [[ -n "$line" ]] && cmds+=("$line"); done < <(
+        jq -r '.hooks.Stop[]?.hooks[]?.command | select(type == "string")' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r')
+    stop34906_out=""
+    if [[ "$1" == reverse ]]; then
+        for (( i = ${#cmds[@]} - 1; i >= 0; i-- )); do stop34906_out+="$(_run34906 "${cmds[$i]}" "$(_stop34906)")"; done
+    else
+        for (( i = 0; i < ${#cmds[@]}; i++ )); do stop34906_out+="$(_run34906 "${cmds[$i]}" "$(_stop34906)")"; done
+    fi
+}
+# The member (505) in Formation 45; $1 yes gives its work to a running helper, as formation-helper start leaves it.
+_member34906() {
+    local sid; sid="$(_sid34906)"
+    bash "$HH/formation-state.sh" clear "$sid" >/dev/null 2>&1 || true
+    bash "$HH/formation-state.sh" set 45 "$sid" >/dev/null
+    rm -f "${TMPDIR:-/tmp}/.mmry-helpers-${sid}" "$TEST_TMPDIR/svc34906/mark" "$TEST_TMPDIR/svc34906/offer"
+    : > "$TEST_TMPDIR/svc34906/log"
+    if [[ "$1" == yes ]]; then
+        printf '%s\n' "019a0001-helper-34906" > "${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
+        : > "$TEST_TMPDIR/svc34906/mark"
+    fi
+}
+_done34906() {
+    local sid; sid="$(_sid34906)"
+    bash "$HH/formation-state.sh" clear "$sid" >/dev/null 2>&1 || true
+    rm -f "${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
+}
+_line34906() { grep -n -E "$1" "$TEST_TMPDIR/svc34906/log" | head -1 | cut -d: -f1; }
+
+@test "34906 R1: a Codex Stop with a helper running sends the idle check, then the clear, in that order; the offer is stored and reaches the next message" {
+    # Red if: the Codex Stop sends no idle check (the offer is never made), or the helper clear can reach
+    # the service before it (the service then holds no mark and offers nothing), in either start order.
+    _svc34906_bin
+    local order idle clear cmd next
+    export SVC34906_OFFER='[{"transmissionID":961,"senderRole":null,"senderSessionID":null,"senderUserID":null,"recipientMemberID":505,"content":"QUEUED WORK FOR YOU. LINE-34906","sentDate":"2026-11-30T15:10:00"}]'
+    cmd="$(jq -r '[.hooks.UserPromptSubmit[]?.hooks[]?.command | select(type == "string" and contains("formation-check"))][0] // ""' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r')"
+    [[ -n "$cmd" ]] || { echo "no Codex UserPromptSubmit formation-check registration"; return 1; }
+    for order in forward reverse; do
+        _member34906 yes
+        _codex_stop34906 "$order"
+        idle="$(_line34906 '^GET [^ ]*/api/formations/45/transmissions\?[^ ]*&idle=1')"
+        clear="$(_line34906 '^PUT [^ ]*/api/formations/45/members/505/helper')"
+        [[ -n "$idle" ]] || { echo "${order}: no idle check"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ -n "$clear" ]] || { echo "${order}: no helper clear"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        (( idle < clear )) || { echo "${order}: the clear (line ${clear}) came before the idle check (line ${idle})"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+        [[ -f "$TEST_TMPDIR/svc34906/offer" ]] || { echo "${order}: no offer stored"; _done34906; return 1; }
+        [[ "$stop34906_out" != *LINE-34906* ]] || { echo "${order}: the Stop showed the offer itself: ${stop34906_out}"; _done34906; return 1; }
+        next="$(_run34906 "$cmd" "$(_prompt34906)")"
+        [[ "$next" == *LINE-34906* ]] || { echo "${order}: the next message did not carry the offer: ${next}"; _done34906; return 1; }
+        _done34906
+    done
+}
+
+@test "34906 R1 control: a Codex Stop with no helper sends no helper clear and stores no offer" {
+    _svc34906_bin
+    export SVC34906_OFFER='[{"transmissionID":962,"senderRole":null,"senderSessionID":null,"senderUserID":null,"recipientMemberID":505,"content":"QUEUED WORK FOR YOU. LINE-34906-CONTROL","sentDate":"2026-11-30T15:11:00"}]'
+    local order
+    for order in forward reverse; do
+        _member34906 no
+        _codex_stop34906 "$order"
+        if grep -q -E '^PUT [^ ]*/helper' "$TEST_TMPDIR/svc34906/log"; then echo "${order}: a helper clear was sent"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; fi
+        [[ ! -f "$TEST_TMPDIR/svc34906/offer" ]] || { echo "${order}: an offer was stored for a member with no helper"; _done34906; return 1; }
+        _done34906
+    done
+}
