@@ -580,6 +580,37 @@ _offer34906='[{"transmissionID":961,"senderRole":null,"senderSessionID":null,"se
     done
 }
 
+@test "34906 R1 (slow start): a Codex Stop whose preparation stalls 11 s still sends the idle check, and the offer is stored" {
+    # handback-34906-flaky-C.md: on a loaded Windows host one process start can take 6.5 to 9.6 s. The Codex
+    # Stop check had 15 - 4 = 11 s on its own clock, so a stall that long reached _fc_limit_request with
+    # under a second left and sent no request: no idle check, no offer that turn. Red if: an 11 s stall
+    # before the check's first jq leaves the Stop with no idle=1 request or no stored offer.
+    _svc34906_bin
+    local realjq stall cmd
+    realjq="$(command -v jq)"
+    stall="$TEST_TMPDIR/stall34906-bin"
+    mkdir -p "$stall"
+    cat > "$stall/jq" <<STALLJQ
+#!/usr/bin/env bash
+# Stalls once, the first jq after the test arms the flag, then runs the real jq.
+if [ -n "\${STALL34906_FLAG:-}" ] && rm "\$STALL34906_FLAG" 2>/dev/null; then sleep 11; fi
+exec "$realjq" "\$@"
+STALLJQ
+    chmod +x "$stall/jq"
+    export SVC34906_OFFER="$_offer34906"
+    cmd="$(jq -r '[.hooks.Stop[]?.hooks[]?.command | select(type == "string" and contains("formation-check"))][0] // ""' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r')"
+    [[ -n "$cmd" ]] || { echo "no Codex Stop formation-check registration"; return 1; }
+    _member34906 yes
+    export STALL34906_FLAG="$TEST_TMPDIR/stall34906-armed"
+    : > "$STALL34906_FLAG"
+    PATH="$stall:$PATH" _run34906 "$cmd" "$(_stop34906)" >/dev/null
+    [[ ! -e "$STALL34906_FLAG" ]] || { echo "the stall never ran: no jq was called"; _done34906; return 1; }
+    unset STALL34906_FLAG
+    [[ -n "$(_line34906 '^GET [^ ]*/api/formations/45/transmissions\?[^ ]*&idle=1')" ]] || { echo "slow start: no idle check"; cat "$TEST_TMPDIR/svc34906/log"; _done34906; return 1; }
+    [[ -f "$TEST_TMPDIR/svc34906/offer" ]] || { echo "slow start: no offer stored"; _done34906; return 1; }
+    _done34906
+}
+
 @test "34906 R1 (round 1 fix): a Codex Stop with no helper still running clears the mark, after the idle check" {
     # The helper ended but its stop could not be recorded (clear:pending): the member's own Stop is what
     # clears the mark, so it never outlives the helper (F1). Red if: the fix stops clearing altogether, or
