@@ -45,8 +45,7 @@ approves Internet access for the conversation, which is the prompt these tools e
 
 When you mark a wait with `formation_wait`: Name what you need; never put a password, key or other secret in it, because every member can read it.
 
-<!-- TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex' joins the next line (#34678). -->
-A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
 
 Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 
