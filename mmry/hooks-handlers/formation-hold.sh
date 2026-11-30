@@ -5,7 +5,7 @@
 # WHAT A HOLD IS. A file, .mmry-hold-<session> in ${TMPDIR:-/tmp}, holding who set it: self (this
 # member's own hold command), lead (the lead's HOLD notice, set by formation-check.sh), both (the lead's
 # HOLD reached a member already holding its own), or stop (set by stop-agents for as long as it takes
-# to see the agents gone). The member's own hold turns stop into self and leaves lead and both (R1-1);
+# to see the agents gone). The member's own hold turns stop into self, lead into both, and leaves both (R1-1);
 # the member's resume never removes lead or both (H20); the lead's HOLD
 # LIFTED removes lead and turns both back into self. While it exists, the PreToolUse gate
 # below refuses every tool call a helper agent makes (a payload carrying agent_id), and passes every
@@ -242,13 +242,19 @@ case "$_h_mode" in
         if (( $# == 1 )); then
             _h_own_sid
             _h_marker="$_h_dir/.mmry-hold-$_h_sid"
-            # A hold the lead set (lead, or both) keeps its owner. Otherwise it is this member's own: no
-            # marker, or the stop hold stop-agents set for itself, becomes self, so the Stop report's H8
+            # The member's own hold is recorded whoever else holds it. On the lead's hold (lead) it
+            # becomes both, so the lead's HOLD LIFTED leaves self and the helpers stay held until the
+            # member resumes them (QA finding R1-1, second case); both stays both. Otherwise (no marker,
+            # or the stop hold stop-agents set for itself) it becomes self, so the Stop report's H8
             # (which removes only a stop hold) cannot end a hold the member asked for (QA finding R1-1).
             _h_who=""
             [[ -f "$_h_marker" ]] && { IFS= read -r _h_who < "$_h_marker" || true; }
             _h_who="${_h_who%$'\r'}"
-            [[ "$_h_who" == "lead" || "$_h_who" == "both" ]] || printf 'self\n' > "$_h_marker"
+            case "$_h_who" in
+                both) ;;
+                lead) printf 'both\n' > "$_h_marker" ;;
+                *)    printf 'self\n' > "$_h_marker" ;;
+            esac
             printf '%s\n' "$MMRY_HOLD_HELD"
             exit 0
         fi
