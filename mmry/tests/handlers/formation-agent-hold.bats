@@ -624,13 +624,14 @@ _owner() { tr -d '\r\n' < "$1"; }
     [ "$kept" -eq 1 ] || { echo "formation_resume ended the lead's hold: $out"; return 1; }
 }
 
-@test "AH-54 R3-1: a member's own hold on top of the lead's keeps the lead as owner, and resume keeps it" {
+@test "AH-54 R3-1: a member's own hold on top of the lead's makes the owner both, and resume keeps it" {
     printf 'lead\n' > "$MARKER"
     run bash "$HH/formation-hold.sh" hold
     [ "$output" = "$H4" ] || { echo "$output"; return 1; }
+    [ "$(_owner "$MARKER")" = "both" ] || { echo "the member's hold left the owner as $(_owner "$MARKER")"; return 1; }
     run bash "$HH/formation-hold.sh" resume
     [ "$output" = "$H20" ] || { echo "printed: $output"; return 1; }
-    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "lead" ] || { echo "the lead's hold was ended"; return 1; }
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "both" ] || { echo "the lead's hold was ended"; return 1; }
 }
 
 @test "AH-55 R3-1: the lead's HOLD on a member already holding its own: resume keeps it, the lift leaves the member's own" {
@@ -667,7 +668,7 @@ _owner() { tr -d '\r\n' < "$1"; }
 # ---------------------------------------------------------------------------------------------
 # QA finding R1-1 (qa-34465-F.md): an explicit hold after stop-agents is the member's own hold, so
 # the Stop report's H8 branch (which removes only the stop hold stop-agents set for itself) must not
-# end it. hold turns a stop owner into self; lead and both stay as they are.
+# end it. hold turns a stop owner into self and a lead owner into both (round 5); both stays as it is.
 # And cmo-mmry's settled wording (v1.39/wording-34465-hold-cmo.md): F9 <memberId> in both hold help
 # lines, and the server's sentence kept whole up to 300 characters (clean()).
 # ---------------------------------------------------------------------------------------------
@@ -687,13 +688,36 @@ _owner() { tr -d '\r\n' < "$1"; }
     [ "$output" = "$H5" ] && [ ! -e "$MARKER" ] || { echo "resume did not end it: $output"; return 1; }
 }
 
-@test "AH-59 R1-1: hold leaves a lead or both owner as it is (only stop becomes self)" {
-    local o
+@test "AH-59 R1-1: hold turns a lead owner into both and leaves both as it is (stop becomes self)" {
+    local o want
     for o in lead both; do
         printf '%s\n' "$o" > "$MARKER"
         run bash "$HH/formation-hold.sh" hold
-        [ "$output" = "$H4" ] && [ "$(_owner "$MARKER")" = "$o" ] || { echo "$o became $(_owner "$MARKER"): $output"; return 1; }
+        want=both
+        [ "$output" = "$H4" ] && [ "$(_owner "$MARKER")" = "$want" ] || { echo "$o became $(_owner "$MARKER"), not $want: $output"; return 1; }
     done
+}
+
+# ---------------------------------------------------------------------------------------------
+# Round 5 (qa-34465-F.md, the second R1-1 case, requirement 1 "until the member resumes them"): a
+# member's own hold while the lead already holds it makes the owner both, so the lead's later lift
+# leaves the member's own hold, and only the member's resume ends it.
+# ---------------------------------------------------------------------------------------------
+
+@test "AH-62 R1-1: lead holds, member holds, lead lifts: the helper is still refused until the member resumes" {
+    _check "$(_tx 11 "$H12" null 31)"
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "lead" ] || { echo "the lead's hold set no lead marker: $output"; return 1; }
+    run bash "$HH/formation-hold.sh" hold
+    [ "$output" = "$H4" ] || { echo "$output"; return 1; }
+    _check "$(_tx 12 "$H13" null 31)"
+    [ -f "$MARKER" ] && [ "$(_owner "$MARKER")" = "self" ] || { echo "the lead's lift ended the member's own hold"; return 1; }
+    _gate "$AGENT"
+    [ "$(_decision "$output")" = "deny" ] && [ "$(_deny_reason "$output")" = "$H6" ] || { echo "the helper passed after the lead's lift: $output"; return 1; }
+    run bash "$HH/formation-hold.sh" resume
+    [ "$status" -eq 0 ] && [ "$output" = "$H5" ] || { echo "printed: $output"; return 1; }
+    [ ! -e "$MARKER" ] || { echo "resume left the marker: $(_owner "$MARKER")"; return 1; }
+    _gate "$AGENT"
+    [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "the helper was refused after the member resumed: $output"; return 1; }
 }
 
 @test "AH-60 F9: both hold help lines take <memberId>, never <member>, in formation.md and help.md" {
