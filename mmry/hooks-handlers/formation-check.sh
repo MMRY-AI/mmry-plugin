@@ -604,6 +604,24 @@ if [[ "$mode" == "rearm" ]] || [[ "$mode" == "idle" && "$hook_event" != "Subagen
 fi
 _fc_idle_q=""
 
+# CODEX'S ONE-SHOT IDLE CHECK (#34678, DD-209; HELD until the 1.39 Codex session's STEP B9b passes). Codex has
+# no asyncRewake, so no idle watch: its main-thread Stop (StopCommandInput, codex-rs hooks/src/schema.rs at
+# rust-v0.171.0: no agent_id; a sub-agent's turn end is SubagentStop) runs this check ONCE, synchronously, on
+# its registration's budget, and that check is the one Codex check that says idle=1. It shows nothing and marks
+# nothing: codex-hook.sh discards the exit code and a Codex Stop hook's exit 2 is reported Failed and delivers
+# nothing (measured, codex-hook.sh), so what it finds, an offer included, is shown by the next prompt or tool
+# check. A Stop with stop_hook_active true ends a turn a Stop hook continued, so it asks nothing (no loop).
+# Pattern match on the payload, no process: in a JSON string a quote is escaped, so no text can fake the key.
+_fc_codex_stop=""
+if [[ "$mode" == "idle" && "$hook_event" == "Stop" ]]; then
+    _mmry_host_resolve
+    if [[ "$_MMRY_HOST_V" == "codex" ]]; then
+        _fc_re_sha='"stop_hook_active"[[:space:]]*:[[:space:]]*true'
+        [[ "${payload:-}" =~ $_fc_re_sha ]] && exit 0
+        _fc_codex_stop=1
+    fi
+fi
+
 # ---- 1. Are we in a formation at all? One file test, then out. Key state by the resolved id. ----
 # IN-PROCESS (#31746). This was `bash formation-state.sh get`, and so was the last-seen read inside
 # _poll_once and the "seen" write after it: three fresh shells per firing, each parsing lib-host.sh
@@ -666,6 +684,11 @@ case "$mode" in
     prompt|start) _fc_budget=15; _fc_request=6 ;;
     tool)         _fc_budget=15; _fc_request=3 ;;
 esac
+# #34678: Codex's one-shot Stop check, on a 15-second share of the one Codex Stop handler's 35 seconds
+# (round 2: codex-hook.sh runs the helper reconcile AFTER this check, in the same hook, so its clear can
+# never reach the service before this idle=1). It holds the end of the member's turn, so its request is as
+# short as the after-tool check's.
+[[ -n "$_fc_codex_stop" ]] && { _fc_budget=15; _fc_request=3; }
 _fc_deadline=$(( _fc_budget - _fc_reserve ))
 
 # True while this check may still show something. Always true for a mode with no deadline.
@@ -1022,7 +1045,8 @@ _poll_once() {
         # membership, so this watch and every later hook ask nothing more. Say the server's sentence
         # once, through this runtime's own channel, as a block with nothing marked seen.
         if [[ -n "${MMRY_FORMATION_UPGRADE_REFUSED:-}" ]]; then
-            rm -f "${MMRY_FS_PATH:-}" 2>/dev/null || true
+            # #34678: Codex's one-shot Stop check cannot say it, so it keeps the membership for the next check.
+            [[ -n "$_fc_codex_stop" ]] || rm -f "${MMRY_FS_PATH:-}" 2>/dev/null || true
             FORMATION_BLOCK="$MMRY_FORMATION_UPGRADE_TEXT"
             FORMATION_NEWEST=""
             return 0
@@ -1617,9 +1641,9 @@ case "$mode" in
         # Sync), so its exit 2 is discarded.
         #
         # A synchronous poller would therefore not deliver anything AND would hold the end of every
-        # turn open for up to four minutes. hooks/codex-hooks.json does not register this handler on
-        # Stop for that reason; this guard is the second line of defence, for a customer or a test
-        # that registers it by hand.
+        # turn open for up to four minutes. So no Codex Stop starts a watch: since #34678 hooks/codex-hooks.json
+        # registers this handler on Stop for ONE synchronous idle=1 check that shows nothing (CODEX'S ONE-SHOT
+        # IDLE CHECK, above), and this guard keeps every other Codex idle-mode run to one pass.
         #
         # What Codex DOES support on Stop is one synchronous pass: events/stop.rs line 343 takes
         # exit 2 with non-empty stderr and makes it the continuation prompt. So a message that is
@@ -1635,6 +1659,15 @@ case "$mode" in
         if [[ "$(mmry_host)" == "codex" ]]; then
             # Codex registers no after-compaction re-arm and has no idle watch to start again.
             [[ "$mode" == "rearm" ]] && exit 0
+            # #34678: the main-thread Stop's one-shot idle=1 check (CODEX'S ONE-SHOT IDLE CHECK, above). Nothing
+            # is shown or marked, and the membership is kept on an upgrade refusal (_MMRY_FORMATION_KEEP_STATE,
+            # mmry-client.sh), so the next prompt or tool check shows the batch or says the sentence.
+            if [[ -n "$_fc_codex_stop" ]]; then
+                _MMRY_FORMATION_KEEP_STATE=1
+                _poll_once || exit 0
+                _release_mutex
+                exit 0
+            fi
             _poll_once || exit 0
             printf '%s\n' "$FORMATION_BLOCK" >&2 || exit 0
             _mark_shown

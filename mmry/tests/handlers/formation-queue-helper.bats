@@ -299,20 +299,19 @@ _taken() {
     [[ "$output" == "Refused. ${HOLDS_WORK}" ]] || { echo "$output"; return 1; }
 }
 
-@test "QH8b (round 3, Q7 and Q7b): a helper-marked member's refused take prints the server's Q7 on Claude Code and Q7b on Codex byte for byte, exit 1" {
-    # cmo-mmry, wording-34678-idle-rule-cmo.md: the server picks Q7 for a Claude Code session and Q7b for Codex
-    # and a connected assistant (FormationHelperWork.HelperTakeRefusalFor, xUnit Round_3_Q7*). The plugin prints
-    # whichever it is sent, verbatim, as it does 097's sentence (QH8).
+@test "QH8b (#34906, Q7 on every app): a helper-marked member's refused take prints the server's Q7 on Claude Code and on Codex byte for byte, exit 1" {
+    # cmo-mmry, wording-34906-cmo.md section 4: once 34906 ships, Q7 applies on Claude Code and Codex, a connected
+    # assistant gets Q7c, and Q7b is retired. The plugin prints whichever sentence the server sends, verbatim, as it
+    # does 097's sentence (QH8), so both apps are pinned on Q7.
     local q7='Your work is running in your helper, so you can take only a piece the queue offers you, and it offers one when your own window has finished its turn. Nothing was changed.'
-    local q7b='Your work is running in your helper. MMRY AI cannot yet tell here when your own window is free, so you can take a queued piece once that work is finished. Nothing was changed.'
     bash "${HANDLERS}/formation-state.sh" set 45 "$CLAUDE_SESSION_ID"
     bin="$(_fake_curl_dir)"
     FAKE_CODE=400 FAKE_BODY="{\"error\":\"${q7}\"}" _run_queue take 3
     [ "$status" -eq 1 ] || { echo "$output"; return 1; }
     [[ "$output" == "Refused. ${q7}" ]] || { echo "$output"; return 1; }
-    FAKE_CODE=400 FAKE_BODY="{\"error\":\"${q7b}\"}" _run_queue_codex take 3
+    FAKE_CODE=400 FAKE_BODY="{\"error\":\"${q7}\"}" _run_queue_codex take 3
     [ "$status" -eq 1 ] || { echo "$output"; return 1; }
-    [[ "$output" == "Refused. ${q7b}" ]] || { echo "$output"; return 1; }
+    [[ "$output" == "Refused. ${q7}" ]] || { echo "$output"; return 1; }
 }
 
 # ---------------------------------------------------------------- QH9 the help line
@@ -914,10 +913,15 @@ _helper_puts() { grep -c '/members/505/helper$' "${FAKE_STATE}/urls" || true; }
 @test "QH16: the member's own Stop is wired to the helper reconcile on Claude Code and Codex, behind the helpers gate" {
     run jq -r '.hooks.Stop[]?.hooks[]?.command' "${PLUGIN}/hooks/hooks.json"
     [[ "$output" == *'.mmry-helpers-'*'formation-helper.sh'*'reconcile'* ]] || { echo "Claude Code Stop: $output"; return 1; }
+    # Codex (#34678 codex-idle round 2): the reconcile runs inside the ONE Codex Stop handler, after the idle
+    # check (codex-hook.sh formation-check --then-helper-reconcile), never as its own Stop entry, because
+    # Codex starts a turn's Stop hooks at once. codex-hook.sh keeps the helpers gate (a helpers file).
     run jq -r '.hooks.Stop[]?.hooks[]? | (.command // "")' "${PLUGIN}/hooks/codex-hooks.json"
-    [[ "$output" == *'.mmry-helpers-'*'formation-helper reconcile'* ]] || { echo "Codex Stop: $output"; return 1; }
+    [[ "$output" == *'codex-hook.sh" formation-check --then-helper-reconcile'* ]] || { echo "Codex Stop: $output"; return 1; }
+    [[ "$output" != *'formation-helper reconcile'* ]] || { echo "Codex Stop still runs the reconcile on its own: $output"; return 1; }
     run jq -r '.hooks.Stop[]?.hooks[]? | (.commandWindows // "")' "${PLUGIN}/hooks/codex-hooks.json"
-    [[ "$output" == *'formation-helper reconcile'* ]] || { echo "Codex Stop (Windows): $output"; return 1; }
+    [[ "$output" == *'formation-check --then-helper-reconcile'* ]] || { echo "Codex Stop (Windows): $output"; return 1; }
+    grep -q '\.mmry-helpers-\*' "${PLUGIN}/hooks-handlers/codex-hook.sh" || { echo "codex-hook.sh lost the helpers gate"; return 1; }
     # The existing first Codex Stop entry stays the waiting answer.
     run jq -r '.hooks.Stop[0].hooks[0].command' "${PLUGIN}/hooks/codex-hooks.json"
     [[ "$output" == *'formation-waiting --answer-hook'* ]] || { echo "$output"; return 1; }

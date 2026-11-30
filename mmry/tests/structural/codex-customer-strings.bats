@@ -110,7 +110,7 @@ _allowed_reason() {
         # (Q) #34678: cmo-mmry's approved help-page line names the platform where the helper state is
         #     measured (Claude Code) as a platform fact, not a command; the Codex probe decides whether
         #     Codex joins it. The key is the whole trimmed line, its own quotes escaped.
-        'lib-wording-34678.sh|MMRY_QUEUE_HELPER_HELP='"'"'A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.'"'"'') printf 'Q'; return 0 ;;
+        'lib-wording-34678.sh|MMRY_QUEUE_HELPER_HELP='"'"'A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, Codex and connected assistants. In Codex, the offer reaches the member with its next message after its turn ends. A connected assistant says it is idle when it reports its progress, and is offered the piece on its next check.'"'"'') printf 'Q'; return 0 ;;
         # (D) lib-host.sh is the single derivation. These two lines are the Claude answers.
         "lib-host.sh|printf '/mmry:formation %s%s' \"\$sub\" \"\$rest\"")         printf 'D'; return 0 ;;
         "lib-host.sh|printf '/mmry:%s%s' \"\$cmd\" \"\$rest\"")                   printf 'D'; return 0 ;;

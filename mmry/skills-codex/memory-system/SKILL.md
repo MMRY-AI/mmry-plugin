@@ -40,7 +40,7 @@ approves Internet access for the conversation, which is the prompt these tools e
 | Read or set how many minutes a member with an assignment can go without progress before the lead is told. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 5 to 1440 minutes; leave it unset for the default of 5. | `formation_progress_limit` | optional `minutes` (5 to 1440); optional `use_default` (true for 5) |
 
 <!-- TODO: Codex SubagentStart probe (booked with Eric) decides whether 'and Codex' joins the next line (#34678). -->
-A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, Codex and connected assistants. In Codex, the offer reaches the member with its next message after its turn ends. A connected assistant says it is idle when it reports its progress, and is offered the piece on its next check.
 
 Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 

@@ -16,6 +16,8 @@
 #   formation-helper.sh reconcile  the member's OWN Stop (QA round 1, F1): when no helper is running, a
 #                                  mark the server may still hold is cleared. See THE MARK NEVER OUTLIVES
 #                                  THE HELPER below.
+#                                  On Codex it runs inside the one Stop handler, AFTER the idle check
+#                                  (codex-hook.sh, #34678 round 2), never as its own Stop registration.
 #
 # KEYED BY agent_id. A start or stop payload without agent_id is not a helper and is ignored; a reconcile
 # payload WITH agent_id is a helper's own turn ending, not the member's, and is ignored too. This session
@@ -176,6 +178,20 @@ _FH_GET_MAX_TIME=5
 _FH_PUT_MAX_TIME=12
 MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=$_FH_GET_MAX_TIME
 
+# WHAT IS LEFT OF THE CODEX STOP (#34678 round 2, lead 439). On Codex the reconcile runs inside the one Stop
+# handler, after the idle check (codex-hook.sh formation-check --then-helper-reconcile), and that handler
+# hands it MMRY_FH_BUDGET_SECS, the seconds left of the registration. It never starts what it cannot
+# finish: with less than a roster read and a clear (17 s) it sends nothing and leaves clear:pending, so the
+# member's next Stop clears the mark; with less than both and the 409 retry (29 s) it does not retry, and a
+# clear still busy is left pending the same way. Unset (Claude Code, and every start and stop): as before.
+_fh_retry=1
+if [[ "$action" == "reconcile" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
+    if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + _FH_PUT_MAX_TIME )); then
+        known=(); pending=1; _fh_write; exit 0
+    fi
+    (( MMRY_FH_BUDGET_SECS >= _FH_GET_MAX_TIME + 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
+fi
+
 _fh_not_kept() {
     # A start: W5, and this agent is not tried again. A stop or reconcile: say nothing, and leave
     # clear:pending so the member's own Stop tries again.
@@ -227,8 +243,8 @@ fi
 MMRY_HTTP_MAX_TIME=$_FH_PUT_MAX_TIME
 _fh_put() {
     mmry_set_formation_member_helper "$fid" "$mid" "$sid" "$running" >/dev/null 2>&1 && return 0
-    # Busy: the server's lock was not granted and nothing changed. Once more (F1).
-    [[ "${MMRY_HTTP_CODE:-}" == "409" ]] || return 1
+    # Busy: the server's lock was not granted and nothing changed. Once more (F1), when there is time.
+    [[ "${MMRY_HTTP_CODE:-}" == "409" && -n "$_fh_retry" ]] || return 1
     mmry_set_formation_member_helper "$fid" "$mid" "$sid" "$running" >/dev/null 2>&1
 }
 
