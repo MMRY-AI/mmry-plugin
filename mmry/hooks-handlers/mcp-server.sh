@@ -346,7 +346,7 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_queue_list",
     "title": "List the queued work",
-    "description": "List the Formation'"'"'s queued work: each piece, the host it needs, and who took it and when.",
+    "description": "List the Formation'"'"'s queued work: each piece, the host it needs, who took it and when, and how and when it was closed.",
     "inputSchema": {"type": "object", "properties": {}},
     "annotations": {"title": "List the queued work", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
@@ -371,6 +371,28 @@ MMRY_MCP_TOOLS='[
       "required": ["piece_id"]
     },
     "annotations": {"title": "Decline a queued piece", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_queue_withdraw",
+    "title": "Withdraw a queued piece",
+    "description": "Withdraw a piece in this Formation'"'"'s queue so it is not offered again. Only the lead can, from its own session. A member holding a withdrawn piece is told.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"piece_id": {"type": "integer", "description": "The piece id, from formation_queue_list."}},
+      "required": ["piece_id"]
+    },
+    "annotations": {"title": "Withdraw a queued piece", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_queue_done",
+    "title": "Mark a queued piece done",
+    "description": "Mark a piece in this Formation'"'"'s queue done when its work was finished another way, so it is not offered again. Only the lead can, from its own session. A member holding the piece is told.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"piece_id": {"type": "integer", "description": "The piece id, from formation_queue_list."}},
+      "required": ["piece_id"]
+    },
+    "annotations": {"title": "Mark a queued piece done", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
     "name": "formation_status",
@@ -480,6 +502,8 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    elif $n == "formation_queue_list" then ["formation-queue.sh", "list"]
    elif $n == "formation_queue_take" then ["formation-queue.sh", "take", (int("piece_id") | need("piece_id"))]
    elif $n == "formation_queue_decline" then ["formation-queue.sh", "decline", (int("piece_id") | need("piece_id"))]
+   elif $n == "formation_queue_withdraw" then ["formation-queue.sh", "withdraw", (int("piece_id") | need("piece_id"))]
+   elif $n == "formation_queue_done" then ["formation-queue.sh", "done", (int("piece_id") | need("piece_id"))]
    elif $n == "formation_roster" then ["formation-roster.sh"]
    elif $n == "formation_status" then ["formation-status.sh"]
    elif $n == "formation_leave" then ["formation-leave.sh"]
