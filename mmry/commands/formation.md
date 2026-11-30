@@ -640,7 +640,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" done <piece>
 - `withdraw`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
 - `done`: Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can.
 
-A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, Codex and connected assistants. In Codex, the offer reaches the member with its next message after its turn ends. A connected assistant says it is idle when it reports its progress, and is offered the piece on its next check.
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, Codex and connected assistants. In Codex, the offer reaches the member with its next message after its turn ends. A connected assistant says it is idle when it reports its progress, and the offer comes back in the answer to that report.
 
 ### idle-limit
 
