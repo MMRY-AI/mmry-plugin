@@ -102,7 +102,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c \"[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ] && bash ~/.claude/mmry/hooks-handlers/hook-guard.sh stop-check || true\"",
+            "command": "bash -c '[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ] || exit 0; bash ~/.claude/mmry/hooks-handlers/hook-guard.sh stop-check; [ $? -eq 2 ] && exit 2; exit 0'",
             "timeout": 10
           }
         ]
@@ -193,7 +193,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c \"[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ] && bash ~/.claude/mmry/hooks-handlers/hook-guard.sh plan-accepted-check || true\"",
+            "command": "bash -c '[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ] || exit 0; bash ~/.claude/mmry/hooks-handlers/hook-guard.sh plan-accepted-check; [ $? -eq 2 ] && exit 2; exit 0'",
             "timeout": 10
           }
         ]
