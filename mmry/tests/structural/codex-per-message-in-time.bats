@@ -187,6 +187,9 @@ _slow() {
 #     and exec) 2 = 6
 #   Foundation part 1, no set: 6, and three forks for the host's command names in its notice = 9
 #   codex-first-prompt and formation-check: cmd alone, their gates = 1
+#   foundation-directive (#34281, registered after #33967): the launcher 4, sourced in codex-hook.sh's
+#     subshell like the Foundation parts, and nothing of its own. Measured 4 on three runs (Windows,
+#     plugin develop a06510e, 2026-12-01; v1.39/budget372-measure-A.log), so exact like the rest.
 # Before #33967 (develop beb0b24), the same count: 1, 13, 10 x5, 1, 18; 83 for all nine.
 # Exact, so one helper process added back to the launcher, codex-hook.sh or stop-check turns this red
 # (run-codex-mutations.sh, the [33967 budget] experiments).
@@ -197,6 +200,7 @@ _budget() {
         "userpromptsubmit-foundation --part "[2-6]) echo 6 ;;
         stop-check) echo 1 ;;
         "stop-check firing") echo 1 ;;
+        foundation-directive) echo 4 ;;
         *) echo "" ;;
     esac
 }
@@ -249,8 +253,9 @@ _registrations_windows() {
         total=$(( total + got ))
         (( got <= want )) || over="${over} [$label: $got > $want]"
     done < <(_registrations_windows)
-    echo "all nine: ${total} processes" >&3
-    (( n == 9 )) || { echo "expected 9 per-message registrations, found $n"; return 1; }
+    echo "all ten: ${total} processes" >&3
+    # Ten since #34281 added foundation-directive to UserPromptSubmit (nine at #33967).
+    (( n == 10 )) || { echo "expected 10 per-message registrations, found $n"; return 1; }
     # stop-check above was counted on its quiet path (the uncounted firing had just prompted). Its other
     # path, the firing that prompts and stamps its marker, has its own budget (round 4).
     rm -f "$TMPDIR/.mmry-stop-checked" "$TMPDIR/.mmry-stop-checked.at" "$TMPDIR/.mmry-stop-count"
