@@ -685,7 +685,16 @@ _permission_request_turn() { # $1 tool_name, $2 turn_id
         win="$("$(command -v jq)" -r --arg e "$ev" '[.hooks[$e][]?.hooks[]?.commandWindows] | join("\n")' "$PLUGIN_ROOT/hooks/codex-hooks.json")"
         [[ "$cmd" == *'codex-hook.sh'*'formation-waiting'*'--answer-hook'* ]] || { echo "$ev: [$cmd]"; return 1; }
         [[ "$cmd" == *'.mmry-waiting-'* ]] || { echo "$ev not gated: [$cmd]"; return 1; }
-        [[ "$cmd" != *'formation-check'* ]] || { echo "$ev runs the formation poller: [$cmd]"; return 1; }
+        # #34678 and #34906: Codex Stop also runs ONE one-shot idle check, the entry that then reconciles the helper
+        # (codex-idle-signal-34678.bats CI1 and CI11, codex-formation-lead.bats 34906 R1). Any other formation-check
+        # on Stop, and any on SubagentStop, is still the poller this case keeps off Codex.
+        local others
+        others="$(printf '%s
+' "$cmd" | grep -F 'formation-check' | grep -v -F 'formation-check --then-helper-reconcile' || true)"
+        [[ -z "$others" ]] || { echo "$ev runs the formation poller: [$others]"; return 1; }
+        if [[ "$ev" == SubagentStop ]]; then
+            [[ "$cmd" != *'formation-check'* ]] || { echo "$ev runs a formation check: [$cmd]"; return 1; }
+        fi
         [[ "$win" == *'codex-hook.cmd'*'formation-waiting --answer-hook'* ]] || { echo "$ev windows: [$win]"; return 1; }
     done
 }

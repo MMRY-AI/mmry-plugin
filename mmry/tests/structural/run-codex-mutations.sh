@@ -322,9 +322,9 @@ mutate "a command bypasses the codex entry point" hooks/codex-hooks.json \
   "s = s.replace('hooks-handlers/codex-hook.sh\\\\\" stop-check', 'hooks-handlers/stop-check.sh\\\\\"', 1)" \
   structural/codex-manifest.bats "routes through codex-hook.sh"
 
-mutate "the formation poller is registered on Stop" hooks/codex-hooks.json \
-  "s = s.replace('codex-hook.sh\\\\\" stop-check', 'codex-hook.sh\\\\\" formation-check', 1)" \
-  structural/codex-manifest.bats "formation poller is NOT registered on Stop"
+mutate "the formation check on Stop is given a poller's budget" hooks/codex-hooks.json \
+  "i = s.index('\"Stop\": ['); j = s.index('\"timeout\": 35', i); s = s[:j] + '\"timeout\": 300' + s[j + len('\"timeout\": 35'):]" \
+  structural/codex-manifest.bats "on Stop is one synchronous check"
 
 mutate "additionalContextLimit is emitted" hooks/codex-hooks.json \
   "s = s.replace('\"timeout\": 30', '\"additionalContextLimit\": 2500, \"timeout\": 30', 1)" \

@@ -197,11 +197,21 @@ setup() {
     assert_output "0"
 }
 
-@test "codex hooks: the formation poller is NOT registered on Stop" {
+@test "codex hooks: the formation check on Stop is one synchronous check inside the per-message budget, never a poller" {
     # A synchronous Stop handler that polls for four minutes holds the end of every turn open. The
     # idle-delivery mechanism it implements depends on asyncRewake, which Codex does not have.
-    run jq -r '[.hooks.Stop[]? | .hooks[] | .command | select(contains("formation-check"))] | length' "$CODEX_HOOKS"
-    assert_output "0"
+    # #34678 (DD-209): Codex's main-thread Stop runs formation-check ONCE, for the idle=1 signal
+    # (formation-check.sh, CODEX'S ONE-SHOT IDLE CHECK). At most one registration, never async. Round 2:
+    # that one registration also runs the helper reconcile after the check (codex-hook.sh,
+    # --then-helper-reconcile), so it carries the reconcile's former Codex Stop budget, 35 seconds, and
+    # the check inside it asks by 27 seconds from the launch (#34906), leaving the reconcile its start and
+    # exit. A check registered alone is still held to 15.
+    run jq -r '[.hooks.Stop[]? | .hooks[] | select(.command | contains("formation-check"))]
+        | if length == 0 then "none"
+          elif length == 1 and (.[0].async != true) and (.[0].asyncRewake == null)
+               and ((.[0].timeout <= 15) or ((.[0].command | contains("--then-helper-reconcile")) and .[0].timeout <= 35)) then "one-shot"
+          else "poller" end' "$CODEX_HOOKS"
+    [[ "$output" == "none" || "$output" == "one-shot" ]] || { echo "Codex Stop formation-check: $output"; return 1; }
 }
 
 @test "codex hooks: the save prompt is registered on UserPromptSubmit, because Stop cannot deliver" {

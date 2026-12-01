@@ -16,6 +16,8 @@
 #   formation-helper.sh reconcile  the member's OWN Stop (QA round 1, F1): when no helper is running, a
 #                                  mark the server may still hold is cleared. See THE MARK NEVER OUTLIVES
 #                                  THE HELPER below.
+#                                  On Codex it runs inside the one Stop handler, AFTER the idle check
+#                                  (codex-hook.sh, #34678 round 2), never as its own Stop registration.
 #
 # KEYED BY agent_id. A start or stop payload without agent_id is not a helper and is ignored; a reconcile
 # payload WITH agent_id is a helper's own turn ending, not the member's, and is ignored too. This session
@@ -42,9 +44,10 @@
 #   3. a stop that still could not be recorded leaves clear:pending, and the member's own Stop, when its
 #      payload shows no helper running (background_tasks empty or absent; Claude Code measured,
 #      docs/evidence/31991), sends running false. A helper whose SubagentStop never came is cleared the
-#      same way. On Codex the Stop payload has no background_tasks, so a Stop while a helper still runs
-#      clears the mark too, and the helper's next tool-stamp sets it again (the fallback): the mark errs
-#      toward the 097 refusal, never away from it.
+#      same way. On Codex the Stop payload has no background_tasks, so the helpers file decides (#34906,
+#      QA round 1, finding 1): while it lists a helper that started and has not stopped, the Stop keeps the
+#      mark, because clearing it made the real take refuse the piece the Stop's idle check had just offered;
+#      once no helper is listed, a clear:pending is cleared at the Stop as on Claude Code.
 #
 # FAIL OPEN, ALWAYS EXIT 0. A hook never fails its host. No Formation, a lead, or no session: nothing is
 # sent and nothing printed. A refused or failed start prints W5 once on stderr.
@@ -156,6 +159,13 @@ elif [[ "$action" == "stop" ]]; then
 else
     # reconcile: the member's own Stop. A helper still running keeps everything as it is.
     (( running_helpers == 0 )) || exit 0
+    # #34906 (QA round 1, finding 1). Codex's Stop payload has no background_tasks, so running_helpers is
+    # always 0 there. A helper this session saw starting and not yet stopping is still listed in the helpers
+    # file: that helper is running, and the mark stays. Clearing it here made the real take refuse the piece
+    # the idle check had just offered with 097's sentence (Migration109.ps1 612-647: the take lifts 097's
+    # refusal only while the work keeps its helper mark). The mark is cleared when the helper's own
+    # SubagentStop removes it from the file, or by this Stop once no helper is listed (clear:pending).
+    if (( ${#known[@]} > 0 )) && [[ "$(mmry_host 2>/dev/null || true)" == "codex" ]]; then exit 0; fi
     # Nothing the server may hold: nothing to send.
     if (( ${#known[@]} == 0 )) && [[ -z "$pending" ]]; then exit 0; fi
     known=()
@@ -175,6 +185,20 @@ mmry_load_config >/dev/null 2>&1 || true
 _FH_GET_MAX_TIME=5
 _FH_PUT_MAX_TIME=12
 MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=$_FH_GET_MAX_TIME
+
+# WHAT IS LEFT OF THE CODEX STOP (#34678 round 2, lead 439). On Codex the reconcile runs inside the one Stop
+# handler, after the idle check (codex-hook.sh formation-check --then-helper-reconcile), and that handler
+# hands it MMRY_FH_BUDGET_SECS, the seconds left of the registration. It never starts what it cannot
+# finish: with less than a roster read and a clear (17 s) it sends nothing and leaves clear:pending, so the
+# member's next Stop clears the mark; with less than both and the 409 retry (29 s) it does not retry, and a
+# clear still busy is left pending the same way. Unset (Claude Code, and every start and stop): as before.
+_fh_retry=1
+if [[ "$action" == "reconcile" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
+    if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + _FH_PUT_MAX_TIME )); then
+        known=(); pending=1; _fh_write; exit 0
+    fi
+    (( MMRY_FH_BUDGET_SECS >= _FH_GET_MAX_TIME + 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
+fi
 
 _fh_not_kept() {
     # A start: W5, and this agent is not tried again. A stop or reconcile: say nothing, and leave
@@ -227,8 +251,8 @@ fi
 MMRY_HTTP_MAX_TIME=$_FH_PUT_MAX_TIME
 _fh_put() {
     mmry_set_formation_member_helper "$fid" "$mid" "$sid" "$running" >/dev/null 2>&1 && return 0
-    # Busy: the server's lock was not granted and nothing changed. Once more (F1).
-    [[ "${MMRY_HTTP_CODE:-}" == "409" ]] || return 1
+    # Busy: the server's lock was not granted and nothing changed. Once more (F1), when there is time.
+    [[ "${MMRY_HTTP_CODE:-}" == "409" && -n "$_fh_retry" ]] || return 1
     mmry_set_formation_member_helper "$fid" "$mid" "$sid" "$running" >/dev/null 2>&1
 }
 
