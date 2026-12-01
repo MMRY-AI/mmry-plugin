@@ -687,6 +687,8 @@ mmry_host_tool_ref() {
         formation_idle_limit) ;;
         # #34089: the Formation's progress limit.
         formation_progress_limit) ;;
+        # #34465: the hold on helper agents, and the lead's hold on a member.
+        formation_hold|formation_resume|formation_stop_agents|formation_hold_member) ;;
         *) return 1 ;;
     esac
     printf 'the mmry_plugin %s tool%s' "$tool" "${1:+ $1}"
@@ -713,6 +715,18 @@ _mmry_host_formation_tool() {
         idle-limit) mmry_host_tool_ref formation_idle_limit ;;
         # #34089: the Formation's progress limit.
         progress-limit) mmry_host_tool_ref formation_progress_limit ;;
+        # #34465: hold (this conversation's helpers, or with a member id the lead's hold), resume, stop-agents.
+        hold)
+            if (( $# == 0 )); then
+                mmry_host_tool_ref formation_hold
+            elif [[ "$1" == "lift" ]]; then
+                mmry_host_tool_ref formation_hold_member "with member_id (from the roster) and lift true"
+            else
+                mmry_host_tool_ref formation_hold_member "with member_id (from the roster)"
+            fi
+            ;;
+        resume) mmry_host_tool_ref formation_resume ;;
+        stop-agents) mmry_host_tool_ref formation_stop_agents ;;
         roster) mmry_host_tool_ref formation_roster ;;
         status) mmry_host_tool_ref formation_status ;;
         # #31789: the lead's operations are tools too. The example a usage line carries survives,
@@ -1114,7 +1128,8 @@ mmry_host_codex_access_hint() {
     # Not for setup ($1 given), which has no tool.
     if [[ -z "${1:-}" ]]; then
         echo "network access. If this was a save, search, retire or reload, or a"
-        echo "formation start, join, say, assign, queued work, progress report, roster, status, report, debrief, remove a"
+        echo "formation start, join, say, assign, queued work, progress report, roster, status, holding,"
+        echo "resuming or stopping helper agents, the lead's hold on a member, report, debrief, remove a"
         echo "member or leave, do not ask for access: call the matching mmry_plugin tool instead (memory_save,"
         echo "memory_search, memory_retire, memory_load,"
         echo "formation_start, formation_join, formation_say, formation_assign, formation_progress,"
@@ -1123,7 +1138,8 @@ mmry_host_codex_access_hint() {
         echo "formation_queue_withdraw, formation_queue_done,"
         # #34433: tool names only, as 34680 added its own; the category words above are unchanged.
         echo "formation_wait, formation_wait_clear,"
-        echo "formation_idle_limit, formation_progress_limit, formation_leave), which needs"
+        echo "formation_idle_limit, formation_progress_limit, formation_hold, formation_resume,"
+        echo "formation_stop_agents, formation_hold_member, formation_leave), which needs"
         echo "none. For anything else, call request_permissions with"
     else
         echo "network access. Assistant: call request_permissions with"

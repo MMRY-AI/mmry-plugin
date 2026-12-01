@@ -29,6 +29,7 @@ hooks-handlers/formation-check.sh
 hooks-handlers/formation-claim.sh
 hooks-handlers/formation-debrief.sh
 hooks-handlers/formation-helper.sh
+hooks-handlers/formation-hold.sh
 hooks-handlers/formation-idle-limit.sh
 hooks-handlers/formation-join.sh
 hooks-handlers/formation-leave.sh
@@ -112,6 +113,7 @@ tests/fixtures/codex-stop-34678/main-stop.json
 tests/fixtures/codex-stop-34678/stop-hook-active.json
 tests/fixtures/codex-stop-34678/subagent-stop.json
 tests/fixtures/formation-render-2.9.1.jq
+tests/fixtures/hold-fake-curl.sh
 tests/fixtures/self-update-2.15.2.sh
 tests/fixtures/session-init-2.15.2.sh
 tests/handlers/agent-name.bats
@@ -133,6 +135,7 @@ tests/handlers/database-command.bats
 tests/handlers/deactivate-memory.bats
 tests/handlers/entry-handlers.bats
 tests/handlers/entry-page-fit.bats
+tests/handlers/formation-agent-hold.bats
 tests/handlers/formation-free.bats
 tests/handlers/formation-held-refusal.bats
 tests/handlers/formation-list-privacy.bats

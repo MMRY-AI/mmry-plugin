@@ -51,6 +51,10 @@ bash "${HANDLER_DIR}/formation-state.sh" clear "$session_id"
 # And this session's waiting marker (#33901): once the membership record is gone no hook clears it, and
 # left in place it would silence the first permission prompt after the next join.
 bash "${HANDLER_DIR}/formation-waiting.sh" --forget "$session_id" </dev/null >/dev/null 2>&1 || true
+# And its hold (#34465): a hold outlives nothing it was for, and a stale one silently refuses every helper
+# this session starts after the next join. The id is used in a file name only when it is a plain one.
+case "$session_id" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) ;; *) rm -f "${TMPDIR:-/tmp}/.mmry-hold-${session_id}" "${TMPDIR:-/tmp}/.mmry-holdstop-${session_id}" ;; esac
+
 
 if [[ "$leave_rc" -eq 0 ]]; then
     formation_id="$known_id"

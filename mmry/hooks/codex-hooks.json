@@ -23,6 +23,16 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'for f in \"${TMPDIR:-/tmp}\"/.mmry-hold-* \"${TMPDIR:-/tmp}\"/.mmry-holdstop-*; do if [ -f \"$f\" ]; then exec sh \"$@\"; fi; done; exit 0' mmry-hold-gate \"${PLUGIN_ROOT}/hooks-handlers/codex-hook.sh\" formation-hold --session-start",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks-handlers\\codex-hook.cmd\" formation-hold --session-start",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -184,6 +194,18 @@
             "command": "sh -c 'for f in \"${TMPDIR:-/tmp}\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then exec sh \"$@\"; fi; done; exit 0' mmry-formation-gate \"${PLUGIN_ROOT}/hooks-handlers/codex-hook.sh\" formation-waiting",
             "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks-handlers\\codex-hook.cmd\" formation-waiting",
             "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'for f in \"${TMPDIR:-/tmp}\"/.mmry-hold-*; do if [ -f \"$f\" ]; then exec sh \"$@\"; fi; done; exit 0' mmry-hold-gate \"${PLUGIN_ROOT}/hooks-handlers/codex-hook.sh\" formation-hold --gate",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks-handlers\\codex-hook.cmd\" formation-hold --gate",
+            "timeout": 60
           }
         ]
       }

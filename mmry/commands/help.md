@@ -55,6 +55,11 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation wait clear <number>`: Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.
   - `/mmry:formation idle-limit [<minutes>|default]`: idle-limit <minutes> sets how long a member of this Formation can have no work before the lead is reminded, from 1 to 1440 minutes (5 by default). Use idle-limit default to go back to 5, or idle-limit alone to see the current limit.
   - `/mmry:formation progress-limit [<minutes>|default]`: progress-limit <minutes> sets how long a member with an assignment can go without progress before the lead is told, from 5 to 1440 minutes (5 by default). Use progress-limit default to go back to 5, or progress-limit alone to see the current limit.
+  - `/mmry:formation hold`: Pause the helper agents you started. They take no further action until you resume them.
+  - `/mmry:formation resume`: Let your paused helper agents continue.
+  - `/mmry:formation stop-agents`: Stop the helper agents you started, then show what is still running.
+  - `/mmry:formation hold <memberId>`: Put a member's helper agents on hold until you lift it. Only the lead can.
+  - `/mmry:formation hold lift <memberId>`: Lift the hold so that member's helper agents can continue.
 - `/mmry:database <subcommand>` starts and uses a database in your AI database. Asking in plain words does the same. The subcommands:
   - `/mmry:database create "what to keep track of"` sets up a database, with fields named in your words.
   - `/mmry:database list` lists your databases, or one database in full with its fields.

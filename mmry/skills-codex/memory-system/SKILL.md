@@ -42,6 +42,10 @@ approves Internet access for the conversation, which is the prompt these tools e
 | Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster. | `formation_wait_clear` | `wait_id` |
 | Read or set how many minutes a member of this Formation can have no work before the lead is reminded. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 1 to 1440 minutes; leave it unset for the default of 5. | `formation_idle_limit` | optional `minutes` (1 to 1440); optional `use_default` (true for 5) |
 | Read or set how many minutes a member with an assignment can go without progress before the lead is told. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 5 to 1440 minutes; leave it unset for the default of 5. | `formation_progress_limit` | optional `minutes` (5 to 1440); optional `use_default` (true for 5) |
+| Pause the helper agents you started. They take no further action until you resume them. | `formation_hold` | nothing |
+| Let your paused helper agents continue. | `formation_resume` | nothing |
+| Stop the helper agents you started, then show what is still running. | `formation_stop_agents` | nothing |
+| Put a member's helper agents on hold, or lift the hold. While held, that member's helper agents take no further action; the member itself keeps working. Only the lead can, from its own session. | `formation_hold_member` | `member_id`; optional `lift` (true to lift) |
 
 When you mark a wait with `formation_wait`: Name what you need; never put a password, key or other secret in it, because every member can read it.
 

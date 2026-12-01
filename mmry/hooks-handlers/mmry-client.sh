@@ -2460,6 +2460,27 @@ mmry_clear_formation_member_waiting() {
         "/api/formations/${formation_id}/members/${member_id}/waiting?sessionId=$(_mmry_urlencode "$session_id")"
 }
 
+mmry_hold_formation_member() {
+    # Usage: mmry_hold_formation_member FORMATION_ID MEMBER_ID SESSION_ID
+    #
+    # #34465 (DD-218 in MMRY-AI/mmry). The lead holds a member's helper agents. Only the lead, from its own
+    # session, is allowed: the server decides, and refuses anybody else with its own sentence. The server
+    # records the hold and writes the member the fixed HOLD notice, which that member's formation-check.sh
+    # turns into its local hold. Answers the member's roster entry, with heldSince.
+    local formation_id="$1" member_id="$2" session_id="$3"
+    _mmry_request PUT "/api/formations/${formation_id}/members/${member_id}/hold" "$(_mmry_build_json "sessionId" "$session_id")"
+}
+
+mmry_lift_formation_member_hold() {
+    # Usage: mmry_lift_formation_member_hold FORMATION_ID MEMBER_ID SESSION_ID
+    #
+    # #34465. The lead lifts the hold, and the member is sent the fixed HOLD LIFTED notice. A lift with no
+    # hold is answered without change.
+    local formation_id="$1" member_id="$2" session_id="$3"
+    _mmry_request DELETE \
+        "/api/formations/${formation_id}/members/${member_id}/hold?sessionId=$(_mmry_urlencode "$session_id")"
+}
+
 # #34433 (DD-216 in MMRY-AI/mmry). Work waiting on the person. A member or the lead, from its own session,
 # marks its work as waiting on the person with what it needs (201 with the wait's number); the member that set
 # it, from its own session, or the lead clears it by number (204). The server cleans the need, owns its
