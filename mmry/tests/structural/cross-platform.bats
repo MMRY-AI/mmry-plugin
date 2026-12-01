@@ -81,15 +81,26 @@ load '../helpers/test-helper'
 
 @test "hooks.json guard-based hooks use existence check pattern" {
     local hooks_file="$PLUGIN_ROOT/hooks/hooks.json"
-    # Stop, PreCompact, PostToolUse use bash -c with guard pattern:
-    #   bash -c "[ -f ... ] && bash ... || true"
-    # This is intentional — these hooks must be resilient when the stable copy isn't installed yet
+    # Stop, PreCompact, PostToolUse use bash -c with an existence check on the guard, so they stay
+    # quiet when the stable copy isn't installed yet.
+    #
+    # This test used to require '|| true' on all three, and that pinned the defect (#34973): stop-check
+    # and plan-accepted-check deliver by exiting 2, and '|| true' turned the 2 into 0, so Claude Code
+    # only logged them. Those two now pass 2 through and map any other failure to 0. PreCompact keeps
+    # '|| true' on purpose: exit 2 there blocks compaction and reaches no model. The behaviour is proven
+    # by running each registration in structural/hooks-registered-delivery.bats; this is the shape.
     for hook in Stop PreCompact PostToolUse; do
         local cmd
         cmd="$(grep -A10 "\"$hook\"" "$hooks_file" | grep '"command"')"
-        [[ "$cmd" == *'bash -c'* ]]
-        [[ "$cmd" == *'hook-guard.sh'* ]]
-        [[ "$cmd" == *'|| true'* ]]
+        [[ "$cmd" == *'bash -c'* ]] || return 1
+        [[ "$cmd" == *'hook-guard.sh'* ]] || return 1
+        [[ "$cmd" == *'[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ]'* ]] || return 1
+        if [[ "$hook" == "PreCompact" ]]; then
+            [[ "$cmd" == *'|| true'* ]] || return 1
+        else
+            [[ "$cmd" != *'|| true'* ]] || { echo "$hook swallows its handler's exit 2: $cmd"; return 1; }
+            [[ "$cmd" == *'-eq 2 ] && exit 2; exit 0'* ]] || { echo "$hook does not pass exit 2 through: $cmd"; return 1; }
+        fi
     done
 }
 
