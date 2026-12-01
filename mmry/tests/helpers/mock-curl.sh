@@ -36,6 +36,7 @@ while (( i < ${#args[@]} )); do
         -w) (( i++ )); WRITE_OUT="${args[$i]}" ;;
         -s|-S) ;; # silent flags, ignore
         -H) (( i++ )) ;; # headers, skip
+        -D|--dump-header) (( i++ )) ;; # response-header file (#34828: _mmry_request reads Retry-After from it), skip
         --connect-timeout|--max-time) (( i++ )) ;; # timeouts, skip
         -*) ;; # other flags, ignore
         *)
