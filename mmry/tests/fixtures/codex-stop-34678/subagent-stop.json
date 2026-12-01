@@ -1,0 +1,8 @@
+# PROVISIONAL: replace with the payload captured in the 1.39 Codex session, STEP B9b
+# Built, not captured, from Codex's own hook input schema at tag rust-v0.171.0 (commit 295eca93394bb83a6ec8e0841033f3997f97fcbd):
+#   https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs
+#   SubagentStopCommandInput: session_id, turn_id, transcript_path, agent_transcript_path, cwd,
+#   hook_event_name, model, permission_mode, stop_hook_active, agent_id, agent_type, last_assistant_message.
+#   A sub-agent's turn end: agent_id present, and the PARENT's session_id (Codex hooks documentation).
+# To swap: replace this whole file with the captured sub-agent SubagentStop payload (one JSON object).
+{"session_id":"0199d0a4-7c2e-7b51-9f3e-346780c0de1d","turn_id":"0199d0a4-8a11-7c02-a3b4-346780000002","transcript_path":null,"agent_transcript_path":null,"cwd":"/work/p34678","hook_event_name":"SubagentStop","model":"gpt-5","permission_mode":"default","stop_hook_active":false,"agent_id":"019a0001-helper-34678","agent_type":"worker","last_assistant_message":"done"}

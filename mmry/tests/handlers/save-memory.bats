@@ -94,6 +94,40 @@ setup() {
     [[ "$output" == *"Error"* ]]
 }
 
+# --- #34931: the AI step could not process the save ---------------------------
+# The API answers 503 with code ai_processing_unavailable and one approved sentence when the AI step
+# could not run, so nothing was saved. The save prints that sentence, not a raw HTTP error, and exits
+# 1, on Claude Code and on Codex (whose MMRY tool runs this same script with --source codex).
+
+AI_UNAVAILABLE_BODY='{"error":"MMRY AI could not process this memory right now, so nothing was saved. Try again in a few minutes.","message":"MMRY AI could not process this memory right now, so nothing was saved. Try again in a few minutes.","stored":0,"code":"ai_processing_unavailable"}'
+
+@test "save-memory: a save the AI step could not process says nothing was saved and exits 1 (#34931)" {
+    export MOCK_CURL_HTTP_CODE="503"
+    export MOCK_CURL_RESPONSE="$AI_UNAVAILABLE_BODY"
+    run bash "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" --context "anything"
+    [[ "$status" -eq 1 ]] || return 1
+    [[ "$output" == *"so nothing was saved. Try again in a few minutes."* ]] || return 1
+    [[ "$output" != *"Error (HTTP 503)"* ]] || return 1
+    [[ "$output" != *"$SAVE_SUCCESS_PATTERN"* ]]
+}
+
+@test "save-memory: the same answer on Codex prints the same sentence (#34931)" {
+    export MOCK_CURL_HTTP_CODE="503"
+    export MOCK_CURL_RESPONSE="$AI_UNAVAILABLE_BODY"
+    MMRY_HOST=codex run bash "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" --context "anything" --source codex
+    [[ "$status" -eq 1 ]] || return 1
+    [[ "$output" == *"so nothing was saved. Try again in a few minutes."* ]] || return 1
+    [[ "$output" != *"Error (HTTP 503)"* ]]
+}
+
+@test "save-memory: any other 503 is still reported as an error (#34931 control)" {
+    export MOCK_CURL_HTTP_CODE="503"
+    export MOCK_CURL_RESPONSE='{"error":"Service Unavailable"}'
+    run bash "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" --context "anything"
+    [[ "$status" -eq 1 ]] || return 1
+    [[ "$output" == *"Error (HTTP 503)"* ]]
+}
+
 # --- Visibility / permission group ------------------------------------------
 
 @test "save-memory: accepts --visibility private" {

@@ -119,7 +119,15 @@ def mmry_availability_suffix:
     | if $w == null then ""
       else ((.availabilitySince // null) | if . == null then null else mmry_iso_epoch end) as $t
         | (if $t == null then null else (((now - $t) / 60) | floor) end) as $m
-        | "  Availability: " + $w
+        # 34465 (DD-218): cmo-mmry H15, on hold beside the word while the lead holds the helpers of the
+        # member (heldSince set), as in Availability: working, on hold, for 3 minutes. The same text as
+        # MMRY_HOLD_ROSTER_SUFFIX below; formation-agent-hold.bats AH-38 pins it. The 1E refinement:
+        # a held member that is idle and ready reads "idle, on hold", because a held member is not
+        # offered queued work, so "ready" would mislead (AH-42). Every other word keeps itself.
+        | ((.heldSince // null) != null) as $held
+        | "  Availability: "
+          + (if $held and $w == "idle and ready" then "idle" else $w end)
+          + (if $held then ", on hold" else "" end)
           + (if $m == null or $m < 1 then "" else ", for " + ($m | mmry_duration_words) end)
           + "."
       end;
@@ -202,3 +210,61 @@ def mmry_progress_suffix:
     elif (.minutesSinceProgress | mmry_whole_minutes) then "  (last progress " + mmry_minutes_words(.minutesSinceProgress) + " ago)"
     else "" end;
 '
+
+# ---- #34465 (DD-218 in MMRY-AI/mmry): HOLDING THE HELPER AGENTS A MEMBER STARTED ------------------
+#
+# cmo-mmry's lines H1 to H16 (v1.39/wording-drafts-queue-cmo.md, section 34465), held once, byte for
+# byte. formation-hold.sh prints them, the command page and the Codex skill quote the help lines, and
+# tests/handlers/formation-agent-hold.bats pins every one. H12 and H13 are FIXED NOTICE TEXT: the
+# service writes them (sql/lib/Migration115.ps1 in MMRY-AI/mmry) and formation-check.sh recognises
+# them only as the service's own line directed to this session, never in a member's message.
+#
+# Shape (b), wait-while-held, is the Claude Code behaviour: H5 and H6. Shape (a), refuse-every-call,
+# uses H5a and H6a, and is chosen on Codex only, by MMRY_HOLD_CODEX_MODE in formation-hold.sh, once the
+# Codex probe (v1.39/codex-probe-34465-E.md) has measured which shape Codex supports.
+MMRY_HOLD_HELP_HOLD="Pause the helper agents you started. They take no further action until you resume them."
+MMRY_HOLD_HELP_RESUME="Let your paused helper agents continue."
+MMRY_HOLD_HELP_STOP="Stop the helper agents you started, then show what is still running."
+MMRY_HOLD_HELD="Held. Your helper agents take no further action until you resume them. You can keep working yourself."
+MMRY_HOLD_RESUMED="Resumed. Your helper agents can continue."
+MMRY_HOLD_RESUMED_A="Resumed. Helpers still running can continue. Any that ended while held have to be started again."
+# H20 (cmo-mmry, v1.39/wording-34465-hold-cmo.md, QA finding R3-1): printed by resume instead of H5 or
+# H5a when the hold is the lead's (marker owner lead; both takes H20b below). The marker is left as it is.
+MMRY_HOLD_RESUMED_LEAD_KEEPS="The lead put you on hold, so the hold stays until the lead lifts it. Nothing was changed."
+# H20b (cmo-mmry, round 6): printed by resume instead of H20 when the owner is both (the lead holds it
+# and so does the member). The marker stays as it is. Same on Claude Code and Codex.
+MMRY_HOLD_RESUMED_BOTH_KEEPS="The lead put you on hold, so the hold stays until the lead lifts it. Your own hold stays too, so resume again after the lead lifts it. Nothing was changed."
+# H22 (cmo-mmry, round 6): printed by formation-check.sh after the server's HOLD LIFTED notice (H13) only
+# when the marker goes from both to self, because H13's "can continue" is then untrue. The resume
+# command sits between prefix and suffix, from mmry_host_formation_ref resume, so each host gets its own.
+MMRY_HOLD_LIFTED_OWN_PREFIX="Your own hold is still on, so your helper agents stay paused until you resume them with "
+MMRY_HOLD_LIFTED_OWN_SUFFIX="."
+MMRY_HOLD_REFUSAL="This step was not run because the member that started you has paused its helpers. Wait, and try again after the pause is lifted."
+MMRY_HOLD_REFUSAL_A="This step was not run because the member that started you has paused its helpers. Stop here and report what you have done so far."
+# H7: {list} is the running entries of the Stop payload's background_tasks, joined with ", ".
+MMRY_HOLD_STILL_RUNNING_PREFIX="Your helper agents were asked to stop. Still running: "
+MMRY_HOLD_NONE_RUNNING="None of your helper agents are running."
+MMRY_HOLD_CANNOT_STOP="Your helper agents could not be stopped from here. Type /tasks in this window to stop them."
+# H9-Codex (1E), printed after H4 by stop-agents on Codex until the probe measures how Codex stops
+# sub-agents (M6). It names the limit, as Seat E's J-019@codex line requires.
+MMRY_HOLD_CODEX_CANNOT_STOP="MMRY AI cannot stop your helper agents from here in Codex. Stop any that should not finish in the Codex window."
+MMRY_HOLD_HELP_LEAD_HOLD="Put a member's helper agents on hold until you lift it. Only the lead can."
+MMRY_HOLD_HELP_LEAD_LIFT="Lift the hold so that member's helper agents can continue."
+# H11: {member} is the member's cleaned display name, or "Member <id>" when it has none. The held line is
+# cmo-mmry's F5 (v1.39/wording-34465-hold-cmo.md): it says only what the lead's side knows, since the
+# member's plugin applies the hold on its next check. The lifted line is unchanged.
+MMRY_HOLD_LEAD_HELD_SUFFIX=" is on hold until you lift it. It is told on its next check, and the roster shows it as on hold."
+MMRY_HOLD_LEAD_LIFTED_PREFIX="Hold lifted. "
+MMRY_HOLD_LEAD_LIFTED_SUFFIX="'s helper agents can continue."
+# H17 (1E): a lift when the member is not held (the service answers outcome NotHeld), instead of H11's
+# lifted line. {member} as in H11.
+MMRY_HOLD_LEAD_NOT_HELD_SUFFIX=" is not on hold, so there was nothing to lift."
+MMRY_HOLD_NOTICE_HOLD="HOLD. The lead has paused your helper agents. They take no further action until the lead lifts the hold. Carry on with your own work and report to the lead."
+MMRY_HOLD_NOTICE_LIFT="HOLD LIFTED. The lead has lifted the hold. Your helper agents can continue."
+MMRY_HOLD_NOT_LEAD="Only the lead of this Formation, from its own session, can hold a member. Nothing was changed."
+MMRY_HOLD_ROSTER_SUFFIX="on hold"
+
+# NOT CMO COPY YET (handback-34465-A-leadhold.md lists it for cmo-mmry): the instruction stop-agents
+# gives the MEMBER'S MODEL on Claude Code. It names the tool, never says anything has stopped, and
+# hands over H9 for the case it cannot act on. The person sees H7, H8 or H9 when the turn ends.
+MMRY_HOLD_STOP_INSTRUCTION="Your helper agents are on hold. Now stop each helper agent you started that is still running, with the TaskStop tool. If you have no TaskStop tool, do not say they stopped; tell the person: ${MMRY_HOLD_CANNOT_STOP} What is still running is shown when this turn ends."

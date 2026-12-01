@@ -453,6 +453,13 @@ _codex_tree() {
                     grep -q "\`${t}\`" "$skill" || missing="${missing} ${t}(tool)"
                 done
                 ! grep -q "formation-wait.sh" "$skill" || missing="${missing} wait(script-named)" ;;
+            # #34465: hold is four tools: formation_hold, formation_resume, formation_stop_agents, and the
+            # lead's formation_hold_member (one script, formation-hold.sh, serves all four).
+            hold)
+                for v in hold resume stop_agents hold_member; do
+                    grep -q "\`formation_${v}\`" "$skill" || missing="${missing} ${v}(tool)"
+                done
+                ! grep -q "formation-hold.sh" "$skill" || missing="${missing} hold(script-named)" ;;
             *)
                 grep -q "formation-${op}.sh" "$skill" || missing="${missing} ${op}" ;;
         esac

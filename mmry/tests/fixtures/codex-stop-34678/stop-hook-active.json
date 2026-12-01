@@ -1,0 +1,6 @@
+# PROVISIONAL: replace with the payload captured in the 1.39 Codex session, STEP B9b
+# Built, not captured, from Codex's own hook input schema at tag rust-v0.171.0 (commit 295eca93394bb83a6ec8e0841033f3997f97fcbd):
+#   https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs
+#   StopCommandInput with stop_hook_active true: the Stop that ends a turn a Stop hook continued.
+# To swap: replace this whole file with the captured main-thread Stop payload whose stop_hook_active is true.
+{"session_id":"0199d0a4-7c2e-7b51-9f3e-346780c0de1d","turn_id":"0199d0a4-8a11-7c02-a3b4-346780000003","transcript_path":null,"cwd":"/work/p34678","hook_event_name":"Stop","model":"gpt-5","permission_mode":"default","stop_hook_active":true,"last_assistant_message":"two"}

@@ -597,12 +597,32 @@ _fc_tool_marker=""
 # events never reach here (they leave at the agent test above). SubagentStop is not the member's own turn
 # ending. KNOWN LIMIT: the Stop runtime is backgrounded, so a prompt typed in the second or so before this
 # Stop's watch removes the marker is not seen by that watch; the next Stop's handover ends it, and the take
-# still needs the piece offered to the member (migration 109). Codex and the connector never send idle=1.
+# still needs the piece offered to the member (migration 109). Codex sends idle=1 once, from the main
+# thread's Stop (CODEX'S ONE-SHOT IDLE CHECK, #34678, #34906); the connector reports it with idle on
+# mmry_formation_progress (#34906), not through this script.
 _fc_idle_check=""
 if [[ "$mode" == "rearm" ]] || [[ "$mode" == "idle" && "$hook_event" != "SubagentStop" ]]; then
     _fc_idle_check=1
 fi
 _fc_idle_q=""
+
+# CODEX'S ONE-SHOT IDLE CHECK (#34678, DD-209; HELD until the 1.39 Codex session's STEP B9b passes). Codex has
+# no asyncRewake, so no idle watch: its main-thread Stop (StopCommandInput, codex-rs hooks/src/schema.rs at
+# rust-v0.171.0: no agent_id; a sub-agent's turn end is SubagentStop) runs this check ONCE, synchronously, on
+# its registration's budget, and that check is the one Codex check that says idle=1. It shows nothing and marks
+# nothing: codex-hook.sh discards the exit code and a Codex Stop hook's exit 2 is reported Failed and delivers
+# nothing (measured, codex-hook.sh), so what it finds, an offer included, is shown by the next prompt or tool
+# check. A Stop with stop_hook_active true ends a turn a Stop hook continued, so it asks nothing (no loop).
+# Pattern match on the payload, no process: in a JSON string a quote is escaped, so no text can fake the key.
+_fc_codex_stop=""
+if [[ "$mode" == "idle" && "$hook_event" == "Stop" ]]; then
+    _mmry_host_resolve
+    if [[ "$_MMRY_HOST_V" == "codex" ]]; then
+        _fc_re_sha='"stop_hook_active"[[:space:]]*:[[:space:]]*true'
+        [[ "${payload:-}" =~ $_fc_re_sha ]] && exit 0
+        _fc_codex_stop=1
+    fi
+fi
 
 # ---- 1. Are we in a formation at all? One file test, then out. Key state by the resolved id. ----
 # IN-PROCESS (#31746). This was `bash formation-state.sh get`, and so was the last-seen read inside
@@ -666,6 +686,46 @@ case "$mode" in
     prompt|start) _fc_budget=15; _fc_request=6 ;;
     tool)         _fc_budget=15; _fc_request=3 ;;
 esac
+# #34678: Codex's one-shot Stop check. It holds the end of the member's turn, so its request is as short as
+# the after-tool check's. It runs first in the one Codex Stop handler (codex-hook.sh formation-check
+# --then-helper-reconcile, registered at 35 seconds); the helper reconcile runs AFTER it, in the same hook, so
+# its clear can never reach the service before this idle=1.
+#
+# #34906: ITS DEADLINE IS 27 SECONDS FROM THE HOOK'S LAUNCH, not 15 - 4 = 11 on this shell's own clock. The 11
+# was #31746's Claude Code arithmetic, right while this check had its own 15-second registration (#34678 round
+# 1) and kept when round 2 made the handler 35 seconds. On a loaded Windows host one process start took 6.5
+# to 9.6 seconds (handback-34906-flaky-C.md), so a Stop whose preparation stalled once reached the request
+# with under a second left and asked nothing: no idle=1, so no queued work offered that turn. The 35 seconds,
+# from the moment Codex starts codex-hook.cmd:
+#   27  everything up to the deadline: the launch (cmd, finding Git's bash, codex-hook.sh), this check's
+#       preparation, and its request, which always ends by the deadline (_fc_limit_request)
+#    4  _fc_reserve: this check's own tail after the deadline (the reply read, the mutex released, the exit)
+#    4  codex-hook.sh's reserve for the reconcile's start and exit: it hands the reconcile 35 - 4 - elapsed,
+#       and with under 17 left the reconcile sends nothing and leaves clear:pending for the next Stop
+# The launch is taken off from codex-hook.cmd's MMRY_CODEX_HOOK_STARTED, by bash's own clock, as codex-hook.sh
+# does for the reconcile; unknown (the sh form, or a bash with no printf clock) is 0, where the launch is a
+# shell start. A ceiling, never a wait: a check that is ready at 2 seconds asks at 2 seconds, and leaves the
+# reconcile the rest exactly as before.
+if [[ -n "$_fc_codex_stop" ]]; then
+    _fc_budget=$(( 35 - 4 )); _fc_request=3
+    _fc_launch=0
+    _fc_t0="${MMRY_CODEX_HOOK_STARTED:-}"; _fc_t0="${_fc_t0// /}"; _fc_t0="${_fc_t0%%[.,]*}"
+    _fc_re_t0='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
+    if [[ "$_fc_t0" =~ $_fc_re_t0 ]]; then
+        _fc_t0s=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} ))
+        _fc_now=""
+        printf -v _fc_now '%(%H:%M:%S)T' -1 2>/dev/null || _fc_now=""
+        if [[ "$_fc_now" =~ $_fc_re_t0 ]]; then
+            _fc_launch=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} - _fc_t0s ))
+            (( _fc_launch >= 0 )) || _fc_launch=$(( _fc_launch + 86400 ))
+            (( _fc_launch <= 120 )) || _fc_launch=0
+            # Only what came before this shell's clock started; SECONDS already counts the rest.
+            (( _fc_launch >= SECONDS )) && _fc_launch=$(( _fc_launch - SECONDS )) || _fc_launch=0
+        fi
+    fi
+    _fc_budget=$(( _fc_budget - _fc_launch ))
+    (( _fc_budget > _fc_reserve )) || _fc_budget=$(( _fc_reserve + 1 ))
+fi
 _fc_deadline=$(( _fc_budget - _fc_reserve ))
 
 # True while this check may still show something. Always true for a mode with no deadline.
@@ -685,6 +745,13 @@ _fc_limit_request() {
     (( left < MMRY_HTTP_MAX_TIME )) && MMRY_HTTP_MAX_TIME=$left
     MMRY_HTTP_CONNECT_TIMEOUT=3
     (( MMRY_HTTP_CONNECT_TIMEOUT > MMRY_HTTP_MAX_TIME )) && MMRY_HTTP_CONNECT_TIMEOUT=$MMRY_HTTP_MAX_TIME
+    # #34828: the client may wait on a 429's Retry-After and send the request once more, so the wait
+    # and BOTH requests must fit before the deadline: cap + 2 x max_time <= left, never above the
+    # client's default of 10, and 0 (wait for nothing) when they cannot. Not exported, like the two
+    # limits above, so nothing this check starts inherits it.
+    MMRY_RETRY_AFTER_MAX=$(( left - 2 * MMRY_HTTP_MAX_TIME ))
+    (( MMRY_RETRY_AFTER_MAX < 0 )) && MMRY_RETRY_AFTER_MAX=0
+    (( MMRY_RETRY_AFTER_MAX > 10 )) && MMRY_RETRY_AFTER_MAX=10
     return 0
 }
 
@@ -1023,7 +1090,8 @@ _poll_once() {
         # membership, so this watch and every later hook ask nothing more. Say the server's sentence
         # once, through this runtime's own channel, as a block with nothing marked seen.
         if [[ -n "${MMRY_FORMATION_UPGRADE_REFUSED:-}" ]]; then
-            rm -f "${MMRY_FS_PATH:-}" 2>/dev/null || true
+            # #34678: Codex's one-shot Stop check cannot say it, so it keeps the membership for the next check.
+            [[ -n "$_fc_codex_stop" ]] || rm -f "${MMRY_FS_PATH:-}" 2>/dev/null || true
             FORMATION_BLOCK="$MMRY_FORMATION_UPGRADE_TEXT"
             FORMATION_NEWEST=""
             return 0
@@ -1095,6 +1163,10 @@ _poll_once() {
     # the background. The sentence is held in lib-formation-prompts.sh and is passed to jq only on
     # Claude Code: on Codex it stays empty and nothing is added. The notice is the service's own
     # line (no sender), addressed to this session, and starts with the words below; a test pins them.
+    # #34465 (DD-218): the HOLD and HOLD LIFTED notices this session recognises, held once in
+    # lib-formation-prompts.sh, on both hosts.
+    # shellcheck source=/dev/null
+    source "${HANDLER_DIR}/lib-formation-prompts.sh" 2>/dev/null || true
     local bg_sentence="" assign_start="ASSIGNMENT. The formation lead has set what this session is working on."
     _mmry_host_resolve
     if [[ "$_MMRY_HOST_V" != "codex" ]]; then
@@ -1136,7 +1208,7 @@ _poll_once() {
         # shellcheck source=/dev/null
         source "${HANDLER_DIR}/lib-waiting-actions.sh" 2>/dev/null || true
     fi
-    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work=""
+    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work="" holdact=""
     {
         IFS= read -r -d '' count || true
         IFS= read -r -d '' directed_count || true
@@ -1148,7 +1220,8 @@ _poll_once() {
         IFS= read -r -d '' wlines || true
         IFS= read -r -d '' person || true
         IFS= read -r -d '' work || true
-    } < <("$MMRY_JQ" -j --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
+        IFS= read -r -d '' holdact || true
+    } < <("$MMRY_JQ" -j --arg hn "${MMRY_HOLD_NOTICE_HOLD:-}" --arg ln "${MMRY_HOLD_NOTICE_LIFT:-}" --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
         def system: (.senderSessionID // null) == null and (.senderUserID // null) == null;
         def away: (.sentWhileAway // false) == true;
         def body: (.content // .topic // "") | mmry_text_clean;
@@ -1212,7 +1285,9 @@ _poll_once() {
               ([ .[] | select(waitnote) | render ] | join("\n")),
               (if $pon != "" then ([ .[] | select(waitnote) | person ] + [ .[] | select(unreadnote) | uperson ]) | join("\n") else "" end),
               ([ .[] | select(worknote) | select((.recipientMemberID | type) == "number")
-                     | (.recipientMemberID | tostring) + " " + workno ] | last // "")
+                     | (.recipientMemberID | tostring) + " " + workno ] | last // ""),
+              ([ .[] | select(system and (.recipientMemberID // null) != null and (away | not)) | cbody
+                 | if $hn != "" and . == $hn then "hold" elif $ln != "" and . == $ln then "lift" else empty end ] | last // "")
             ] | map(gsub("\u0000"; "") + "\u0000") | .[]
         else empty end' <<< "$MMRY_RESPONSE" 2>/dev/null)
 
@@ -1232,6 +1307,13 @@ _poll_once() {
     if [[ -z "$lines" && -z "$wlines" ]]; then
         _release_mutex; return 1
     fi
+    # #34465 (DD-218): THE LEAD'S HOLD REACHES THIS SESSION'S HELPERS. The service writes the fixed HOLD
+    # or HOLD LIFTED notice (cmo-mmry H12, H13) as its own line (no sender) directed to this session; the
+    # jq pass above names the last of them in this batch, and only an exact match of the whole line. A
+    # member typing the same words has a sender and is never read for it; a broadcast has no recipient.
+    _fc_hold_own_kept=0
+    _fc_apply_hold "$holdact"
+    [[ "$_fc_hold_own_kept" != 1 ]] || _fc_lift_note
 
     # Whether to print the directed-message guidance at all. Printing it every time would train the
     # model to skim past it, and most batches contain no directed message.
@@ -1436,10 +1518,63 @@ _idle_sleep() {
 # formation ended. The local record would otherwise outlive the membership and keep the hooks' gate
 # open for this session. Only a record that still names the formation the service was asked about
 # is removed: a session that joined another formation while the question was in flight keeps that.
+# THE HOLD MARKER (#34465, DD-218 in MMRY-AI/mmry): .mmry-hold-<session>, read by formation-hold.sh's
+# PreToolUse gate. "hold" writes it as the lead's; on a member already holding its own helpers it
+# writes both, so the member's resume cannot end the lead's hold (QA finding R3-1) and the lead's lift
+# does not undo the member's own (AH-36). "lift" removes lead, and turns both back into self.
+# Builtins and one rm; the id is used in a file name only when it is a plain one.
+_fc_hold_marker() {
+    case "${session_id:-}" in ""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) return 1 ;; esac
+    _fc_hm="${TMPDIR:-/tmp}/.mmry-hold-${session_id}"
+}
+_fc_apply_hold() {
+    [[ "${1:-}" == "hold" || "${1:-}" == "lift" ]] || return 0
+    _fc_hold_marker || return 0
+    local who=""
+    [[ -f "$_fc_hm" ]] && { IFS= read -r who < "$_fc_hm" || true; }
+    who="${who%$'\r'}"
+    if [[ "$1" == "hold" ]]; then
+        case "$who" in
+            self|both) printf 'both\n' > "$_fc_hm" 2>/dev/null || true ;;
+            *)         printf 'lead\n' > "$_fc_hm" 2>/dev/null || true ;;
+        esac
+    elif [[ "$who" == "lead" ]]; then
+        rm -f "$_fc_hm" 2>/dev/null || true
+    elif [[ "$who" == "both" ]]; then
+        printf 'self\n' > "$_fc_hm" 2>/dev/null || true
+        _fc_hold_own_kept=1
+    fi
+    return 0
+}
+
+# H22 (cmo-mmry, round 6, wording-34465-hold-cmo.md): THE LEAD'S LIFT LEFT THE MEMBER'S OWN HOLD. When
+# HOLD LIFTED turned both into self, the server's H13 ("Your helper agents can continue.") is untrue for
+# this member, so the plugin's line follows it, directly under the notice, with this host's own resume
+# command. Only the service's own directed line is matched (a member's line carries a sender), the last
+# one, as _fc_apply_hold acted on the last. Never printed on any other change.
+_fc_lift_note() {
+    [[ -n "${MMRY_HOLD_NOTICE_LIFT:-}" && -n "${MMRY_HOLD_LIFTED_OWN_PREFIX:-}" ]] || return 0
+    local nl=$'\n' needle="  [MMRY] DIRECTED TO YOU: ${MMRY_HOLD_NOTICE_LIFT}" note all pre post rebuilt
+    note="  ${MMRY_HOLD_LIFTED_OWN_PREFIX}$(mmry_host_formation_ref resume)${MMRY_HOLD_LIFTED_OWN_SUFFIX:-}"
+    all="${nl}${lines}${nl}"
+    if [[ "$all" != *"${nl}${needle}${nl}"* ]]; then
+        lines+="${nl}${note}"
+        return 0
+    fi
+    pre="${all%"${nl}${needle}${nl}"*}"
+    post="${all:$(( ${#pre} + ${#needle} + 2 ))}"
+    rebuilt="${pre}${nl}${needle}${nl}${note}${nl}${post}"
+    rebuilt="${rebuilt#"${nl}"}"
+    lines="${rebuilt%"${nl}"}"
+    return 0
+}
+
 _fc_forget_membership() {
     mmry_formation_state_read "$session_id" || return 0
     [[ "$MMRY_FS_FORMATION" == "$formation_id" ]] || return 0
     rm -f "$MMRY_FS_PATH" 2>/dev/null || true
+    # #34465: the membership is over, so is any hold on this session's helpers.
+    if _fc_hold_marker; then rm -f "$_fc_hm" "${TMPDIR:-/tmp}/.mmry-holdstop-${session_id}" 2>/dev/null || true; fi
     return 0
 }
 
@@ -1640,9 +1775,9 @@ case "$mode" in
         # Sync), so its exit 2 is discarded.
         #
         # A synchronous poller would therefore not deliver anything AND would hold the end of every
-        # turn open for up to four minutes. hooks/codex-hooks.json does not register this handler on
-        # Stop for that reason; this guard is the second line of defence, for a customer or a test
-        # that registers it by hand.
+        # turn open for up to four minutes. So no Codex Stop starts a watch: since #34678 hooks/codex-hooks.json
+        # registers this handler on Stop for ONE synchronous idle=1 check that shows nothing (CODEX'S ONE-SHOT
+        # IDLE CHECK, above), and this guard keeps every other Codex idle-mode run to one pass.
         #
         # What Codex DOES support on Stop is one synchronous pass: events/stop.rs line 343 takes
         # exit 2 with non-empty stderr and makes it the continuation prompt. So a message that is
@@ -1658,6 +1793,15 @@ case "$mode" in
         if [[ "$(mmry_host)" == "codex" ]]; then
             # Codex registers no after-compaction re-arm and has no idle watch to start again.
             [[ "$mode" == "rearm" ]] && exit 0
+            # #34678: the main-thread Stop's one-shot idle=1 check (CODEX'S ONE-SHOT IDLE CHECK, above). Nothing
+            # is shown or marked, and the membership is kept on an upgrade refusal (_MMRY_FORMATION_KEEP_STATE,
+            # mmry-client.sh), so the next prompt or tool check shows the batch or says the sentence.
+            if [[ -n "$_fc_codex_stop" ]]; then
+                _MMRY_FORMATION_KEEP_STATE=1
+                _poll_once || exit 0
+                _release_mutex
+                exit 0
+            fi
             _poll_once || exit 0
             printf '%s\n' "$FORMATION_BLOCK" >&2 || exit 0
             _mark_shown

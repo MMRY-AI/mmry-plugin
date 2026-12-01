@@ -144,6 +144,32 @@ if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Temp\.mmry-waiting-*" set "MMRY
 :wgate_decide
 if not defined MMRY_WAITING exit /b 0
 :after_waiting_gate
+rem THE HOLD GATE (#34465, DD-218 in MMRY-AI/mmry). formation-hold is registered on Codex PreToolUse,
+rem which runs before EVERY tool call of every person, and on SessionStart. It has work only while a hold
+rem marker (.mmry-hold-<session>) or a stop request (.mmry-holdstop-<session>) exists, which
+rem formation-hold.sh and formation-check.sh write to ${TMPDIR:-/tmp}, the folder the waiting gate above
+rem reads. Without one this exits here: builtins only, no where.exe, no reg.exe, no bash, no payload read.
+if /i not "%~1"=="formation-hold" goto :after_hold_gate
+set "MMRY_HELD="
+if not defined TMPDIR goto :hgate_usertemp
+set "MMRY_GATE_DIR=%TMPDIR%"
+set "MMRY_GATE_ABS="
+if "%MMRY_GATE_DIR:~1,1%"==":" set "MMRY_GATE_ABS=1"
+if "%MMRY_GATE_DIR:~0,2%"=="\\" set "MMRY_GATE_ABS=1"
+if not defined MMRY_GATE_ABS goto :after_hold_gate
+if exist "%MMRY_GATE_DIR%\.mmry-hold-*" set "MMRY_HELD=1"
+if exist "%MMRY_GATE_DIR%\.mmry-holdstop-*" set "MMRY_HELD=1"
+goto :hgate_decide
+:hgate_usertemp
+if defined TEMP if exist "%TEMP%\.mmry-hold-*" set "MMRY_HELD=1"
+if defined TEMP if exist "%TEMP%\.mmry-holdstop-*" set "MMRY_HELD=1"
+if defined TMP if exist "%TMP%\.mmry-hold-*" set "MMRY_HELD=1"
+if defined TMP if exist "%TMP%\.mmry-holdstop-*" set "MMRY_HELD=1"
+if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Temp\.mmry-hold-*" set "MMRY_HELD=1"
+if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Temp\.mmry-holdstop-*" set "MMRY_HELD=1"
+:hgate_decide
+if not defined MMRY_HELD exit /b 0
+:after_hold_gate
 
 rem THE HELPERS GATE (#34678 QA round 1). formation-helper stop (SubagentStop) and reconcile (the
 rem member's own Stop, every turn's end) have work only while this session keeps a helpers file
