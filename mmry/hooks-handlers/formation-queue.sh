@@ -15,8 +15,10 @@
 #
 # Usage: formation-queue.sh add "<description>" [--host codex|claude-code]
 #        formation-queue.sh list
-#        formation-queue.sh take <pieceId>
-#        formation-queue.sh decline <pieceId>
+#        formation-queue.sh take <piece>
+#        formation-queue.sh decline <piece>
+#        formation-queue.sh withdraw <piece>   (#34680: the lead takes a piece off the queue; a holder is told)
+#        formation-queue.sh done <piece>       (#34680: the lead marks a piece done; a holder is told)
 set -euo pipefail
 
 HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,11 +33,11 @@ verb="${1:-}"
 shift || true
 
 usage() {
-    echo "Usage: $(mmry_host_formation_ref queue add '"<description>" [--host codex|claude-code]') | $(mmry_host_formation_ref queue list) | $(mmry_host_formation_ref queue take '<pieceId>') | $(mmry_host_formation_ref queue decline '<pieceId>')"
+    echo "Usage: $(mmry_host_formation_ref queue add '"<description>" [--host codex|claude-code]') | $(mmry_host_formation_ref queue list) | $(mmry_host_formation_ref queue take '<piece>') | $(mmry_host_formation_ref queue decline '<piece>') | $(mmry_host_formation_ref queue withdraw '<piece>') | $(mmry_host_formation_ref queue done '<piece>')"
 }
 
 case "$verb" in
-    add|list|take|decline) ;;
+    add|list|take|decline|withdraw|done) ;;
     *) usage; exit 1 ;;
 esac
 
@@ -53,7 +55,7 @@ case "$verb" in
         done
         if [[ -z "${description// /}" ]]; then usage; exit 1; fi
         ;;
-    take|decline)
+    take|decline|withdraw|done)
         piece_id="${1:-}"
         if ! [[ "$piece_id" =~ ^[1-9][0-9]*$ ]]; then
             echo "A piece id is a positive whole number from the offer or from $(mmry_host_formation_ref queue list). Nothing was changed."
@@ -94,6 +96,8 @@ case "$verb" in
     list)    mmry_get_formation_queue "$formation_id" "$session_id" && ok=1 || ok=0 ;;
     take)    mmry_take_formation_queue_piece "$formation_id" "$session_id" "$piece_id" && ok=1 || ok=0 ;;
     decline) mmry_decline_formation_queue_piece "$formation_id" "$session_id" "$piece_id" && ok=1 || ok=0 ;;
+    withdraw) mmry_withdraw_formation_queue_piece "$formation_id" "$session_id" "$piece_id" && ok=1 || ok=0 ;;
+    done)    mmry_done_formation_queue_piece "$formation_id" "$session_id" "$piece_id" && ok=1 || ok=0 ;;
 esac
 
 if (( ok == 0 )); then
@@ -135,12 +139,24 @@ case "$verb" in
         printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r 'def flat: gsub("[[:cntrl:]]"; " ");
             .pieces[] | [ (.id|tostring), (.description // "" | flat), (.host // "any" | flat), (.state // "queued" | flat),
             ((.takenByMemberId // "-")|tostring), (.takenByName // "-" | flat), (.takenAt // "-" | flat), ((.offeredToMemberId // "-")|tostring),
-            ((.returnedCount // 0)|tostring), (.lastReturnReason // "-" | flat) ] | map(if . == "" then "-" else . end) | @tsv' 2>/dev/null | tr -d '\r' |
-        while IFS=$'\t' read -r id desc phost pstate taker tname tat offered returned reason; do
+            ((.returnedCount // 0)|tostring), (.lastReturnReason // "-" | flat), (.closedText // "-" | flat) ] | map(if . == "" then "-" else . end) | @tsv' 2>/dev/null | tr -d '\r' |
+        while IFS=$'\t' read -r id desc phost pstate taker tname tat offered returned reason closed; do
             # Every field is sent non-empty ("-" for none), because read collapses adjacent tabs.
             [[ "$desc" == "-" ]] && desc=""; [[ "$tname" == "-" ]] && tname=""; [[ "$reason" == "-" ]] && reason=""
+            [[ "$closed" == "-" ]] && closed=""
             line="  piece ${id} >>> $(clean "$desc") <<<, host: ${phost}"
             case "$pstate" in
+                withdrawn|done)
+                    # #34680 (DD-210): the server's W10 line (who closed it and when), placed as cmo-mmry's C9
+                    # says: a lowercase fragment after a comma, like the open-piece lines. Lowered with tr, not
+                    # ${var,}, which macOS's bash 3.2 lacks.
+                    if [[ -n "$closed" ]]; then
+                        closed="$(clean "$closed")"
+                        line+=", $(printf '%s' "${closed:0:1}" | tr '[:upper:]' '[:lower:]')${closed:1}"
+                    else
+                        line+=", ${pstate}"
+                    fi
+                    ;;
                 taken)
                     line+=", taken by member ${taker}"
                     [[ -n "$tname" ]] && line+=" >>> $(clean "$tname") <<<"
@@ -156,11 +172,25 @@ case "$verb" in
         printf '%s\n' "$QUEUE_SAFETY_LINE"
         ;;
     take)
-        printf 'You took piece %s >>> %s <<<. It is now your assignment.\n%s\n' \
-            "$(field '.id')" "$(clean "$(field '.description')")" "$QUEUE_SAFETY_LINE"
+        # #34678 (DD-209): a member whose earlier work keeps running in its helper gets the server's
+        # confirmation (cmo-mmry's Q3) in place of "It is now your assignment."; it says so itself.
+        # Absent or null, the take reads exactly as before.
+        confirmation="$(clean "$(field '.confirmation')")"
+        if [[ -n "$confirmation" ]]; then
+            printf 'You took piece %s >>> %s <<<.\n%s\n%s\n' \
+                "$(field '.id')" "$(clean "$(field '.description')")" "$confirmation" "$QUEUE_SAFETY_LINE"
+        else
+            printf 'You took piece %s >>> %s <<<. It is now your assignment.\n%s\n' \
+                "$(field '.id')" "$(clean "$(field '.description')")" "$QUEUE_SAFETY_LINE"
+        fi
         ;;
     decline)
         printf 'You declined piece %s. It is back in the queue for the next member, and the lead has been told.\n' "$(field '.id')"
+        ;;
+    withdraw|done)
+        # #34680 (DD-210): the server's own answer (cmo-mmry's W3, W4 or W5), then the safety line, because W4
+        # names the holder with its typed name between >>> and <<<.
+        printf '%s\n%s\n' "$(clean "$(field '.confirmation')")" "$QUEUE_SAFETY_LINE"
         ;;
 esac
 exit 0

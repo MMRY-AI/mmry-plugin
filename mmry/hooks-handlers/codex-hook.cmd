@@ -99,6 +99,9 @@ rem hooks/codex-hooks.json carries the identical gate the formation-check entrie
 rem raise, formation-waiting with no second argument; any other formation-waiting entry keeps its own
 rem gate.
 if /i "%~1"=="formation-waiting" if "%~2"=="" goto :formation_gate
+rem #34678: the helper start (Codex SubagentStart) has work only for a Formation member, so it takes the
+rem same gate.
+if /i "%~1"=="formation-helper" if /i "%~2"=="start" goto :formation_gate
 if /i not "%~1"=="formation-check" goto :after_formation_gate
 :formation_gate
 set "MMRY_MEMBER="
@@ -141,6 +144,29 @@ if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Temp\.mmry-waiting-*" set "MMRY
 :wgate_decide
 if not defined MMRY_WAITING exit /b 0
 :after_waiting_gate
+
+rem THE HELPERS GATE (#34678 QA round 1). formation-helper stop (SubagentStop) and reconcile (the
+rem member's own Stop, every turn's end) have work only while this session keeps a helpers file
+rem (.mmry-helpers-<session>, written by formation-helper.sh to ${TMPDIR:-/tmp}). Builtins only, so a
+rem turn ending with no helpers file starts no process. The start is gated above as a Formation member.
+if /i not "%~1"=="formation-helper" goto :after_helpers_gate
+if /i "%~2"=="start" goto :after_helpers_gate
+set "MMRY_HELPERS="
+if not defined TMPDIR goto :hgate_usertemp
+set "MMRY_GATE_DIR=%TMPDIR%"
+set "MMRY_GATE_ABS="
+if "%MMRY_GATE_DIR:~1,1%"==":" set "MMRY_GATE_ABS=1"
+if "%MMRY_GATE_DIR:~0,2%"=="\\" set "MMRY_GATE_ABS=1"
+if not defined MMRY_GATE_ABS goto :after_helpers_gate
+if exist "%MMRY_GATE_DIR%\.mmry-helpers-*" set "MMRY_HELPERS=1"
+goto :hgate_decide
+:hgate_usertemp
+if defined TEMP if exist "%TEMP%\.mmry-helpers-*" set "MMRY_HELPERS=1"
+if defined TMP if exist "%TMP%\.mmry-helpers-*" set "MMRY_HELPERS=1"
+if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Temp\.mmry-helpers-*" set "MMRY_HELPERS=1"
+:hgate_decide
+if not defined MMRY_HELPERS exit /b 0
+:after_helpers_gate
 
 rem NEVER RUN A PROGRAM FROM THE CUSTOMER'S PROJECT FOLDER (#31245 QA rounds 9 and 10, security).
 rem Codex runs this hook with the customer's project as the current folder, and cmd.exe looks

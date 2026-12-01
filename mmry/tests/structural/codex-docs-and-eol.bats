@@ -422,8 +422,9 @@ _codex_tree() {
         # other handlers read and write, and check is the delivery hook. Neither is an operation
         # a customer performs, on either host - commands/formation.md names neither. waiting
         # (#33452) is a hook too: the Notification and PermissionRequest handler that tells the
-        # lead a member is waiting on a permission prompt. No customer runs it.
-        case "$op" in state|check|waiting) continue ;; esac
+        # lead a member is waiting on a permission prompt. No customer runs it. helper (#34678) is a
+        # hook too: SubagentStart and SubagentStop tell MMRY AI the member's work runs in a helper.
+        case "$op" in state|check|waiting|helper) continue ;; esac
         # #31743: an operation MMRY's tool server covers is documented as the TOOL, and its
         # script must not be there to be reached for first. The rest are documented as scripts.
         # #32270 added remove (formation_remove) to the tool server, and #31410 status
@@ -446,6 +447,12 @@ _codex_tree() {
             progress-limit)
                 grep -q "\`formation_progress_limit\`" "$skill" || missing="${missing} progress_limit(tool)"
                 ! grep -q "formation-progress-limit.sh" "$skill" || missing="${missing} progress-limit(script-named)" ;;
+            # #34433: a wait on the person is two tools, formation_wait and formation_wait_clear.
+            wait)
+                for t in formation_wait formation_wait_clear; do
+                    grep -q "\`${t}\`" "$skill" || missing="${missing} ${t}(tool)"
+                done
+                ! grep -q "formation-wait.sh" "$skill" || missing="${missing} wait(script-named)" ;;
             *)
                 grep -q "formation-${op}.sh" "$skill" || missing="${missing} ${op}" ;;
         esac
@@ -460,7 +467,7 @@ _codex_tree() {
     # The other half of the parity. Without it the test above is satisfied by a skill that lists
     # every file in the directory, including the two that are not operations.
     local skill="$PLUGIN_ROOT/skills-codex/memory-system/SKILL.md" op
-    for op in state check waiting; do
+    for op in state check waiting helper; do
         run grep -c "formation-${op}.sh" "$skill"
         assert_output "0"
     done

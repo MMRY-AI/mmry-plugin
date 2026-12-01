@@ -78,7 +78,14 @@ MMRY_FORMATION_HELPERS_CODEX="Helper agents you start can run the commands you h
 # stored start, or under a minute, the state is shown alone ("Availability: unknown."), never
 # "since unknown". A member that has left, a lead and a server that sends no availability show
 # nothing, so an older server's roster reads exactly as before. A value that is not a short plain
-# lowercase word is not shown at all.
+# lowercase word is not shown at all. #34678: no punctuation is allowed, a comma included.
+# cmo-mmry's Q1 word is "idle and ready with work in its helper" (no comma since 2026-11-29, because
+# a state word must hold no comma), so the pattern is letters and spaces only.
+#
+# #34678: A MEMBER HOLDING TWO PIECES carries workLines, the service's own two lines (cmo-mmry's Q2,
+# "Work: >>> ... <<<" and "In its helper: >>> ... <<<", already made line-safe there). mmry_work_lines
+# prints each indented under the member, only for a live member, only for one or two strings with no
+# control character; anything else, and a roster without it, reads exactly as before.
 #
 # NO strptime AND NO BACKSLASH. jq 1.6 on Windows has no strptime, so the start is turned into
 # seconds by arithmetic; and a backslash in a jq program given on the command line is not reliable
@@ -116,7 +123,49 @@ def mmry_availability_suffix:
           + (if $m == null or $m < 1 then "" else ", for " + ($m | mmry_duration_words) end)
           + "."
       end;
+def mmry_work_lines:
+    if .leftDate == null and ((.workLines // null) | type) == "array"
+       and ((.workLines | length) as $n | $n >= 1 and $n <= 2)
+       and ([.workLines[] | type == "string" and (explode | all(.[]; . >= 32 and (. < 127 or . > 159)))] | all)
+    then (.workLines[] | "    " + .)
+    else empty end;
 def mmry_roster_has_availability: [(.members // [])[] | mmry_availability_word | select(. != null)] | length > 0;
+'
+
+# ---- Work waiting on the person (#34433, DD-216 in MMRY-AI/mmry) ------------------------------------------
+#
+# The service sends the open waits on GET /api/formations/{id} as `waits`, oldest first, each with number,
+# raisedByMemberId, raisedByName, need, raisedAt, waitedMinutes, waited and workId. The roster lists them
+# under cmo-mmry's A5 heading as A6 lines, and the person's view (formation-status.sh) under A9, or A10 when
+# none is open. The line is composed here once, so the roster and the person's view cannot differ.
+#
+# THE NEED IS MEMBER-TYPED TEXT. The service cleans it before it is stored; it is cleaned again here, by
+# codepoint (C0, DEL, C1, U+2028 and U+2029 become a space), so a need can never add a line or move the
+# cursor. By codepoint and with no backslash, for jq.exe on Windows (see the note above).
+#
+# The availability word for a member with an open wait is never held here: the roster prints the word
+# the service sends (W-15).
+MMRY_FORMATION_WAITS_HEADING="Waiting on you:"
+MMRY_FORMATION_PERSON_VIEW_HEADING="Waiting on you in this Formation:"
+MMRY_FORMATION_PERSON_VIEW_NONE="Nothing in this Formation is waiting on you."
+
+MMRY_JQ_WAIT_DEFS='
+def mmry_wait_clean: tostring | explode
+    | map(if . < 32 or . == 127 or (. >= 128 and . <= 159) or . == 8232 or . == 8233 then 32 else . end)
+    | implode | sub("^ +"; "") | sub(" +$"; "");
+def mmry_wait_number: if type == "number" and . >= 1 and . == floor then tostring else null end;
+def mmry_wait_line:
+    (.number | mmry_wait_number) as $n
+    | (.raisedByMemberId | mmry_wait_number) as $m
+    | if $n == null or $m == null then empty
+      else "Member " + $m
+           + (((.raisedByName // "") | mmry_wait_clean) as $name | if $name != "" then " >>> " + $name + " <<<" else "" end)
+           + ": needs >>> " + ((.need // "") | mmry_wait_clean) + " <<< for " + ((.waited // "") | mmry_wait_clean)
+           + " (wait " + $n + ")"
+      end;
+def mmry_wait_lines: (.waits // []) | if type == "array" then .[] | select(type == "object") | mmry_wait_line else empty end;
+def mmry_wait_need($n): [(.waits // []) | if type == "array" then .[] else empty end
+    | select(type == "object" and ((.number | mmry_wait_number) == $n)) | (.need // "") | mmry_wait_clean][0] // "";
 '
 
 # ---- The lead's state and each member's time since progress (#34088, #34089, DD-203 in MMRY-AI/mmry) --
@@ -141,6 +190,11 @@ def mmry_lead_state_suffix:
       elif $s == "waiting" then "  (waiting on approval)"
       elif $s == "left" then "  (left)"
       else "" end;
+# #34682: the number of the current work of the member, as the service returns it (workNo), or null when it
+# returns none: an older service reads exactly as before. A positive whole number only.
+def mmry_work_no: (.workNo // null) | if type == "number" and . >= 1 and . == floor then . else null end;
+# cmo-mmry K6: " (work {n})" after the assignment on the roster line, for a member holding work.
+def mmry_work_suffix: if mmry_work_no != null then " (work " + (mmry_work_no | tostring) + ")" else "" end;
 def mmry_progress_suffix:
     if (has("minutesSinceProgress") | not) or .leftDate != null then ""
     elif .minutesSinceProgress == null then "  (no assignment)"

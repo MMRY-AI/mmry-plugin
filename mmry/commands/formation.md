@@ -1,6 +1,6 @@
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <pieceId>` | `/mmry:formation queue decline <pieceId>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>`
 
 ## What This Does
 
@@ -421,9 +421,13 @@ and nothing named to change all look the same otherwise.
 The session says how the work it took on is going, for example `/mmry:formation progress Blocked "waiting on the schema migration"`.
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <state> ["note"]
-bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <memberId> <state> ["note"]
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <state> ["note"] [--work <n>]
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-progress.sh" <memberId> <state> ["note"] [--work <n>]
 ```
+
+`--work <n>`: Say which work this report is for. Without it, the report is for the work in your latest assignment.
+
+Each piece of work has a number, shown as `work:` in its ASSIGNMENT notice. The script records it when the notice reaches this session and sends it with every report, so a report lands on the work it was sent for (#34682). A report for earlier work is refused with the server's sentence, which names the work this session holds now; pass that sentence on as it is and do not send the report again. Pass `--work` through only when the person names the work.
 
 The states are **Assigned, Accepted, Done, Blocked and Abandoned**. Assigned is where work starts
 the moment it is handed out, so the ones a session reports are the other four.
@@ -627,14 +631,34 @@ left, one that is not in this formation, and a formation already closed out each
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" add "<description>" [--host codex|claude-code]
 bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" list
-bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" take <pieceId>
-bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" decline <pieceId>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" take <piece>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" decline <piece>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" withdraw <piece>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-queue.sh" done <piece>
 ```
 
 - `add`: Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.
-- `list`: Show the queue: each piece, the host it needs, and who took it and when.
+- `list`: Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed.
 - `take`: Take the queued piece you were offered. It becomes your assignment.
 - `decline`: Turn down the queued piece you were offered. It goes back to the queue for the next member.
+- `withdraw`: Withdraw a queued piece so it is not offered again. Only the lead can. If a member holds the piece, that member is told.
+- `done`: Mark a queued piece done when its work was finished another way, so it is not offered again. Only the lead can.
+
+A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code. On Codex and in a connected assistant, a member whose work runs in a helper is not offered another piece yet.
+
+### wait
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-wait.sh" "<what is needed>"
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-wait.sh" clear <number>
+```
+
+- `wait "<what is needed>"`: Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.
+- `wait clear <number>`: Clear a wait when what was needed has arrived. The member who set it or the lead can clear it; the number is on the roster.
+
+Name what you need; never put a password, key or other secret in it, because every member can read it.
+
+Pass what is needed as one quoted argument, in the person's or the member's own words; the script and the service clean it to one line, and the service checks its length. Print the script's output as it is, including a refusal, and do not send the command again for it (#34433).
 
 ### idle-limit
 
