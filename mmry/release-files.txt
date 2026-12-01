@@ -108,6 +108,9 @@ tests/e2e/install-uninstall.bats
 tests/e2e/setup-join.bats
 tests/e2e/setup-unreachable.bats
 tests/e2e/setup_suite.bash
+tests/fixtures/codex-stop-34678/main-stop.json
+tests/fixtures/codex-stop-34678/stop-hook-active.json
+tests/fixtures/codex-stop-34678/subagent-stop.json
 tests/fixtures/formation-render-2.9.1.jq
 tests/fixtures/self-update-2.15.2.sh
 tests/fixtures/session-init-2.15.2.sh
@@ -117,6 +120,7 @@ tests/handlers/codex-formation-lead.bats
 tests/handlers/codex-foundation-parts.bats
 tests/handlers/codex-hook-trust.bats
 tests/handlers/codex-hook.bats
+tests/handlers/codex-idle-signal-34678.bats
 tests/handlers/codex-missing-tools.bats
 tests/handlers/codex-qa-delta.bats
 tests/handlers/codex-self-update.bats

@@ -138,8 +138,18 @@ _run_counted() {
 # TEST CASE 4: THE GATE IS PRESENT AND IDENTICAL IN BOTH HOOKS FILES
 # =============================================================================================
 
-@test "gate 4: every formation-check registration in BOTH hooks files opens with the same membership gate" {
-    local f ev cmd n_claude=0 n_codex=0 first open
+# THE ONE NAMED DIFFERENCE (#34678 codex-idle round 2, #34906). Codex runs every Stop hook of a turn at
+# once, so its Stop registration runs the idle check and then the helper reconcile in ONE handler:
+# codex-hook.sh formation-check --then-helper-reconcile. That argument is passed to the handler AFTER the
+# gate; the gate itself is the same. So on codex-hooks.json Stop, and nowhere else, the command must end
+# with exactly this argument, which is taken off before the comparison. Any other difference, or this
+# argument on another event or in hooks.json, still fails (gate 4b).
+CODEX_STOP_ARG=' --then-helper-reconcile'
+
+# Gate 4's check over the hooks files in directory $1. Prints the reason and returns 1 on the first
+# registration that breaks it; prints the counts on fd 3 when given one.
+_gate4_check() {
+    local dir="$1" f ev cmd n_claude=0 n_codex=0 first open
     for f in hooks.json codex-hooks.json; do
         first=""
         open="$CODEX_GATE_OPEN"; [[ "$f" == hooks.json ]] && open="$CLAUDE_GATE_OPEN"
@@ -152,21 +162,59 @@ _run_counted() {
                 echo "${f} ${ev} does not end the gate with its exit when no file matched:"; echo "  $cmd"; return 1; }
             [[ "$cmd" == *"$GATE_SKIP"* ]] || {
                 echo "${f} ${ev} does not skip the locks and markers that share the prefix:"; echo "  $cmd"; return 1; }
+            if [[ "$f" == "codex-hooks.json" && "$ev" == "Stop" ]]; then
+                [[ "$cmd" == *"$CODEX_STOP_ARG" ]] || {
+                    echo "${f} ${ev} does not end with the one named argument${CODEX_STOP_ARG}:"; echo "  $cmd"; return 1; }
+                cmd="${cmd%"$CODEX_STOP_ARG"}"
+            fi
             # Identical to each other within the file, not merely each similar to the constants.
             [[ -z "$first" ]] && first="$cmd"
             [[ "$cmd" == "$first" ]] || { echo "${f} ${ev} gate differs:"; echo "  $cmd"; echo "  $first"; return 1; }
             # Nothing cmd.exe would act on, so an older Windows runner cannot split the line.
             [[ "$cmd" != *[\&\|\<\>^]* ]] || { echo "${f} ${ev} carries a cmd.exe operator: $cmd"; return 1; }
             if [[ "$f" == "hooks.json" ]]; then n_claude=$((n_claude + 1)); else n_codex=$((n_codex + 1)); fi
-        done < <(_registrations "${HOOKS}/${f}")
+        done < <(_registrations "${dir}/${f}")
     done
-    echo "gated registrations: hooks.json ${n_claude}, codex-hooks.json ${n_codex}" >&3
-    # SAMPLE SIZE: Claude Code registers the check on five events, Codex on three. A file that lost
+    { echo "gated registrations: hooks.json ${n_claude}, codex-hooks.json ${n_codex}" >&3; } 2>/dev/null || true
+    # SAMPLE SIZE: Claude Code registers the check on five events, Codex on four. A file that lost
     # a registration, or a parse that found none, must not pass by having nothing to compare. The
     # fifth is SessionStart "compact" (#33256), which starts the idle watch again after a compaction;
-    # SessionStart carries two, the sweep and that re-arm, with matchers that never overlap.
+    # SessionStart carries two, the sweep and that re-arm, with matchers that never overlap. Codex's
+    # fourth is Stop, the one-shot idle check (#34678, #34906).
     (( n_claude == 5 )) || { echo "hooks.json: ${n_claude} formation-check registrations, expected 5"; return 1; }
-    (( n_codex == 3 )) || { echo "codex-hooks.json: ${n_codex} formation-check registrations, expected 3"; return 1; }
+    (( n_codex == 4 )) || { echo "codex-hooks.json: ${n_codex} formation-check registrations, expected 4"; return 1; }
+}
+
+@test "gate 4: every formation-check registration in BOTH hooks files opens with the same membership gate" {
+    _gate4_check "$HOOKS"
+}
+
+@test "gate 4b: the Codex Stop argument is the only difference allowed; any other difference still fails" {
+    # Each copy changes one registration in a way gate 4 must refuse. Red if gate 4 lets any through.
+    local base="${BATS_TEST_TMPDIR}/hooks-variants" v out
+    _variant() { # $1 name, $2 file, $3 jq program
+        mkdir -p "${base}/$1"
+        cp "${HOOKS}/hooks.json" "${HOOKS}/codex-hooks.json" "${base}/$1/"
+        jq "$3" "${HOOKS}/$2" > "${base}/$1/$2"
+    }
+    # (a) a different argument on the Codex Stop entry
+    _variant other-arg codex-hooks.json \
+        '(.hooks.Stop[].hooks[] | select(.command | contains("formation-check")) | .command) |= sub(" --then-helper-reconcile$"; " --then-something-else")'
+    # (b) the named argument on another Codex event
+    _variant other-event codex-hooks.json \
+        '(.hooks.UserPromptSubmit[].hooks[] | select(.command | contains("formation-check")) | .command) += " --then-helper-reconcile"'
+    # (c) the named argument in Claude Code's hooks.json
+    _variant claude-file hooks.json \
+        '(.hooks.UserPromptSubmit[].hooks[] | select(.command | contains("formation-check")) | .command) += " --then-helper-reconcile"'
+    # (d) the Codex Stop entry with its argument taken away but another word added after the gate
+    _variant stop-extra codex-hooks.json \
+        '(.hooks.Stop[].hooks[] | select(.command | contains("formation-check")) | .command) |= sub(" formation-check --then-helper-reconcile$"; " formation-check-other --then-helper-reconcile")'
+    for v in other-arg other-event claude-file stop-extra; do
+        if out="$(_gate4_check "${base}/${v}" 3>/dev/null)"; then
+            echo "gate 4 passed the ${v} variant, which it must refuse"; return 1
+        fi
+        echo "${v}: refused: ${out%%$'\n'*}" >&3
+    done
 }
 
 @test "gate 4: the Windows Codex launcher's first step for formation-check is the same membership check" {

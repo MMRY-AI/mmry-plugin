@@ -520,6 +520,55 @@ fi
 # The handler's own exit code is therefore deliberately discarded. If a handler needs to tell the
 # model something, it prints it; there is no other channel, and pretending otherwise is what put
 # "Hook failed" in front of a customer every turn.
+
+# THE CODEX STOP: THE IDLE CHECK, THEN THE HELPER RECONCILE, IN ONE HANDLER (#34678 round 2, lead 439,
+# 2026-11-29: "since Codex runs Stop hooks in parallel, do not rely on ordering between hooks").
+# Codex starts every Stop registration of a turn at once (codex-rs hooks/src/engine/dispatcher.rs at
+# rust-v0.171.0, one FuturesUnordered). The helper reconcile clears the member's helper mark at every Codex
+# turn end, because Codex's Stop carries no background_tasks; as its own registration its clear could reach
+# the service before formation-check's idle=1 check, which then found no mark and offered nothing. So
+# hooks/codex-hooks.json registers ONE Stop entry, formation-check --then-helper-reconcile, behind the
+# Formation gate, and this runs the two in order in this one hook: the idle check to its end (a deadline
+# 27 seconds from the launch and a 3-second request, #34906), and only then the reconcile.
+#   - The payload is read once, with a builtin, and handed to each on stdin (a here-document: this file
+#     must parse under dash, which has no here-string).
+#   - The reconcile runs only while this session's temp folder holds a helpers file, the gate its own
+#     registration had (a glob and a file test, no process), and is handed MMRY_FH_BUDGET_SECS, what is
+#     left of the registration's 35 seconds after the launch, the idle check and a 4-second reserve.
+#     formation-helper.sh starts nothing it cannot finish in that (MMRY_CODEX_STOP_SECS, the registration's
+#     seconds, is the tests' clock).
+_mmry_codex_stop_pair() {
+    local _p="" _f _has="" _secs _left _launch=0 _now="" _t0 _t0s
+    local _re_n='^[0-9]+$' _re_t='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
+    IFS= read -r -d '' -t 5 _p || true
+    bash "$TARGET" <<_MMRY_STOP_PAYLOAD_
+$_p
+_MMRY_STOP_PAYLOAD_
+    for _f in "${TMPDIR:-/tmp}"/.mmry-helpers-*; do
+        if [[ -f "$_f" ]]; then _has=1; break; fi
+    done
+    [[ -n "$_has" && -f "${HANDLER_DIR}/formation-helper.sh" ]] || return 0
+    _secs="${MMRY_CODEX_STOP_SECS:-35}"
+    if ! [[ "$_secs" =~ $_re_n ]] || (( _secs < 1 || _secs > 35 )); then _secs=35; fi
+    # What the Windows launcher spent before this shell's clock started (as for the per-message checks).
+    _t0="${MMRY_CODEX_HOOK_STARTED:-}"; _t0="${_t0// /}"; _t0="${_t0%%[.,]*}"
+    if [[ "$_t0" =~ $_re_t ]]; then
+        _t0s=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} ))
+        printf -v _now '%(%H:%M:%S)T' -1 2>/dev/null || _now=""
+        if [[ "$_now" =~ $_re_t ]]; then
+            _launch=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} - _t0s ))
+            (( _launch >= 0 )) || _launch=$(( _launch + 86400 ))
+            (( _launch <= 120 )) || _launch=0
+            (( _launch >= SECONDS )) && _launch=$(( _launch - SECONDS )) || _launch=0
+        fi
+    fi
+    _left=$(( _secs - 4 - SECONDS - _launch ))
+    (( _left >= 0 )) || _left=0
+    MMRY_FH_BUDGET_SECS="$_left" bash "${HANDLER_DIR}/formation-helper.sh" reconcile <<_MMRY_STOP_PAYLOAD_
+$_p
+_MMRY_STOP_PAYLOAD_
+}
+
 set +e
 case "$HANDLER_NAME" in
     userpromptsubmit-foundation|stop-check|foundation-directive)
@@ -567,7 +616,11 @@ case "$HANDLER_NAME" in
         ( set +o posix; source "$TARGET" "$@" )
         ;;
     *)
-        bash "$TARGET" "$@"
+        if [[ "$HANDLER_NAME" == formation-check && "${1:-}" == --then-helper-reconcile ]]; then
+            _mmry_codex_stop_pair
+        else
+            bash "$TARGET" "$@"
+        fi
         ;;
 esac
 set -e
