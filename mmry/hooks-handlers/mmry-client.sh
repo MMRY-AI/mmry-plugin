@@ -1331,6 +1331,13 @@ _mmry_print_error() {
         # branch below and keeps its own setup direction.
         echo "MMRY AI: your saved credential is invalid or expired. Memories may not be saved or loaded." >&2
         echo "Run $(_mmry_setup_ref) to re-authenticate." >&2
+    elif [[ "$MMRY_HTTP_CODE" == "503" \
+          && "$MMRY_RESPONSE" =~ \"code\"[[:space:]]*:[[:space:]]*\"ai_processing_unavailable\" ]] \
+          && _mmry_api_error_v && [[ -n "$_MMRY_API_ERROR" ]]; then
+        # #34931 (API DD-220): the AI step could not process a save, so nothing was saved. The
+        # server's own sentence, cleaned for the terminal, in place of a raw HTTP error. Any other
+        # 503 falls through to the generic line below.
+        printf '%s\n' "$_MMRY_API_ERROR" >&2
     else
         echo "Error (HTTP ${MMRY_HTTP_CODE}): ${MMRY_RESPONSE}" >&2
         # THE SANDBOX, NAMED WHERE THE ASSISTANT SEES IT (#31245 A'). A curl that reached nothing
