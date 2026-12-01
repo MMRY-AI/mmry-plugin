@@ -1098,6 +1098,61 @@ _mmry_mktemp_v() {
     return 0
 }
 
+# THE SESSION THIS REQUEST COMES FROM (#34828, DD-219), into _MMRY_SESSION_HEADER, with no process.
+# The service's first limit is per session, so a runaway session is refused before it spends its
+# person's allowance while the person's other sessions carry on. The id is chosen as mmry_session_id
+# (lib-host.sh) chooses it: on Codex CODEX_SESSION_ID first, then CLAUDE_SESSION_ID, then
+# CLAUDE_CODE_SESSION_ID, then CODEX_SESSION_ID. It is sent only when it is 1 to 128 characters of
+# A-Z a-z 0-9 . _ -, so nothing can be smuggled into the request's headers; otherwise no header. It
+# names the conversation only: neither a credential nor content.
+_mmry_session_header_v() {
+    _MMRY_SESSION_HEADER=""
+    local sid=""
+    if [[ "${MMRY_HOST:-}" == "codex" && -n "${CODEX_SESSION_ID:-}" ]]; then
+        sid="$CODEX_SESSION_ID"
+    elif [[ -n "${CLAUDE_SESSION_ID:-}" ]]; then
+        sid="$CLAUDE_SESSION_ID"
+    elif [[ -n "${CLAUDE_CODE_SESSION_ID:-}" ]]; then
+        sid="$CLAUDE_CODE_SESSION_ID"
+    elif [[ -n "${CODEX_SESSION_ID:-}" ]]; then
+        sid="$CODEX_SESSION_ID"
+    fi
+    if [[ "$sid" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
+        _MMRY_SESSION_HEADER="X-MMRY-Session: ${sid}"
+    fi
+    return 0
+}
+
+# HOW LONG A 429 ASKS US TO WAIT (#34828), into _MMRY_RETRY_AFTER, with no process: the Retry-After
+# header in whole seconds, else the body's retryAfterSeconds, else empty (an HTTP date, nothing, or
+# not a number). Usage: _mmry_retry_after_v HEADER_FILE BODY
+_mmry_retry_after_v() {
+    _MMRY_RETRY_AFTER=""
+    local line name value
+    if [[ -f "$1" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line="${line%$'\r'}"
+            [[ "$line" == *:* ]] || continue
+            name="${line%%:*}"
+            # Header names are case-insensitive. Compared through a case pattern, not ${name,,},
+            # which bash 3.2 (macOS's /bin/bash) does not have.
+            case "$name" in
+                [Rr][Ee][Tt][Rr][Yy]-[Aa][Ff][Tt][Ee][Rr]) ;;
+                *) continue ;;
+            esac
+            value="${line#*:}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            [[ "$value" =~ ^[0-9]+$ ]] && _MMRY_RETRY_AFTER="$value"
+        done < "$1"
+    fi
+    local body_re='"retryAfterSeconds"[[:space:]]*:[[:space:]]*([0-9]+)'
+    if [[ -z "$_MMRY_RETRY_AFTER" && "$2" =~ $body_re ]]; then
+        _MMRY_RETRY_AFTER="${BASH_REMATCH[1]}"
+    fi
+    return 0
+}
+
 _mmry_request() {
     # Usage: _mmry_request METHOD PATH [BODY]
     # Sets MMRY_HTTP_CODE and MMRY_RESPONSE globals
@@ -1128,11 +1183,25 @@ _mmry_request() {
     local tmp_resp
     _mmry_mktemp_v "${MMRY_TMPDIR}/mmry-resp"; tmp_resp="$_MMRY_TMPF"
 
-    local curl_args=(-s -o "$tmp_resp" -w '%{http_code}'
+    # WAIT AS TOLD, ONCE (#34828, DD-219 point 6). On a 429 the response headers (curl -D) give
+    # Retry-After; the body's retryAfterSeconds stands in when the header is not whole seconds. A wait
+    # of 1 to MMRY_RETRY_AFTER_MAX seconds (default 10, for a command the person waits on;
+    # formation-check lowers it to fit its hook budget, and 0 waits for nothing) is slept, then the
+    # same request (method, path and body) is sent once more. A second 429 is returned as it is: one
+    # retry per call, never a loop, so clients cannot become a retry storm. Only a 429 is retried.
+    local retry_cap="${MMRY_RETRY_AFTER_MAX:-10}"
+    [[ "$retry_cap" =~ ^[0-9]+$ ]] || retry_cap=10
+
+    local tmp_hdr
+    _mmry_mktemp_v "${MMRY_TMPDIR}/mmry-hdr"; tmp_hdr="$_MMRY_TMPF"
+
+    local curl_args=(-s -o "$tmp_resp" -D "$tmp_hdr" -w '%{http_code}'
         --connect-timeout "$connect_timeout" --max-time "$max_time"
         -X "$method"
         -H "$auth_header"
         -H "Content-Type: application/json; charset=utf-8")
+    _mmry_session_header_v
+    [[ -n "$_MMRY_SESSION_HEADER" ]] && curl_args+=(-H "$_MMRY_SESSION_HEADER")
 
     local tmp_body=""
     if [[ -n "$body" ]]; then
@@ -1141,23 +1210,33 @@ _mmry_request() {
         curl_args+=(--data-binary "@${tmp_body}")
     fi
 
-    local http_code
-    http_code=$(curl "${curl_args[@]}" "${MMRY_API_URL}${path}") || {
-        rm -f "$tmp_resp" "$tmp_body"
-        MMRY_HTTP_CODE="000"
-        MMRY_RESPONSE="curl failed"
-        return 1
-    }
+    local http_code attempt
+    for attempt in 1 2; do
+        http_code=$(curl "${curl_args[@]}" "${MMRY_API_URL}${path}") || {
+            rm -f "$tmp_resp" "$tmp_body" "$tmp_hdr"
+            MMRY_HTTP_CODE="000"
+            MMRY_RESPONSE="curl failed"
+            return 1
+        }
 
-    # Read with the read builtin rather than $(cat), which was two processes (#31976). It keeps what
-    # $(cat) kept, trailing newlines dropped; a response with no body, which curl may leave as no
-    # file at all, reads as empty.
-    MMRY_RESPONSE=""
-    if [[ -f "$tmp_resp" ]]; then
-        IFS= read -r -d '' MMRY_RESPONSE < "$tmp_resp" || true
-    fi
-    while [[ "$MMRY_RESPONSE" == *$'\n' ]]; do MMRY_RESPONSE="${MMRY_RESPONSE%$'\n'}"; done
-    rm -f "$tmp_resp" "$tmp_body"
+        # Read with the read builtin rather than $(cat), which was two processes (#31976). It keeps
+        # what $(cat) kept, trailing newlines dropped; a response with no body, which curl may leave
+        # as no file at all, reads as empty.
+        MMRY_RESPONSE=""
+        if [[ -f "$tmp_resp" ]]; then
+            IFS= read -r -d '' MMRY_RESPONSE < "$tmp_resp" || true
+        fi
+        while [[ "$MMRY_RESPONSE" == *$'\n' ]]; do MMRY_RESPONSE="${MMRY_RESPONSE%$'\n'}"; done
+
+        # Only a first 429 with a wait inside the cap is sent again (see WAIT AS TOLD, ONCE above).
+        [[ "$http_code" == "429" && "$attempt" == "1" ]] || break
+        _mmry_retry_after_v "$tmp_hdr" "$MMRY_RESPONSE"
+        [[ -n "$_MMRY_RETRY_AFTER" && "${#_MMRY_RETRY_AFTER}" -le 6 ]] || break
+        (( 10#$_MMRY_RETRY_AFTER >= 1 && 10#$_MMRY_RETRY_AFTER <= retry_cap )) || break
+        sleep "$(( 10#$_MMRY_RETRY_AFTER ))"
+        : > "$tmp_hdr"
+    done
+    rm -f "$tmp_resp" "$tmp_body" "$tmp_hdr"
     MMRY_HTTP_CODE="$http_code"
     # #34285: the Formation upgrade refusal, read once here for every Formation request.
     if [[ "$http_code" == "403" && "$path" == /api/formations* ]]; then _mmry_formation_upgrade_note; fi
@@ -1331,6 +1410,13 @@ _mmry_print_error() {
         # branch below and keeps its own setup direction.
         echo "MMRY AI: your saved credential is invalid or expired. Memories may not be saved or loaded." >&2
         echo "Run $(_mmry_setup_ref) to re-authenticate." >&2
+    elif [[ "$MMRY_HTTP_CODE" == "503" \
+          && "$MMRY_RESPONSE" =~ \"code\"[[:space:]]*:[[:space:]]*\"ai_processing_unavailable\" ]] \
+          && _mmry_api_error_v && [[ -n "$_MMRY_API_ERROR" ]]; then
+        # #34931 (API DD-220): the AI step could not process a save, so nothing was saved. The
+        # server's own sentence, cleaned for the terminal, in place of a raw HTTP error. Any other
+        # 503 falls through to the generic line below.
+        printf '%s\n' "$_MMRY_API_ERROR" >&2
     else
         echo "Error (HTTP ${MMRY_HTTP_CODE}): ${MMRY_RESPONSE}" >&2
         # THE SANDBOX, NAMED WHERE THE ASSISTANT SEES IT (#31245 A'). A curl that reached nothing

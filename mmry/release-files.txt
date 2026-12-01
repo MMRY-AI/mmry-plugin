@@ -172,6 +172,8 @@ tests/handlers/mcp-server.bats
 tests/handlers/plan-accepted.bats
 tests/handlers/precompact-check.bats
 tests/handlers/qa-killers.bats
+tests/handlers/rate-limit-retry-34828.bats
+tests/handlers/rate-limit-session-34828.bats
 tests/handlers/save-entry-fields-file.bats
 tests/handlers/save-memory.bats
 tests/handlers/save-supersede.bats
