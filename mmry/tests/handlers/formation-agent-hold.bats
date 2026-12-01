@@ -852,6 +852,28 @@ EOF
     chmod +x "$SLOW/sleep"
 }
 
+# _bounded SECONDS CMD...: run CMD, ended after SECONDS with exit 124, as timeout does. Stock macOS
+# (the CI runner) has neither timeout nor gtimeout, so there a watchdog does it: CMD runs in the
+# background with this shell's stdin handed to it explicitly (a background job's stdin is otherwise
+# /dev/null, which would drop the hook payload), and a sleeping watchdog sends TERM at the limit.
+# A gate that never answers still ends the test with 124 instead of hanging it.
+_bounded() {
+    local s="$1"; shift
+    if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; return
+    elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"; return
+    fi
+    local pid watch rc mark="$TEST_TMPDIR/bounded-expired.$$"
+    rm -f "$mark"
+    "$@" <&0 &
+    pid=$!
+    ( command sleep "$s"; : > "$mark"; kill -TERM "$pid" ) >/dev/null 2>&1 &
+    watch=$!
+    wait "$pid"; rc=$?
+    kill "$watch" >/dev/null 2>&1; wait "$watch" 2>/dev/null
+    if [[ -e "$mark" ]]; then rm -f "$mark"; return 124; fi
+    return "$rc"
+}
+
 # cmd's %TIME% for the epoch second $1: a space-padded hour and hundredths, as cmd writes it.
 _cmd_time() { local t; printf -v t '%(%k:%M:%S)T' "$1"; printf '%s.00' "$t"; }
 
@@ -875,7 +897,7 @@ _codex_timed() {
     STAMP=$(( t0 - ago ))
     local started=""
     (( ago == 0 )) || started="$(_cmd_time "$STAMP")"
-    run timeout "$(( 58 - ago ))" env PATH="$SLOW:$PATH" MMRY_HOST=codex CODEX_SESSION_ID="$sid" CODEX_HOME="$TEST_TMPDIR/codexhome" \
+    run _bounded "$(( 58 - ago ))" env PATH="$SLOW:$PATH" MMRY_HOST=codex CODEX_SESSION_ID="$sid" CODEX_HOME="$TEST_TMPDIR/codexhome" \
         MMRY_CODEX_HOOK_STARTED="$started" "$@" \
         sh "$HH/codex-hook.sh" formation-hold --gate <<< '{"session_id":"'"$sid"'","hook_event_name":"PreToolUse","tool_name":"shell","agent_id":"sub-1"}'
     SPENT=$(( $(date +%s) - t0 ))
