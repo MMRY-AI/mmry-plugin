@@ -433,10 +433,10 @@ MMRY_MCP_TOOLS='[
   },
   {
     "name": "formation_stop_agents",
-    "title": "Stop your helper agents",
-    "description": "Stop the helper agents you started, then show what is still running.",
+    "title": "Pause your helper agents, then stop them in Codex",
+    "description": "Pause the helper agents you started so they take no further action. MMRY AI cannot stop them in Codex, so stop any that should not finish in the Codex window.",
     "inputSchema": {"type": "object", "properties": {}},
-    "annotations": {"title": "Stop your helper agents", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    "annotations": {"title": "Pause your helper agents, then stop them in Codex", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "formation_hold_member",
