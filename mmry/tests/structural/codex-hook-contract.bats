@@ -47,7 +47,9 @@ _mutate() {
 @test "CC1: the committed fixtures pass the check and the version is printed" {
     run bash "$TOOLS/check.sh" "$FIX"
     assert_success
-    assert_output --partial "Codex version: 0.172.0"
+    ver="$(tr -d '\r\n' < "$FIX/CODEX_VERSION")"
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    assert_output --partial "Codex version: ${ver}"
     assert_output --partial "contract OK"
 }
 
@@ -194,6 +196,14 @@ _mutate() {
     assert_output --partial "MMRY"
 }
 
+@test "CC8c: probe.sh refuses any extra exec flag other than the hook-trust bypass" {
+    ch="$TEST_TMPDIR/codexhome"
+    mkdir -p "$ch"
+    run env CODEX_HOME="$ch" CODEX_PROBE_EXEC_FLAGS="--dangerously-bypass-approvals-and-sandbox" bash "$TOOLS/probe.sh" "$TEST_TMPDIR/out"
+    assert_failure
+    assert_output --partial "may only be --dangerously-bypass-hook-trust"
+}
+
 @test "CC9: probe.sh with a stand-in codex writes the capture, the version and logging-only hooks" {
     ch="$TEST_TMPDIR/codexhome"
     out="$TEST_TMPDIR/out"
@@ -203,7 +213,7 @@ _mutate() {
     # payload of that event, as Codex would (payload on stdin).
     cat > "$bin/codex" <<STUB
 #!/usr/bin/env bash
-if [[ "\$1" == "--version" ]]; then echo "codex-cli 0.172.0"; exit 0; fi
+if [[ "\$1" == "--version" ]]; then echo "codex-cli 9.8.7"; exit 0; fi
 hooks="\$CODEX_HOME/hooks.json"
 for f in "$FIX"/*.json; do
     p="\$(grep -v '^#' "\$f" | jq -c .)"
@@ -217,7 +227,7 @@ STUB
     run env PATH="$bin:$PATH" CODEX_HOME="$ch" bash "$TOOLS/probe.sh" "$out"
     assert_success
     [ -s "$out/hook-log.jsonl" ]
-    [ "$(tr -d '\r\n' < "$out/CODEX_VERSION")" = "0.172.0" ]
+    [ "$(tr -d '\r\n' < "$out/CODEX_VERSION")" = "9.8.7" ]
     ! grep -q 'hooks-handlers' "$ch/hooks.json"
     grep -q 'probe-log' "$ch/hooks.json"
     for ev in PostToolUse SubagentStart SubagentStop Stop; do

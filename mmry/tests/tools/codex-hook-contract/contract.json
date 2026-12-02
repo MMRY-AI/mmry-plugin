@@ -7,7 +7,7 @@
       "tool_name": "collaborationspawn_agent",
       "thread": "main",
       "fields": ["session_id", "tool_input.task_name", "tool_response.task_name"],
-      "note": "formation-helper.sh takes the helper's name from the answer (tool_response, JSON text, task_name \"/root/<name>\") first, and from tool_input.task_name only when there is no answer. This field was measured in the 0.172.0 capture (codex-interrupt-payload-C.md), not taken from Codex's documentation, so a probe on each new version is what keeps it honest.",
+      "note": "formation-helper.sh takes the helper's name from the answer (tool_response, JSON text, task_name \"/root/<name>\") first, and from tool_input.task_name only when there is no answer. This field was measured in the live captures (0.172.0, codex-interrupt-payload-C.md; 0.173.0, probe-35034-mac-H.md), not taken from Codex's documentation, so a probe on each new version is what keeps it honest.",
       "handlers": ["hooks-handlers/formation-helper.sh", "hooks-handlers/formation-check.sh"]
     },
     {

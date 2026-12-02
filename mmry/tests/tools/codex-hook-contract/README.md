@@ -22,6 +22,16 @@ CODEX_HOME=~/codex-probe/home bash mmry/tests/tools/codex-hook-contract/probe.sh
 - The probe writes logging-only hooks into the scratch home, records `codex --version`, and runs one turn that starts a helper named `tick_loop`, interrupts it and resumes it.
 - It then runs the check. The output ends `contract OK` or lists each `MISSING` item.
 
+### Codex 0.173.0 and later: untrusted hooks are skipped
+
+Measured on 2026-12-02 (probe-35034-mac-H.md): Codex 0.173.0's `codex exec` skips hooks that have no stored trust, so the probe records 0 payloads and every item reads MISSING. That is not a contract failure. Run the same probe with hook trust bypassed, only in the scratch home, which holds nothing but the probe's own logging hooks:
+
+```
+CODEX_PROBE_EXEC_FLAGS=--dangerously-bypass-hook-trust CODEX_HOME=~/codex-probe/home bash mmry/tests/tools/codex-hook-contract/probe.sh ~/codex-probe/out
+```
+
+Never use this flag in your own `~/.codex`, and never use Codex's sandbox bypass for the probe.
+
 ## Refreshing the fixtures
 
 When the check fails on a new version, update the plugin's handlers first, then the fixtures, then `contract.json`. When it passes on a new version, refresh the fixtures so they match what members run:

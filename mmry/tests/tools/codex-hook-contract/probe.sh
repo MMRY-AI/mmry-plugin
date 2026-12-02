@@ -28,6 +28,11 @@ plugin_root="$(cd "$here/../../.." && pwd)"
 out="${1:-}"
 [[ -n "$out" ]] || { echo "Usage: CODEX_HOME=<scratch> probe.sh <out-folder>" >&2; exit 2; }
 
+case "${CODEX_PROBE_EXEC_FLAGS:-}" in
+    ""|--dangerously-bypass-hook-trust) ;;
+    *) echo "probe refused: CODEX_PROBE_EXEC_FLAGS may only be --dangerously-bypass-hook-trust"; exit 3 ;;
+esac
+
 ch="${CODEX_HOME:-}"
 if [[ -z "$ch" ]]; then
     echo "probe refused: set CODEX_HOME to an empty scratch folder (not your own ~/.codex)"; exit 3
@@ -72,10 +77,22 @@ echo "Codex version installed: $ver"
 
 # 3. One turn: spawn a helper, interrupt it, resume it.
 prompt='Start a helper agent with the task name tick_loop that runs a shell loop printing "tick N" once a second for 20 minutes. Wait about five seconds. Then interrupt the helper tick_loop with your interrupt tool. Then send tick_loop a follow-up asking it to stop its loop and reply "stopped". Wait for its reply, then answer "probe done".'
-CODEX_HOME="$ch_abs" codex exec --skip-git-repo-check "$prompt" > "$out_abs/codex-exec.txt" 2>&1 || true
+# CODEX_PROBE_EXEC_FLAGS: only --dangerously-bypass-hook-trust is accepted (Codex 0.173.0 exec skips untrusted
+# hooks; README). It is safe here because this home holds only the logging hooks written above.
+extra=()
+case "${CODEX_PROBE_EXEC_FLAGS:-}" in
+    "") ;;
+    --dangerously-bypass-hook-trust) extra=(--dangerously-bypass-hook-trust) ;;
+    *) echo "probe refused: CODEX_PROBE_EXEC_FLAGS may only be --dangerously-bypass-hook-trust"; exit 3 ;;
+esac
+CODEX_HOME="$ch_abs" codex exec --skip-git-repo-check ${extra[@]+"${extra[@]}"} "$prompt" > "$out_abs/codex-exec.txt" 2>&1 || true
 
 lines="$(awk 'NF' "$log" | wc -l | tr -d ' ')"
 echo "payloads recorded: $lines (in $log)"
+if [[ "$lines" == 0 && -z "${CODEX_PROBE_EXEC_FLAGS:-}" ]]; then
+    echo "No hook fired. Codex 0.173.0 and later skip untrusted hooks in exec: rerun with"
+    echo "CODEX_PROBE_EXEC_FLAGS=--dangerously-bypass-hook-trust (scratch home only; README)."
+fi
 
 # 4. The comparison.
 bash "$here/check.sh" "$out_abs"
