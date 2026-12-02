@@ -121,6 +121,7 @@ EOF
     JQ="$(command -v jq)"
     SID="$(_fixture spawn-post | "$JQ" -r '.session_id' | tr -d '\r')"
     AGENT_A="$(_fixture subagent-start | "$JQ" -r '.agent_id' | tr -d '\r')"
+    AGENT_B="01a23406-a0b1-7c22-8d33-35032000000b"
     HELPERS="${TMPDIR:-/tmp}/.mmry-helpers-${SID}"
     export FAKE_ROSTER
     FAKE_ROSTER="$(printf '{"formation":{"id":45,"status":"Active"},"members":[{"id":11,"sessionId":null,"role":"Lead","leftDate":null},{"id":505,"sessionId":"%s","role":"Wingman","leftDate":null}]}' "$SID")"

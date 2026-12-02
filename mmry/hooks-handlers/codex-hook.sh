@@ -538,9 +538,29 @@ fi
 #     formation-helper.sh starts nothing it cannot finish in that (MMRY_CODEX_STOP_SECS, the registration's
 #     seconds, is the tests' clock).
 _mmry_codex_stop_pair() {
-    local _p="" _f _has="" _secs _left _launch=0 _now="" _t0 _t0s
+    local _p="" _f _has="" _secs _left _launch=0 _now="" _t0 _t0s _pend _line
     local _re_n='^[0-9]+$' _re_t='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
     IFS= read -r -d '' -t 5 _p || true
+    # #35032: A PENDING CLEAR GOES FIRST, before the idle check. A clear the interrupt could not send (or its
+    # detached sender could not) waits as clear:pending; run after the idle check it got what the idle check
+    # left of the 35 seconds, which on a loaded Windows host was 0 to 6 (it needs 17), so it was never sent and
+    # the mark stayed up to 28 minutes (v1.39.1/r1-35032-windows-A.md). The sender sends only when this
+    # session's helpers file lists no helper (a running helper keeps its mark, and the #34906 order below), and
+    # under the session's lock, so a sender still running from the interrupt and this one send it once.
+    # Builtins only to decide (a glob and a read); the sender is started only when a clear is pending.
+    _pend=""
+    for _f in "${TMPDIR:-/tmp}"/.mmry-helpers-*; do
+        [[ -f "$_f" ]] || continue
+        while IFS= read -r _line || [[ -n "$_line" ]]; do
+            [[ "${_line%$'\r'}" == "clear:pending" ]] && { _pend=1; break; }
+        done < "$_f"
+        [[ -n "$_pend" ]] && break
+    done
+    if [[ -n "$_pend" && -f "${HANDLER_DIR}/formation-helper.sh" ]]; then
+        bash "${HANDLER_DIR}/formation-helper.sh" send <<_MMRY_STOP_PAYLOAD_
+$_p
+_MMRY_STOP_PAYLOAD_
+    fi
     bash "$TARGET" <<_MMRY_STOP_PAYLOAD_
 $_p
 _MMRY_STOP_PAYLOAD_

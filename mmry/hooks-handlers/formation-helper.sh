@@ -85,7 +85,7 @@ _fh_dir="${BASH_SOURCE[0]%/*}"
 HANDLER_DIR="$_fh_dir"
 
 action="${1:-}"
-case "$action" in start|stop|reconcile|tool) ;; *) exit 0 ;; esac
+case "$action" in start|stop|reconcile|tool|send) ;; *) exit 0 ;; esac
 
 payload=""
 if [[ ! -t 0 && -f "${HANDLER_DIR}/lib-hookread.sh" ]]; then
@@ -95,7 +95,7 @@ if [[ ! -t 0 && -f "${HANDLER_DIR}/lib-hookread.sh" ]]; then
     payload="${MMRY_HOOK_PAYLOAD:-}"
 fi
 [[ -n "$payload" ]] || exit 0
-if [[ "$action" == "reconcile" ]]; then
+if [[ "$action" == "reconcile" || "$action" == "send" ]]; then
     [[ "$payload" != *'"agent_id"'* ]] || exit 0
 elif [[ "$action" != "tool" ]]; then
     [[ "$payload" == *'"agent_id"'* ]] || exit 0
@@ -146,7 +146,7 @@ if [[ "$action" == "tool" ]]; then
     esac
     tool_arg="${tool_arg#/root/}"
     [[ "$tool_arg" =~ $_fh_id_re ]] || exit 0
-elif [[ "$action" != "reconcile" ]]; then
+elif [[ "$action" != "reconcile" && "$action" != "send" ]]; then
     [[ "$agent" =~ $_fh_id_re ]] || exit 0
 fi
 
@@ -163,6 +163,43 @@ fid="$MMRY_FS_FORMATION"
 [[ "$fid" =~ ^[0-9]+$ ]] || exit 0
 
 set_file="${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
+
+# THE SESSION'S HELPERS LOCK (#35032, lead 439, 2026-12-02). Every read, change and service call on the helpers
+# file below is made while holding it, so the detached sender (send, below) and a hook that starts or stops a
+# helper never interleave: a helper that starts after a clear is queued is listed before the sender re-reads the
+# file, and the sender then sends nothing. A directory, made with mkdir (atomic on every platform the plugin
+# runs on, no flock on stock macOS or Git for Windows), holding the second it was taken; one older than 90
+# seconds is a holder that died and is taken over. The sender waits up to 60 seconds for it; every other action
+# up to 20, and then goes on without it rather than lose the event.
+lock_dir="${set_file}.lock"
+_fh_locked=""
+_fh_now_s() { local n=""; printf -v n '%(%s)T' -1 2>/dev/null || n="$(date +%s 2>/dev/null)"; printf '%s' "$n"; }
+_fh_unlock() {
+    [[ -n "$_fh_locked" ]] || return 0
+    rm -f "${lock_dir}/at" 2>/dev/null; rmdir "$lock_dir" 2>/dev/null; _fh_locked=""
+}
+_fh_lock() { # $1: the seconds to wait
+    local waited=0 at="" now
+    while ! mkdir "$lock_dir" 2>/dev/null; do
+        at=""; [[ -f "${lock_dir}/at" ]] && read -r at < "${lock_dir}/at" 2>/dev/null
+        now="$(_fh_now_s)"
+        if [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > 90 )); then
+            rm -f "${lock_dir}/at" 2>/dev/null; rmdir "$lock_dir" 2>/dev/null; continue
+        fi
+        (( waited < $1 )) || return 1
+        sleep 1; waited=$(( waited + 1 ))
+    done
+    _fh_locked=1
+    printf '%s\n' "$(_fh_now_s)" > "${lock_dir}/at" 2>/dev/null || true
+    trap '_fh_unlock' EXIT
+    return 0
+}
+if [[ "$action" == "send" ]]; then
+    _fh_lock 60 || exit 0
+else
+    _fh_lock 20 || true
+fi
+
 known=()      # running helpers
 records=()    # lead:<id> and notkept:<id>
 pending=""    # clear:pending
@@ -189,6 +226,20 @@ _fh_write() {
     [[ -n "$pending" ]] && lines+=("clear:pending")
     if (( ${#lines[@]} == 0 )); then rm -f "$set_file" 2>/dev/null || true; return 0; fi
     ( umask 077; printf '%s\n' "${lines[@]}" > "$set_file" ) 2>/dev/null || true
+}
+
+# THE DETACHED SENDER (#35032). A clear the hook cannot finish in its own time is handed to `send`, started so it
+# outlives the hook: in a subshell that returns at once, with stdin from a two-field payload and stdout and
+# stderr to /dev/null, so it holds nothing Codex waits on (no setsid, no GNU-only flag: stock macOS bash 3.2
+# and Git for Windows both run it). Measured 2026-12-02 (v1.39.1/r1-35032-diag-A.md): on a loaded Windows host
+# the hook itself started 8 to 20 s after Codex launched it, so no budget inside it could fit the clear, while a
+# process it started kept running past the hook's registration. The sender waits for this session's lock, which
+# this process releases when it exits.
+_fh_send_later() {
+    local payload_one
+    payload_one="$(printf '{"session_id":"%s"}' "$sid")"
+    ( printf '%s' "$payload_one" | bash "${HANDLER_DIR}/formation-helper.sh" send >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+    return 0
 }
 
 # The task-name links (THE CODEX INTERRUPT IS A STOP, above). Read, changed and written back at once, before
@@ -285,6 +336,13 @@ elif [[ "$action" == "stop" ]]; then
     known=(${rest[@]+"${rest[@]}"})
     if (( ${#known[@]} > 0 )); then _fh_write; exit 0; fi
     running=false
+elif [[ "$action" == "send" ]]; then
+    # The detached sender (#35032), and the Stop's first step. Under the lock, from the file as it is NOW: a
+    # helper listed since the clear was queued is running, so its mark stays and nothing is sent; no
+    # clear:pending means another sender already cleared it (a double send sends nothing).
+    (( ${#known[@]} == 0 )) || exit 0
+    [[ -n "$pending" ]] || exit 0
+    running=false
 else
     # reconcile: the member's own Stop. A helper still running keeps everything as it is.
     (( running_helpers == 0 )) || exit 0
@@ -339,7 +397,8 @@ _fh_deadline_left() {
 }
 if [[ "$action" == "reconcile" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
     if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + _FH_PUT_MAX_TIME )); then
-        known=(); pending=1; _fh_write; exit 0
+        # #35032: no time left of the Stop for the clear; the detached sender sends it (when no helper is listed).
+        known=(); pending=1; _fh_write; _fh_send_later; exit 0
     fi
     (( MMRY_FH_BUDGET_SECS >= _FH_GET_MAX_TIME + 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
 elif [[ "$action" == "tool" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
@@ -362,7 +421,8 @@ elif [[ "$action" == "tool" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
     if _fh_deadline_left; then
         (( _fh_left >= MMRY_FH_BUDGET_SECS )) || MMRY_FH_BUDGET_SECS=$_fh_left
     fi
-    if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + 3 )); then exit 0; fi
+    # #35032: too little left in the hook: the detached sender sends the clear after it (pending is written).
+    if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + 3 )); then _fh_send_later; exit 0; fi
     _FH_PUT_MAX_TIME=$(( MMRY_FH_BUDGET_SECS - _FH_GET_MAX_TIME ))
     (( _FH_PUT_MAX_TIME <= 12 )) || _FH_PUT_MAX_TIME=12
     (( MMRY_FH_BUDGET_SECS >= _FH_GET_MAX_TIME + 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
@@ -419,9 +479,9 @@ if [[ "$(printf '%s' "$role" | tr '[:upper:]' '[:lower:]')" == "lead" ]]; then
 fi
 
 # #35032: the interrupt's clear is limited again to what is left of its deadline now, after the roster read.
-# Under 3 seconds it is not started: it stays pending (written above) for the member's next Stop.
+# Under 3 seconds it is not started here: it stays pending (written above) and the detached sender sends it.
 if _fh_deadline_left; then
-    (( _fh_left >= 3 )) || _fh_not_kept
+    if (( _fh_left < 3 )); then known=(); pending=1; _fh_write; _fh_send_later; exit 0; fi
     (( _fh_left >= _FH_PUT_MAX_TIME )) || _FH_PUT_MAX_TIME=$_fh_left
     (( _fh_left >= 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
 fi
