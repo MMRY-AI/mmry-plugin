@@ -131,6 +131,7 @@ tests/handlers/codex-helper-interrupt.bats
 tests/handlers/codex-hook-trust.bats
 tests/handlers/codex-hook.bats
 tests/handlers/codex-idle-signal-34678.bats
+tests/handlers/codex-interrupt-budget.bats
 tests/handlers/codex-missing-tools.bats
 tests/handlers/codex-qa-delta.bats
 tests/handlers/codex-self-update.bats
