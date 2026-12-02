@@ -12,8 +12,8 @@
 #
 # For each contract item, at least one payload must have the item's hook_event_name (and tool_name, for a
 # tool), carry every listed field with a non-empty value, and, for a main-thread item, carry no agent_id (the
-# plugin treats a payload with agent_id as a helper's own call). tool_input may arrive as JSON text; it is
-# read either way. In a fixture folder every file's header must also name the version in CODEX_VERSION
+# plugin treats a payload with agent_id as a helper's own call). tool_input and tool_response may arrive as
+# JSON text; both are read either way (the spawn's tool_response.task_name is what the handler reads first). In a fixture folder every file's header must also name the version in CODEX_VERSION
 # ("Codex CLI <version>").
 #
 # Prints "Codex version: <v>", one "MISSING <id>: <why>" line per failure, then "contract OK" or
@@ -94,8 +94,8 @@ fi
 # One line per contract item: "OK <id>" or "MISSING <id>: <why>".
 report="$("$jq_bin" -r -s --slurpfile c "$contract" '
     def obj: if type == "string" then (try fromjson catch null) else . end;
-    def norm: . + {tool_input: (.tool_input | obj)};
-    def has_field($p): ($p | split(".")) as $k | (getpath($k) // "") | tostring | length > 0;
+    def norm: . + {tool_input: (.tool_input | obj), tool_response: (.tool_response | obj)};
+    def has_field($p): ($p | split(".")) as $k | ((try getpath($k) catch null) // "") | tostring | length > 0;
     (map(norm)) as $all
     | $c[0].items[]
     | . as $it
