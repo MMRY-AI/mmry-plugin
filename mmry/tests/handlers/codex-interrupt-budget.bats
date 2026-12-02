@@ -40,6 +40,8 @@
 #   IB10 a helper that starts after the sender is queued and before it sends: no clear, the mark stays
 #   IB11 a Stop whose reconcile gets no time (MMRY_CODEX_STOP_SECS=5) still clears a pending mark, by the
 #        sender it starts before its idle check
+#   IB12 a detached send that fails (500) leaves clear:pending; the next Stop sends it first, before its idle
+#        check, exactly once
 #
 # codex-helper-interrupt.bats IH9 states the same contract for the plain 6-second registration.
 
@@ -364,6 +366,27 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     _codex_event Stop "$(_fixture main-stop)" MMRY_CODEX_STOP_SECS=5
     [ "$(_await_clears 40 1)" -eq 1 ] || { echo "the Stop left the mark: $(cat "$URLS")"; return 1; }
     _await_unlocked 20 || true
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+@test "IB12: a detached send that fails leaves the clear pending; the next Stop sends it first, before its idle check, once" {
+    # Red if: the Stop sends the pending clear after its idle check (or not at all), or more than once.
+    _spawned_and_started
+    _pending_only
+    printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex FAKE_PUT_CODE=500 \
+        bash "$HH/formation-helper.sh" send >/dev/null 2>&1
+    grep -qx 'clear:pending' <(_file) || { echo "a failed send dropped clear:pending: [$(_file)]"; return 1; }
+    : > "$SVC/mark"   # the fake drops the mark on any running false; a failed clear left it on the server
+    _reset_log
+    _codex_event Stop "$(_fixture main-stop)"
+    _await_unlocked 20 || true
+    [ "$(_n_clears)" -eq 1 ] || { echo "the Stop sent $(_n_clears) clears: $(cat "$URLS")"; return 1; }
+    local put_line idle_line
+    put_line="$(tr -d '\r' < "$URLS" | grep -nE '^PUT [^ ]*/helper ' | head -1 | cut -d: -f1)"
+    idle_line="$(tr -d '\r' < "$URLS" | grep -nE '^GET [^ ]*/transmissions\?[^ ]*idle=1' | head -1 | cut -d: -f1)"
+    [[ -n "$put_line" ]] || { echo "no clear: $(cat "$URLS")"; return 1; }
+    [[ -z "$idle_line" ]] || (( put_line < idle_line )) || { echo "the idle check ran before the pending clear: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
