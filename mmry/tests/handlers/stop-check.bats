@@ -83,6 +83,65 @@ _sc_fire() {
     [[ "$status" -eq 2 && "$output" == *'Save what is new since the last memory'* ]] || { echo "the following turn was not prompted: $status $output"; return 1; }
 }
 
+# Pin the marker to second $1, as a Stop stamped in that second leaves it: the record beside the
+# marker first, then the marker, so the marker is not older than its record and the record is believed.
+_sc_pin_marker() {
+    printf '%s\n' "$1" > "$TEST_TMPDIR/.mmry-stop-checked.at"
+    : > "$TEST_TMPDIR/.mmry-stop-checked"
+}
+
+@test "34973 TC5 same second: a save and the quiet Stop after it in one second silence only that Stop" {
+    # CI run 46794362853 (ubuntu, test 2890): the save and the quiet Stop fell in the same whole
+    # second, the quiet Stop restamped the marker to that second, and the next turn still read
+    # save >= marker and stayed silent. Forced here, not left to machine speed: the save is pinned to
+    # second S and, after the quiet Stop, the marker is pinned back to S, exactly what a quiet Stop
+    # in second S leaves behind.
+    _sc_fire false
+    [[ "$status" -eq 2 ]] || return 1
+    local s; s="$(date +%s)"
+    printf '%s\n' "$s" > "$TEST_TMPDIR/.mmry-last-save"
+    : > "$TEST_TMPDIR/.mmry-stop-count"
+    _sc_fire false
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "the Stop after a save spoke: $status $output"; return 1; }
+    _sc_pin_marker "$s"
+    _sc_fire false
+    [[ "$status" -eq 2 && "$output" == *'Save what is new since the last memory'* ]] || { echo "the same-second save silenced the following turn too: $status $output"; return 1; }
+}
+
+@test "34973 same second: a save in the reminder's own turn, in the second that turn ends, does not silence the next turn" {
+    _sc_fire false
+    [[ "$status" -eq 2 ]] || return 1
+    local s; s="$(date +%s)"
+    printf '%s\n' "$s" > "$TEST_TMPDIR/.mmry-last-save"
+    : > "$TEST_TMPDIR/.mmry-stop-count"
+    _sc_fire true
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "the reminder's own turn: $status $output"; return 1; }
+    _sc_pin_marker "$s"
+    _sc_fire false
+    [[ "$status" -eq 2 ]] || { echo "the save in the reminder's own turn silenced the next turn: $status $output"; return 1; }
+}
+
+@test "34973 same second: a save newer than the one already honoured still silences the next Stop" {
+    _sc_fire false
+    [[ "$status" -eq 2 ]] || return 1
+    local s; s="$(date +%s)"
+    printf '%s\n' "$s" > "$TEST_TMPDIR/.mmry-last-save"
+    _sc_fire false
+    [[ "$status" -eq 0 ]] || return 1
+    _sc_pin_marker "$s"
+    printf '%s\n' "$(( s + 1 ))" > "$TEST_TMPDIR/.mmry-last-save"
+    _sc_fire false
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "a new save did not silence the next Stop: $status $output"; return 1; }
+}
+
+@test "34973 same second: Codex is unchanged and keeps no record of the save it honoured" {
+    touch -t 202001010000 "$TEST_TMPDIR/.mmry-stop-checked"
+    date +%s > "$TEST_TMPDIR/.mmry-last-save"
+    run env MMRY_HOST=codex bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" < /dev/null'
+    [[ "$status" -eq 0 && -z "$output" ]] || { echo "Codex spoke after a save: $status $output"; return 1; }
+    [[ ! -e "$TEST_TMPDIR/.mmry-stop-save-seen" ]] || { echo "Codex wrote the Claude Code record"; return 1; }
+}
+
 @test "34973: a save made in the turn the reminder caused does not silence the next turn's reminder" {
     _sc_fire false
     [[ "$status" -eq 2 ]] || return 1
