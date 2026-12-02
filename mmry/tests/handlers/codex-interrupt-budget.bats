@@ -25,6 +25,10 @@
 #   IB4  a 3 s late start: whatever is started ends inside the registration; a clear that is sent clears the
 #        mark, and one that no longer fits (a loaded machine) is left pending
 #   IB5  no late start: unchanged, one roster read and one clear, inside the registration
+#   IB6  the roster read itself is slow (9 s): after it too little is left, so no clear is started and
+#        clear:pending is left (the deadline is read again just before the clear; Seat D's QA finding F1)
+#   IB7  formation-helper.sh tool called with a fixed deadline 11 s away and a 6 s roster read: the clear's
+#        --max-time is cut to what is left of the deadline, and a 409 is not retried
 #
 # These cases do not edit codex-helper-interrupt.bats (Seat C's #35033 owns it); they read its fixtures.
 
@@ -55,6 +59,8 @@ for arg in "$@"; do
     prev="$arg"
 done
 printf '%s %s --max-time %s at %s\n' "$method" "$url" "$maxt" "$(date +%s)" >> "$FAKE_URL_LOG"
+# A slow roster read (IB6, IB7): the answer takes FAKE_GET_DELAY seconds, as a loaded host's read and parse can.
+if [[ "$method $url" == "GET "*/api/formations/45\?* && -n "${FAKE_GET_DELAY:-}" ]]; then sleep "$FAKE_GET_DELAY"; fi
 if [[ -n "${FAKE_BODY_LOG:-}" && "$data" == @* && -f "${data#@}" ]]; then
     { tr -d '\r\n' < "${data#@}"; printf '\n'; } >> "$FAKE_BODY_LOG"
 fi
@@ -70,6 +76,7 @@ if [[ -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$data" == @* 
     if grep -q '"running":false' "${data#@}"; then rm -f "$FAKE_STATE/mark"; fi
 fi
 code=200
+[[ "$method $url" == "PUT "*/helper && -n "${FAKE_PUT_CODE:-}" ]] && code="$FAKE_PUT_CODE"
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
 printf '%s' "$code"
 exit 0
@@ -232,4 +239,46 @@ _cmd_time() { local t; printf -v t '%(%k:%M:%S)T' "$1"; printf '%s.00' "$t"; }
     _inside_registration "$launch"
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the mark was not cleared"; return 1; }
+}
+
+@test "IB6: a 9 s roster read leaves too little for the clear: none is started, clear:pending is left" {
+    # Red if: the deadline is read only before the roster read, so the clear starts after the slow read with
+    # the limit computed before it (Seat D's F1: that second check had no test that could fail).
+    _needs_printf_clock
+    _spawned_and_started
+    local launch; launch=$(date +%s)
+    _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_GET_DELAY=9
+    local gets
+    gets="$(tr -d '\r' < "$URLS" | grep -cE '^GET [^ ]*/api/formations/45\?' || true)"
+    [ "$gets" -eq 1 ] || skip "setup: the roster read was not reached (budget under 6 s before it on this host): $(cat "$URLS")"
+    _inside_registration "$launch"
+    [ "$(_n_puts)" -eq 0 ] || { echo "a clear was started after the slow read: $(cat "$URLS")"; return 1; }
+    grep -qx 'clear:pending' <(_file) || { echo "no clear:pending left: [$(_file)]"; return 1; }
+    [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
+}
+
+@test "IB7: a fixed deadline 11 s away and a 6 s roster read: the clear is cut to what is left, and a 409 is not retried" {
+    # Red if: the clear keeps the limit computed before the read (11 - 3 = 8 s), which runs past the deadline.
+    _needs_printf_clock
+    _spawned_and_started
+    local now t dl dl_epoch
+    printf -v t '%(%H:%M:%S)T' -1
+    now=$(( 10#${t:0:2} * 3600 + 10#${t:3:2} * 60 + 10#${t:6:2} ))
+    dl=$(( now + 11 )); dl_epoch=$(( $(date +%s) + 11 ))
+    _fixture interrupt-post | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex MMRY_FH_BUDGET_SECS=11 MMRY_FH_DEADLINE_SOD="$dl" \
+        FAKE_GET_DELAY=6 FAKE_PUT_CODE=409 bash "$HH/formation-helper.sh" tool >/dev/null 2>&1 || true
+    local n line maxt start
+    n="$(_n_puts)"
+    if [ "$n" -eq 0 ]; then
+        # A loaded host can take more than 8 s here; then nothing fits and the clear must be pending.
+        grep -qx 'clear:pending' <(_file) || { echo "no clear and no clear:pending: [$(_file)] $(cat "$URLS")"; return 1; }
+        return 0
+    fi
+    [ "$n" -eq 1 ] || { echo "a 409 was retried with no time for it: $(cat "$URLS")"; return 1; }
+    line="$(_puts)"
+    [[ "$line" =~ --max-time\ ([0-9]+)\ at\ ([0-9]+)$ ]] || { echo "unreadable: $line"; return 1; }
+    maxt="${BASH_REMATCH[1]}"; start="${BASH_REMATCH[2]}"
+    (( maxt <= 6 )) || { echo "the clear kept a ${maxt}s limit after a 6 s read: $line"; return 1; }
+    (( start + maxt <= dl_epoch + 1 )) || { echo "the clear may end $(( start + maxt - dl_epoch ))s after the deadline: $line"; return 1; }
+    grep -qx 'clear:pending' <(_file) || { echo "the 409 clear did not leave clear:pending: [$(_file)]"; return 1; }
 }
