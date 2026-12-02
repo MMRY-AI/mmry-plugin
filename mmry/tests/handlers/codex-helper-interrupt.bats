@@ -22,8 +22,8 @@
 #
 # Every case runs the commands hooks/codex-hooks.json registers, as Codex runs them (sh, payload on stdin),
 # against a fake MMRY AI that keeps the helper mark (running true sets it, running false clears it).
-#   IH0  wiring: the Codex PostToolUse registration routes the collaboration tools to the helper, on sh and
-#        on Windows, and the after-tool message check still runs for every tool call
+#   IH0  wiring: the one Codex PostToolUse entry (formation-check, 15 s, sh and Windows) hands the collaboration
+#        tools to formation-helper.sh tool, and an ordinary tool call still runs only the message check
 #   IH1  spawn "tick_loop", SubagentStart, then the interrupt with target "tick_loop": the agent leaves the
 #        helpers file and exactly one PUT .../helper with running false; the mark is cleared
 #   IH1b the same with target "/root/tick_loop"; IH1c with the bare agent id
@@ -115,7 +115,9 @@ _fixture() { grep -v '^#' "$FIX/$1.json" | tr -d '\r'; }
 # A second helper: its spawn (task "build_docs") and its SubagentStart (AGENT_B).
 _spawn_b() { _fixture spawn-post | "$JQ" -c '.tool_input.task_name = "build_docs" | .tool_response = "{\"task_name\":\"/root/build_docs\"}"'; }
 _start_b() { _fixture subagent-start | "$JQ" -c --arg a "$AGENT_B" '.agent_id = $a'; }
-_interrupt() { _fixture interrupt-post | "$JQ" -c --arg t "$1" '.tool_input.target = $t'; }
+# MSYS_NO_PATHCONV: on Git Bash an argument such as "/root/tick_loop" is otherwise rewritten into a Windows path
+# before jq.exe sees it. (Codex hands the payload on stdin, where nothing is rewritten.)
+_interrupt() { _fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$1" '.tool_input.target = $t'; }
 _main_bash() { _fixture followup-post | "$JQ" -c '.tool_name = "Bash" | .tool_input = {"command":"date"} | .tool_response = "ok"'; }
 
 # ---- the routes -------------------------------------------------------------------------------------
@@ -155,16 +157,16 @@ _spawned_and_started() {
 
 # -----------------------------------------------------------------------------------------------------
 
-@test "IH0: the Codex PostToolUse registration routes the collaboration tools to the helper on sh and Windows, and still runs the message check" {
-    # Red if: nothing on Codex's PostToolUse reaches formation-helper for the spawn and interrupt tools, or
-    # the after-tool message check is lost from the registration.
+@test "IH0: the collaboration tools reach the helper through the existing Codex PostToolUse check (one 15-second entry, sh and Windows); a Bash call does not" {
+    # Red if: formation-check.sh stops handing the spawn and interrupt tools to formation-helper.sh, a second
+    # PostToolUse entry is added (a process per tool call on Windows), or the entry's 15 seconds change.
     local hooks="$PLUGIN_ROOT/hooks/codex-hooks.json" n
-    n="$("$JQ" -r '[.hooks.PostToolUse[]?.hooks[]? | select(((.command // "") | test("formation-check") and test("then-helper-tool"))
-        and ((.commandWindows // "") | test("formation-check") and test("then-helper-tool")))] | length' "$hooks" | tr -d '\r')"
-    [ "$n" = "1" ] || { echo "Codex PostToolUse entries routing to the helper: ${n}"; return 1; }
-    # Its timeout is still 15 seconds (the after-tool check's own budget, formation-check-timeout.bats).
-    n="$("$JQ" -r '[.hooks.PostToolUse[]?.hooks[]? | select((.command // "") | test("then-helper-tool")) | .timeout][0] // ""' "$hooks" | tr -d '\r')"
-    [ "$n" = "15" ] || { echo "PostToolUse timeout: ${n}"; return 1; }
+    n="$("$JQ" -r '[.hooks.PostToolUse[]?.hooks[]?] | length' "$hooks" | tr -d '\r')"
+    [ "$n" = "1" ] || { echo "Codex PostToolUse entries: ${n}"; return 1; }
+    n="$("$JQ" -r '[.hooks.PostToolUse[]?.hooks[]? | select(((.command // "") | test("codex-hook.sh\" formation-check"))
+        and ((.commandWindows // "") | test("formation-check"))) | .timeout][0] // ""' "$hooks" | tr -d '\r')"
+    [ "$n" = "15" ] || { echo "PostToolUse formation-check timeout: ${n}"; return 1; }
+    grep -q 'formation-helper.sh" tool' "$HH/formation-check.sh" || { echo "formation-check.sh does not route to formation-helper.sh tool"; return 1; }
     # An ordinary main-thread tool call: the after-tool message check runs, and nothing about helpers.
     _codex_event PostToolUse "$(_main_bash)"
     tr -d '\r' < "$URLS" | grep -qE '^GET [^ ]*/api/formations/45/transmissions\?' || { echo "no message check: $(cat "$URLS")"; return 1; }
