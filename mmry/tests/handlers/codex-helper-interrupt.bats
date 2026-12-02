@@ -376,7 +376,8 @@ _spawn_and_start() { # $1 name, $2 agent id
 # formation-helper.sh tool run on its own with a chosen budget (MMRY_FH_BUDGET_SECS, the seconds formation-check.sh
 # hands it), so the handler's own edges are pinned apart from how the check computes the budget.
 _helper_tool() { # $1 budget seconds, $2 payload
-    printf '%s' "$2" | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex MMRY_FH_BUDGET_SECS="$1" bash "$HH/formation-helper.sh" tool >/dev/null 2>&1 || true
+    # MMRY_FH_DEADLINE_SOD (#35032, Seat A) unset: the budget is taken exactly as given.
+    printf '%s' "$2" | env -u MMRY_FH_DEADLINE_SOD CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex MMRY_FH_BUDGET_SECS="$1" bash "$HH/formation-helper.sh" tool >/dev/null 2>&1 || true
 }
 _names() { tr -d '\r' < "$NAMES" 2>/dev/null || true; }
 _max_times() { # the --max-time of each GET roster read and each helper PUT, in order
