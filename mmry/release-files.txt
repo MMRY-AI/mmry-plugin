@@ -109,6 +109,13 @@ tests/e2e/install-uninstall.bats
 tests/e2e/setup-join.bats
 tests/e2e/setup-unreachable.bats
 tests/e2e/setup_suite.bash
+tests/fixtures/codex-interrupt-34678/followup-post.json
+tests/fixtures/codex-interrupt-34678/helper-bash-post.json
+tests/fixtures/codex-interrupt-34678/interrupt-post.json
+tests/fixtures/codex-interrupt-34678/main-stop.json
+tests/fixtures/codex-interrupt-34678/spawn-post.json
+tests/fixtures/codex-interrupt-34678/subagent-start.json
+tests/fixtures/codex-interrupt-34678/subagent-stop.json
 tests/fixtures/codex-stop-34678/main-stop.json
 tests/fixtures/codex-stop-34678/stop-hook-active.json
 tests/fixtures/codex-stop-34678/subagent-stop.json
@@ -120,6 +127,7 @@ tests/handlers/agent-name.bats
 tests/handlers/codex-entry-batch.bats
 tests/handlers/codex-formation-lead.bats
 tests/handlers/codex-foundation-parts.bats
+tests/handlers/codex-helper-interrupt.bats
 tests/handlers/codex-hook-trust.bats
 tests/handlers/codex-hook.bats
 tests/handlers/codex-idle-signal-34678.bats
