@@ -32,6 +32,8 @@ CODEX_PROBE_EXEC_FLAGS=--dangerously-bypass-hook-trust CODEX_HOME=~/codex-probe/
 
 Never use this flag in your own `~/.codex`, and never use Codex's sandbox bypass for the probe.
 
+`permission_mode` in the payloads follows Codex's approval policy, not the hook trust: a plain `codex exec` (approval never) reports `bypassPermissions`, and an on-request session reports `default` (measured by H on 0.173.0, probe-35034-mac-H.md). The plugin does not read it, so the contract does not check it and either value is fine in the fixtures.
+
 ## Refreshing the fixtures
 
 When the check fails on a new version, update the plugin's handlers first, then the fixtures, then `contract.json`. When it passes on a new version, refresh the fixtures so they match what members run:
