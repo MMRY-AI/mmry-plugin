@@ -1,0 +1,6 @@
+# CAPTURED LIVE by member 588 (Codex CLI 0.172.0, 2026-12-01 15:52 to 15:56 PT; R:/Intranet/ClaudeAI/plans/MMRY/v1.39/codex-interrupt-payload-C.md).
+# The fields 588 reported are as captured: session_id, hook_event_name, tool_name, tool_input, tool_response, tool_use_id,
+# agent_id, agent_type and turn_id. The encrypted message bodies are shortened. transcript_path, cwd, model and
+# permission_mode are filled from codex-rs hooks/src/schema.rs (rust-v0.171.0) and are not read by the plugin.
+# Main-thread payloads carry NO agent_id; a helper's carry agent_id and agent_type. Lines starting with # are dropped.
+{"session_id":"01a23406-6a84-70a0-b0f2-dca77b4e873f","turn_id":"01a23406-85f3-7152-aab8-d321b93d6300","transcript_path":null,"cwd":"/work/p34678","hook_event_name":"PostToolUse","model":"gpt-6.2-sol","permission_mode":"default","tool_name":"collaborationspawn_agent","tool_input":{"task_name":"tick_loop","message":"gAAAAB-encrypted"},"tool_response":"{\"task_name\":\"/root/tick_loop\"}","tool_use_id":"call_5e0c0d1a2b3c4d5e6f708192a3b4c5d6"}
