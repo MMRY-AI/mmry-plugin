@@ -208,7 +208,6 @@ _INERT_PINNED=(
     "integration/memory-lifecycle.bats 2"
     "integration/search.bats 3"
     "integration/session-registration.bats 1"
-    "structural/cross-platform.bats 3"
     "structural/file-integrity.bats 2"
     "structural/formation-assign.bats 23"
     "structural/formation-claim.bats 28"
