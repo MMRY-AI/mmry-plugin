@@ -1,36 +1,47 @@
 #!/usr/bin/env bats
-# codex-interrupt-budget.bats - #35032: on Codex, the clear after a member interrupts its own helper ends inside
-# Codex's 15-second PostToolUse registration, counted from the hook's launch, even when the helper handler itself
-# is slow to start (a busy Windows machine: 6.5 to 9.6 seconds per process start, handback-34906-flaky-C.md).
+# codex-interrupt-budget.bats - #35032: on Codex, the clear after a member interrupts its own helper reaches the
+# service within seconds of the interrupt, even when the hook starts late on a busy Windows machine, and never by
+# a request that runs past the hook's own 15-second PostToolUse registration.
 #
-# THE GAP (Seat D's QA of #34678, qa-34678-interrupt-D.md, proof 6 and recommended task 2). formation-check.sh
-# computes the interrupt's budget (MMRY_FH_BUDGET_SECS: the registration, less the 4-second reserve, the launch
-# and its own time) and THEN starts formation-helper.sh. The child's own start, which under load is the largest
-# part, was counted by nothing: the child spent the whole budget again from its own start, so its roster read and
-# clear could run past the registration, where Codex ends the hook.
+# THE GAP (Seat D's QA of #34678, qa-34678-interrupt-D.md, proof 6; the live run and the timing round,
+# v1.39.1/r1-35032-windows-A.md and r1-35032-diag-A.md). On a loaded Windows host the hook itself started 8 to
+# 20 s after Codex launched it, so nothing inside the hook could fit a roster read and a clear into 15 s. The
+# clear was left as clear:pending for the member's Stop, and the Stop's reconcile, which ran after the idle check
+# with what was left of 35 s, was handed 0 to 6 s and sent nothing: the mark stayed up to 28 minutes.
 #
-# THE FIX. formation-check.sh also hands the child the deadline itself, as a second of the day by bash's printf
-# clock (MMRY_FH_DEADLINE_SOD). The child counts what is left from that clock, so its own start is counted. A
-# clear that no longer fits is not started, and the clear:pending already written leaves it for the member's next
-# Stop (unchanged #34678 behaviour). A bash with no printf clock (stock macOS 3.2) hands no deadline, and the
-# child takes its own SECONDS off the budget instead.
+# THE FIX (lead 439, 2026-12-02).
+#   - The hook never starts a request it cannot finish: formation-check.sh hands the helper the deadline itself
+#     (MMRY_FH_DEADLINE_SOD), and the helper reads it before the roster read and again before the clear.
+#   - A clear that does not fit is handed to a DETACHED sender (formation-helper.sh send), started with every
+#     descriptor redirected so it outlives the hook and holds nothing Codex waits on. It takes the session's
+#     helpers lock, re-reads the helpers file, and sends running false only when no helper is listed and
+#     clear:pending is still set; on success it drops clear:pending.
+#   - Every read, change and call on the helpers file is under that per-session lock (a mkdir directory, as old
+#     as 90 s counts as stale), so a helper that starts between the queue and the send is seen by the sender.
+#   - The member's Stop starts the same sender BEFORE its idle check, so a pending clear no longer waits on what
+#     the idle check leaves.
 #
 # Every case runs the commands hooks/codex-hooks.json registers, as Codex runs them (sh, payload on stdin), against
 # a fake MMRY AI that keeps the helper mark and logs, for each request, the epoch second it started and its
-# --max-time. A slow-start shim named bash, first on PATH, sleeps before running formation-helper.sh only.
-#   IB1  the helper handler starts 9 s late (a 15 s registration, launch now): no roster read or clear is
-#        started that could end after the registration; clear:pending is left, nothing is listed
-#   IB2  the same, with a launch stamp (codex-hook.cmd's %TIME%) 2 s old and a 5 s late start: the same outcome
-#   IB3  after IB1, the member's next Stop sends the clear exactly once and the mark is cleared
-#   IB4  a 3 s late start: whatever is started ends inside the registration; a clear that is sent clears the
-#        mark, and one that no longer fits (a loaded machine) is left pending
+# --max-time. A slow-start shim named bash, first on PATH, sleeps before running formation-helper.sh tool only.
+#   IB1  the hook's helper starts 9 s late: nothing the hook starts can run past the registration, and the clear
+#        still reaches the service after the hook, from the detached sender; clear:pending is then gone
+#   IB2  the same with a launch stamp (codex-hook.cmd's %TIME%) 2 s old and a 5 s late start
+#   IB3  after that, the member's next Stop sends nothing more (a double send is harmless)
+#   IB4  a 3 s late start: whatever the hook starts ends inside the registration, and the mark is cleared either
+#        way (inside the hook or by the sender)
 #   IB5  no late start: unchanged, one roster read and one clear, inside the registration
-#   IB6  the roster read itself is slow (9 s): after it too little is left, so no clear is started and
-#        clear:pending is left (the deadline is read again just before the clear; Seat D's QA finding F1)
+#   IB6  the roster read itself is slow (9 s): the hook starts no clear after it, and the sender clears
 #   IB7  formation-helper.sh tool called with a fixed deadline 11 s away and a 6 s roster read: the clear's
 #        --max-time is cut to what is left of the deadline, and a 409 is not retried
+#   IB8  a 6-second registration (MMRY_CODEX_TOOL_SECS, no printf clock needed, so bash 3.2 too): the hook
+#        returns first and the sender, still running after it, sends the clear
+#   IB9  two senders at once (the interrupt's and the Stop's): exactly one clear
+#   IB10 a helper that starts after the sender is queued and before it sends: no clear, the mark stays
+#   IB11 a Stop whose reconcile gets no time (MMRY_CODEX_STOP_SECS=5) still clears a pending mark, by the
+#        sender it starts before its idle check
 #
-# These cases do not edit codex-helper-interrupt.bats (Seat C's #35033 owns it); they read its fixtures.
+# codex-helper-interrupt.bats IH9 states the same contract for the plain 6-second registration.
 
 load '../helpers/test-helper'
 
@@ -61,6 +72,8 @@ done
 printf '%s %s --max-time %s at %s\n' "$method" "$url" "$maxt" "$(date +%s)" >> "$FAKE_URL_LOG"
 # A slow roster read (IB6, IB7): the answer takes FAKE_GET_DELAY seconds, as a loaded host's read and parse can.
 if [[ "$method $url" == "GET "*/api/formations/45\?* && -n "${FAKE_GET_DELAY:-}" ]]; then sleep "$FAKE_GET_DELAY"; fi
+# A slow clear (IB8): the helper call takes FAKE_PUT_DELAY seconds to answer.
+if [[ "$method $url" == "PUT "*/helper && -n "${FAKE_PUT_DELAY:-}" ]]; then sleep "$FAKE_PUT_DELAY"; fi
 if [[ -n "${FAKE_BODY_LOG:-}" && "$data" == @* && -f "${data#@}" ]]; then
     { tr -d '\r\n' < "${data#@}"; printf '\n'; } >> "$FAKE_BODY_LOG"
 fi
@@ -100,7 +113,7 @@ EOF
     export MMRY_IDLE_POLL_SECONDS=2 MMRY_IDLE_POLL_INTERVAL=1 MMRY_FORMATION_LISTEN_MINUTES=1
     unset MMRY_HOST CODEX_HOME CODEX_SESSION_ID CODEX_THREAD_ID CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID \
         MMRY_FORMATION_MODE MMRY_CONFIG_FILE MMRY_FH_BUDGET_SECS MMRY_FH_DEADLINE_SOD MMRY_CODEX_TOOL_SECS \
-        MMRY_CODEX_STOP_SECS MMRY_CODEX_HOOK_STARTED FAKE_HELPER_START_DELAY
+        MMRY_CODEX_STOP_SECS MMRY_CODEX_HOOK_STARTED FAKE_HELPER_START_DELAY FAKE_GET_DELAY FAKE_PUT_DELAY FAKE_PUT_CODE
     export CLAUDE_CONFIG_DIR="$TEST_TMPDIR/claudecfg"
     CODEX_DIR="$TEST_TMPDIR/codex-home"
     mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_DIR"
@@ -168,93 +181,110 @@ _needs_printf_clock() {
 # cmd's %TIME% for the epoch second $1: a space-padded hour and hundredths, as cmd writes it.
 _cmd_time() { local t; printf -v t '%(%k:%M:%S)T' "$1"; printf '%s.00' "$t"; }
 
+# The PUTs with running false (the clears), counted from the body log.
+_n_clears() { tr -d '\r' < "$BODIES" 2>/dev/null | grep -c '"running":false' || true; }
+# Waits up to $1 seconds for at least $2 clears; prints how many arrived.
+_await_clears() {
+    local i n
+    for (( i = 0; i < $1; i++ )); do n="$(_n_clears)"; (( n >= $2 )) && break; sleep 1; done
+    _n_clears
+}
+# Waits until no sender holds the session's helpers lock (up to $1 seconds).
+_await_unlocked() { local i; for (( i = 0; i < $1; i++ )); do [[ -d "${HELPERS}.lock" ]] || return 0; sleep 1; done; return 1; }
+# The interrupt, run as Codex runs it, recording when the hook itself returned (HOOK_END, epoch second).
+_interrupt_hook() { _codex_event PostToolUse "$(_fixture interrupt-post)" "$@"; HOOK_END=$(date +%s); }
+# Requests the HOOK started (before it returned) must end by LAUNCH + 15; the sender's, started after, are its own.
+_hook_inside_registration() { # $1 launch epoch second, $2 hook end epoch second
+    local line start maxt bad=""
+    while IFS= read -r line; do
+        [[ "$line" =~ --max-time\ ([0-9]+)\ at\ ([0-9]+)$ ]] || continue
+        maxt="${BASH_REMATCH[1]}"; start="${BASH_REMATCH[2]}"
+        (( start <= $2 )) || continue
+        (( start + maxt <= $1 + 15 + 1 )) || bad+="  ${line} (may end $(( start + maxt - $1 ))s after launch)"$'\n'
+    done < <(tr -d '\r' < "$URLS" | grep -E '^(GET [^ ]*/api/formations/45\?|PUT [^ ]*/helper )')
+    [[ -z "$bad" ]] || { printf 'requests the hook started that can run past the 15-second registration:\n%s' "$bad"; return 1; }
+}
+# A helpers file holding only clear:pending, and the service holding the mark: the state a clear that did not fit
+# leaves behind.
+_pending_only() { printf 'clear:pending\n' > "$HELPERS"; : > "$SVC/mark"; _reset_log; }
+# The sender, started directly as the hook starts it.
+_send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex bash "$HH/formation-helper.sh" send >/dev/null 2>&1; }
+
 # -----------------------------------------------------------------------------------------------------
 
-@test "IB1: the helper handler starts 9 s late: nothing is started that could end after the registration, clear:pending is left" {
-    # Red if: the child spends formation-check's whole budget again from its own late start (today: a roster
-    # read and a clear of 10 s or so starting about 10 s after launch, ending near 20 s).
+@test "IB1: the helper starts 9 s late: the hook starts nothing past the registration, and the sender clears after it" {
+    # Red if: a late hook either sends a clear that can run past 15 s, or leaves the clear for a later Stop.
     _needs_printf_clock
     _spawned_and_started
     local launch; launch=$(date +%s)
-    _codex_event PostToolUse "$(_fixture interrupt-post)" PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=9
-    _inside_registration "$launch"
+    _interrupt_hook PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=9
+    _hook_inside_registration "$launch" "$HOOK_END"
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
-    if [ "$(_n_puts)" -eq 0 ]; then
-        grep -qx 'clear:pending' <(_file) || { echo "no clear and no clear:pending left: [$(_file)]"; return 1; }
-    fi
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service after the hook: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || { echo "the sender still holds the lock"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
 
 @test "IB2: a launch stamp 2 s old and a 5 s late start: the same, counted from codex-hook.cmd's launch" {
     _needs_printf_clock
     _spawned_and_started
     local launch; launch=$(( $(date +%s) - 2 ))
-    _codex_event PostToolUse "$(_fixture interrupt-post)" PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=5 \
-        MMRY_CODEX_HOOK_STARTED="$(_cmd_time "$launch")"
-    _inside_registration "$launch"
-    [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
-    if [ "$(_n_puts)" -eq 0 ]; then
-        grep -qx 'clear:pending' <(_file) || { echo "no clear and no clear:pending left: [$(_file)]"; return 1; }
-    fi
+    _interrupt_hook PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=5 MMRY_CODEX_HOOK_STARTED="$(_cmd_time "$launch")"
+    _hook_inside_registration "$launch" "$HOOK_END"
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || { echo "the sender still holds the lock"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
 }
 
-@test "IB3: after a clear that did not fit, the member's next Stop sends it exactly once and the mark is cleared" {
+@test "IB3: after the sender's clear, the member's next Stop sends nothing more" {
     _needs_printf_clock
     _spawned_and_started
-    _codex_event PostToolUse "$(_fixture interrupt-post)" PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=9
-    [ "$(_n_puts)" -eq 0 ] || { echo "a clear was started 9 s late: $(cat "$URLS")"; return 1; }
-    grep -qx 'clear:pending' <(_file) || { echo "no clear:pending left: [$(_file)]"; return 1; }
-    [[ -f "$SVC/mark" ]] || { echo "setup: the mark is already gone"; return 1; }
+    _interrupt_hook PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=9
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || { echo "the sender still holds the lock"; return 1; }
     _reset_log
     _codex_event Stop "$(_fixture main-stop)"
-    [ "$(_n_puts)" -eq 1 ] || { echo "the Stop sent $(_n_puts) clears: $(cat "$URLS")"; return 1; }
-    grep -q '"running":false' "$BODIES" || { echo "the Stop's call was not a clear: $(cat "$BODIES")"; return 1; }
-    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
-    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending is still left: [$(_file)]"; return 1; }
-    # And a second Stop sends nothing more.
-    _reset_log
-    _codex_event Stop "$(_fixture main-stop)"
-    [ "$(_n_puts)" -eq 0 ] || { echo "a second Stop sent another clear: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    sleep 3
+    [ "$(_n_clears)" -eq 0 ] || { echo "the Stop sent another clear: $(cat "$URLS")"; return 1; }
 }
 
-@test "IB4: a 3 s late start: whatever is started ends inside the registration; a clear sent clears the mark, one not sent is left pending" {
-    # On an idle machine the clear fits and is sent (shortened); under load it may not, and then it must be left
-    # pending rather than run past the registration. Both outcomes are correct; running past it is not.
+@test "IB4: a 3 s late start: whatever the hook starts ends inside the registration, and the mark is cleared" {
     _needs_printf_clock
     _spawned_and_started
     local launch; launch=$(date +%s)
-    _codex_event PostToolUse "$(_fixture interrupt-post)" PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=3
-    _inside_registration "$launch"
-    if [ "$(_n_puts)" -eq 1 ]; then
-        [[ ! -f "$SVC/mark" ]] || { echo "the mark was not cleared"; return 1; }
-    else
-        [ "$(_n_puts)" -eq 0 ] || { echo "helper PUTs: $(cat "$URLS")"; return 1; }
-        grep -qx 'clear:pending' <(_file) || { echo "no clear and no clear:pending left: [$(_file)]"; return 1; }
-    fi
+    _interrupt_hook PATH="$SLOWBIN:$PATH" FAKE_HELPER_START_DELAY=3
+    _hook_inside_registration "$launch" "$HOOK_END"
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "the mark was never cleared: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
 }
 
 @test "IB5: no late start: one roster read and one clear, inside the registration, as before" {
     _spawned_and_started
     local launch; launch=$(date +%s)
-    _codex_event PostToolUse "$(_fixture interrupt-post)"
-    _inside_registration "$launch"
+    _interrupt_hook
+    _hook_inside_registration "$launch" "$HOOK_END"
+    _await_unlocked 20 || true
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the mark was not cleared"; return 1; }
 }
 
-@test "IB6: a 9 s roster read leaves too little for the clear: none is started, clear:pending is left" {
-    # Red if: the deadline is read only before the roster read, so the clear starts after the slow read with
-    # the limit computed before it (Seat D's F1: that second check had no test that could fail).
+@test "IB6: a 9 s roster read: the hook starts no clear after it, and the sender clears" {
+    # Red if: the deadline is read only before the roster read, so the hook's clear starts after the slow read
+    # with the limit computed before it (Seat D's F1).
     _needs_printf_clock
     _spawned_and_started
     local launch; launch=$(date +%s)
-    _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_GET_DELAY=9
+    _interrupt_hook FAKE_GET_DELAY=9
     local gets
     gets="$(tr -d '\r' < "$URLS" | grep -cE '^GET [^ ]*/api/formations/45\?' || true)"
-    [ "$gets" -eq 1 ] || skip "setup: the roster read was not reached (budget under 6 s before it on this host): $(cat "$URLS")"
-    _inside_registration "$launch"
-    [ "$(_n_puts)" -eq 0 ] || { echo "a clear was started after the slow read: $(cat "$URLS")"; return 1; }
-    grep -qx 'clear:pending' <(_file) || { echo "no clear:pending left: [$(_file)]"; return 1; }
-    [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
+    (( gets >= 1 )) || skip "setup: the roster read was not reached (budget under 6 s before it on this host): $(cat "$URLS")"
+    _hook_inside_registration "$launch" "$HOOK_END"
+    [ "$(_await_clears 60 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
 }
 
 @test "IB7: a fixed deadline 11 s away and a 6 s roster read: the clear is cut to what is left, and a 409 is not retried" {
@@ -281,4 +311,58 @@ _cmd_time() { local t; printf -v t '%(%k:%M:%S)T' "$1"; printf '%s.00' "$t"; }
     (( maxt <= 6 )) || { echo "the clear kept a ${maxt}s limit after a 6 s read: $line"; return 1; }
     (( start + maxt <= dl_epoch + 1 )) || { echo "the clear may end $(( start + maxt - dl_epoch ))s after the deadline: $line"; return 1; }
     grep -qx 'clear:pending' <(_file) || { echo "the 409 clear did not leave clear:pending: [$(_file)]"; return 1; }
+}
+
+@test "IB8: a 6-second registration: the hook returns first, and the sender, still running, sends the clear" {
+    # No printf clock needed (MMRY_CODEX_TOOL_SECS is the tests' clock), so this runs on stock macOS bash 3.2 too.
+    # Red if: the clear is left for a later Stop, or the hook waits for the sender instead of returning.
+    _spawned_and_started
+    local t0; t0=$(date +%s)
+    _interrupt_hook MMRY_CODEX_TOOL_SECS=6 FAKE_PUT_DELAY=4
+    local hook_secs=$(( HOOK_END - t0 ))
+    (( hook_secs < 10 )) || { echo "the hook took ${hook_secs}s: it waited for the sender"; return 1; }
+    [ "$(_n_clears)" -eq 0 ] || { echo "the clear arrived inside the hook, with too little time: $(cat "$URLS")"; return 1; }
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "the sender did not outlive the hook: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || { echo "the sender still holds the lock"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+@test "IB9: two senders at once (the interrupt's and the Stop's): exactly one clear" {
+    _spawned_and_started
+    _pending_only
+    _send & local p1=$!
+    _send & local p2=$!
+    wait "$p1" "$p2" || true
+    [ "$(_n_clears)" -eq 1 ] || { echo "clears sent: $(_n_clears): $(cat "$URLS")"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+    [[ ! -d "${HELPERS}.lock" ]] || { echo "the lock was left behind"; return 1; }
+}
+
+@test "IB10: a helper that starts after the sender is queued and before it sends: no clear, the mark stays" {
+    _spawned_and_started
+    _pending_only
+    # The lock held as a concurrent hook would hold it; the sender queues behind it.
+    mkdir "${HELPERS}.lock"; date +%s > "${HELPERS}.lock/at"
+    _send & local p=$!
+    sleep 2
+    # A new helper starts while the sender waits: it is listed and its own start set the mark.
+    printf '%s\nclear:pending\n' "$AGENT_B" > "$HELPERS"
+    rm -f "${HELPERS}.lock/at"; rmdir "${HELPERS}.lock"
+    wait "$p" || true
+    [ "$(_n_clears)" -eq 0 ] || { echo "the sender cleared the mark of a running helper: $(cat "$URLS")"; return 1; }
+    [[ -f "$SVC/mark" ]] || { echo "the mark is gone"; return 1; }
+    grep -qx "$AGENT_B" <(_file) || { echo "the new helper is no longer listed: [$(_file)]"; return 1; }
+}
+
+@test "IB11: a Stop whose reconcile gets no time still clears a pending mark, by the sender it starts first" {
+    # Red if: the pending clear waits on what the idle check leaves (the 28-minute stale mark, r1-35032-windows-A.md).
+    _spawned_and_started
+    _pending_only
+    _codex_event Stop "$(_fixture main-stop)" MMRY_CODEX_STOP_SECS=5
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "the Stop left the mark: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
