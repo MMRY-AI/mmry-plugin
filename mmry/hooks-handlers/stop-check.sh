@@ -231,8 +231,21 @@ _mmry_mtime() {
 # Stop spends a leftover file and goes on. The payload is read only when the file exists, so an ordinary
 # Stop still never reads stdin. A file older than 15 minutes is spent, not obeyed.
 #
-# The marker is restamped here, so a save the assistant made in answer to the reminder does not also
-# silence the next turn's reminder through the save-since check below.
+# The marker is restamped here, and the save on record is marked as honoured, so a save the assistant
+# made in answer to the reminder does not also silence the next turn's reminder through the save-since
+# check below, even when the save and this Stop fall in the same second.
+#
+# A SAVE IS HONOURED ONCE (#34973 QA, CI run 46794362853). The save sentinel and the marker are whole
+# seconds, so a save and the Stop after it can carry the same second, and the restamped marker then does
+# not tell the next turn that this save was already used. Claude Code records the save time it honoured in
+# .mmry-stop-save-seen, and the save-since check below needs a save newer than that. Codex is unchanged:
+# codex-hook.cmd mirrors its path file for file, and it neither reads nor writes this record.
+_MMRY_SC_SEEN="${TMPDIR}/.mmry-stop-save-seen"
+_mmry_sc_seen_mark() {
+    _mmry_sc_first "$LAST_SAVE"
+    [[ "$_MMRY_SC_LINE" =~ ^[0-9]{1,12}$ ]] || return 0
+    printf '%s\n' "$_MMRY_SC_LINE" > "$_MMRY_SC_SEEN" 2>/dev/null || true
+}
 _mmry_sc_sid="${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-none}}"
 _MMRY_SC_REMINDED="${TMPDIR}/.mmry-stop-reminded-${_mmry_sc_sid//[^A-Za-z0-9._-]/_}"
 if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_REMINDED" ]]; then
@@ -244,6 +257,7 @@ if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_REMINDED" ]]; then
     if [[ "$_MMRY_SC_PAYLOAD" =~ $_sc_re_active && "$_sc_reminded_at" =~ ^[0-9]+$ ]] \
         && (( _MMRY_SC_NOW - _sc_reminded_at <= 900 )); then
         _mmry_sc_stamp || true
+        [[ ! -f "$LAST_SAVE" ]] || _mmry_sc_seen_mark
         exit 0
     fi
 fi
@@ -274,11 +288,22 @@ fi
 # BOTH HOSTS SINCE #34973. #31245 kept this to Codex because it would have changed Claude Code then.
 # Claude Code now prompts at the end of every turn instead of every 15 minutes, and #34973 test case 5
 # asks for exactly this there too: after a save, the next Stop is quiet. On Codex nothing changes.
+#
+# On Claude Code a save already honoured (see A SAVE IS HONOURED ONCE above) silences nothing more, so a
+# save and a quiet Stop in one second silence that Stop only, and the turn after it is prompted.
 if [[ -f "$MARKER" && -f "$LAST_SAVE" ]]; then
     _mmry_sc_marker_at; _sc_marker_at="$_MMRY_SC_AT"
     _mmry_sc_first "$LAST_SAVE"; _sc_save_at="$_MMRY_SC_LINE"
-    if [[ "$_sc_save_at" =~ ^[0-9]+$ ]] && (( _sc_save_at >= _sc_marker_at )); then
+    _sc_save_new=1
+    if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_SEEN" && "$_sc_save_at" =~ ^[0-9]{1,12}$ ]]; then
+        _mmry_sc_first "$_MMRY_SC_SEEN"
+        if [[ "$_MMRY_SC_LINE" =~ ^[0-9]{1,12}$ ]] && (( _sc_save_at <= _MMRY_SC_LINE )); then
+            _sc_save_new=""
+        fi
+    fi
+    if [[ -n "$_sc_save_new" && "$_sc_save_at" =~ ^[0-9]+$ ]] && (( _sc_save_at >= _sc_marker_at )); then
         _mmry_sc_stamp || true
+        [[ "$_mmry_sc_host" == "codex" ]] || printf '%s\n' "$_sc_save_at" > "$_MMRY_SC_SEEN" 2>/dev/null || true
         echo "0" > "$STOP_COUNT_FILE" 2>/dev/null || true
         exit 0
     fi
