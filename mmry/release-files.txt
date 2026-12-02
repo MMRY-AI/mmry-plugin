@@ -299,6 +299,7 @@ tests/structural/hook-budgets.bats
 tests/structural/hooks-guards.bats
 tests/structural/hooks-json-format.bats
 tests/structural/hooks-json.bats
+tests/structural/hooks-registered-delivery.bats
 tests/structural/macos-hook-payload.bats
 tests/structural/marketplace-sync.bats
 tests/structural/member-permissions-codex-sample.bats
