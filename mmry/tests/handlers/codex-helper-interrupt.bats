@@ -408,6 +408,21 @@ _pending_then_stop_clears() { # $1 what to report, $2 the interrupted agent (def
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a refused clear: $(_puts)"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
     _pending_then_stop_clears "400"
+    _no_retry_with_time 400
+}
+
+# #35033 QA F1 (Seat D): inside the 15-second registration the retry is off anyway, so the "retry only a 409"
+# check is reached only with time for two clears. At 27 s (where IH11 sees a 409 sent twice) a clear that
+# failed any other way must still be sent once.
+_no_retry_with_time() { # $1 the clear's answer (a code, or fail)
+    local ag="01a23406-a0b1-7c22-8d33-3467800f1$1"
+    ag="${ag:0:36}"
+    _spawn_and_start "f1_$1" "$ag"
+    [[ -f "$SVC/mark" ]] || { echo "$1 at 27 s: setup: no mark"; return 1; }
+    _reset_log
+    FAKE_PUT_CODE="$1" _helper_tool 27 "$(_fixture interrupt-post | "$JQ" -c --arg t "f1_$1" '.tool_input.target = $t')"
+    [ "$(_n_puts)" -eq 1 ] || { echo "$1 with 27 s left: expected one clear, not a retry: $(_puts)"; return 1; }
+    _pending_then_stop_clears "$1 at 27 s" "$ag"
 }
 
 @test "IH11: the interrupt's clear answered 409 (the Formation is busy): retried once only when both calls fit the time left, and left pending either way" {
@@ -442,6 +457,7 @@ _pending_then_stop_clears() { # $1 what to report, $2 the interrupted agent (def
     FAKE_PUT_CODE=503 _codex_event PostToolUse "$(_fixture interrupt-post)"
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a 503 clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "503"
+    _no_retry_with_time 503
 }
 
 @test "IH13: the interrupt's clear with no answer at all (the request failed): clear:pending left, and the next Stop clears" {
@@ -451,6 +467,7 @@ _pending_then_stop_clears() { # $1 what to report, $2 the interrupted agent (def
     FAKE_PUT_CODE=fail _codex_event PostToolUse "$(_fixture interrupt-post)"
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a failed clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "no answer"
+    _no_retry_with_time fail
 }
 
 @test "IH14: the time boundary on both sides: 5 s left starts nothing and leaves clear:pending; 6 s left starts a 3-second read and a 3-second clear" {
