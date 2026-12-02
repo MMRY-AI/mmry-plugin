@@ -184,7 +184,7 @@ _spawned_and_started() {
     # spawn's main-thread PostToolUse, run through the one registered PostToolUse command, must reach
     # formation-helper.sh tool, which records the spawn's task name; nothing else writes that file.
     _codex_event PostToolUse "$(_fixture spawn-post)"
-    grep -qx 'spawn:tick_loop' <(tr -d '\r' < "$NAMES" 2>/dev/null) || {
+    grep -qx 'spawn:tick_loop' <(tr -d '\r' 2>/dev/null < "$NAMES") || {
         echo "the registered PostToolUse entry did not hand the spawn to formation-helper.sh tool: names [$(cat "$NAMES" 2>/dev/null)]"; return 1; }
     [ "$(_n_puts)" -eq 0 ] || { echo "a spawn alone sent a helper PUT: $(_puts)"; return 1; }
     rm -f "$NAMES"; _reset_log
@@ -379,7 +379,7 @@ _helper_tool() { # $1 budget seconds, $2 payload
     # MMRY_FH_DEADLINE_SOD (#35032, Seat A) unset: the budget is taken exactly as given.
     printf '%s' "$2" | env -u MMRY_FH_DEADLINE_SOD CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex MMRY_FH_BUDGET_SECS="$1" bash "$HH/formation-helper.sh" tool >/dev/null 2>&1 || true
 }
-_names() { tr -d '\r' < "$NAMES" 2>/dev/null || true; }
+_names() { [[ -f "$NAMES" ]] || return 0; tr -d '\r' < "$NAMES"; }
 _max_times() { # the --max-time of each GET roster read and each helper PUT, in order
     tr -d '\r' < "$URLS" | grep -E '^(GET [^ ]*/api/formations/45\?|PUT [^ ]*/helper )' | sed -n 's/^\([A-Z]*\) .*--max-time \([0-9]*\)$/\1 \2/p' | tr '\n' ' '
 }
