@@ -24,6 +24,10 @@
 #        firings without a save the systemMessage demands a save-or-rationale.
 #     5. Debounce extended from 120s to 900s (15 min). A 4-hour session goes from
 #        ~120 firings to ~16, each covering enough new substance to warrant a save.
+#        #34973: on Claude Code there is no debounce any more. The prompt comes at the end of
+#        every turn with unsaved work (feedback 88), is quiet after a save, and never repeats on
+#        the turn it caused. Codex keeps the 15 minutes. Until #34973 none of this reached the
+#        model on Claude Code at all: hooks.json wrapped the hook in "|| true", turning 2 into 0.
 
 #     6. #31245, Codex. On Codex this hook carries TWO jobs, not one. Codex has no channel to the
 #        model at the pre-compaction moment at all - pre-compact.command.output.schema.json has no
@@ -120,15 +124,29 @@ ESCALATION_THRESHOLD=3         # consecutive firings without a save before naggi
 #
 # The payload is read only when some renewal marker exists, so every other Stop costs one glob and
 # nothing more. A marker older than 15 minutes is discarded rather than obeyed.
+
+# THE PAYLOAD IS READ AT MOST ONCE (#34973). Two checks want it now, this one and the reminder's own
+# loop guard below, and stdin can be read only once. Each asks for it through here, and only when it
+# has a marker that makes the answer matter, so an ordinary Stop still never touches stdin.
+_MMRY_SC_PAYLOAD=""
+_mmry_sc_payload_done=""
+_mmry_sc_payload() {
+    [[ -z "$_mmry_sc_payload_done" ]] || return 0
+    _mmry_sc_payload_done=1
+    if [[ ! -t 0 ]]; then
+        IFS= read -r -d '' -t 2 _MMRY_SC_PAYLOAD || true
+    fi
+    return 0
+}
+
 _mmry_sc_renewal_turn() {
     local f any="" payload="" sid="" re='"session_id"[[:space:]]*:[[:space:]]*"([^"]+)"' at=""
     for f in "${TMPDIR}"/.mmry-renewal-turn-*; do
         [[ -f "$f" ]] && { any=1; break; }
     done
     [[ -n "$any" ]] || return 1
-    if [[ ! -t 0 ]]; then
-        IFS= read -r -d '' -t 2 payload || true
-    fi
+    _mmry_sc_payload
+    payload="$_MMRY_SC_PAYLOAD"
     [[ "$payload" =~ $re ]] && sid="${BASH_REMATCH[1]}"
     if [[ -z "$sid" ]] && declare -F mmry_session_id >/dev/null 2>&1; then
         sid="$(mmry_session_id 2>/dev/null || true)"
@@ -202,8 +220,52 @@ _mmry_mtime() {
     fi
 }
 
-# Debounce check.
-if [[ -f "$MARKER" ]]; then
+# THE TURN THE REMINDER CAUSED ENDS QUIETLY (#34973 requirement 4). On Claude Code this prompt exits 2,
+# which keeps the assistant working for one more turn, and that turn ends with another Stop carrying
+# "stop_hook_active": true. Without this the prompt would fire again at the end of its own turn.
+#
+# KEYED ON THE REMINDER, NOT ON THE FLAG ALONE. Claude Code also sets stop_hook_active on a turn a
+# Formation message woke (measured on 2.1.292, structural/formation-renewal-turn.bats), and that turn is
+# real work that must be prompted. So delivery leaves .mmry-stop-reminded-<session>, and only a Stop
+# that finds this session's file AND says stop_hook_active true is the reminder's own turn. Any other
+# Stop spends a leftover file and goes on. The payload is read only when the file exists, so an ordinary
+# Stop still never reads stdin. A file older than 15 minutes is spent, not obeyed.
+#
+# The marker is restamped here, and the save on record is marked as honoured, so a save the assistant
+# made in answer to the reminder does not also silence the next turn's reminder through the save-since
+# check below, even when the save and this Stop fall in the same second.
+#
+# A SAVE IS HONOURED ONCE (#34973 QA, CI run 46794362853). The save sentinel and the marker are whole
+# seconds, so a save and the Stop after it can carry the same second, and the restamped marker then does
+# not tell the next turn that this save was already used. Claude Code records the save time it honoured in
+# .mmry-stop-save-seen, and the save-since check below needs a save newer than that. Codex is unchanged:
+# codex-hook.cmd mirrors its path file for file, and it neither reads nor writes this record.
+_MMRY_SC_SEEN="${TMPDIR}/.mmry-stop-save-seen"
+_mmry_sc_seen_mark() {
+    _mmry_sc_first "$LAST_SAVE"
+    [[ "$_MMRY_SC_LINE" =~ ^[0-9]{1,12}$ ]] || return 0
+    printf '%s\n' "$_MMRY_SC_LINE" > "$_MMRY_SC_SEEN" 2>/dev/null || true
+}
+_mmry_sc_sid="${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-none}}"
+_MMRY_SC_REMINDED="${TMPDIR}/.mmry-stop-reminded-${_mmry_sc_sid//[^A-Za-z0-9._-]/_}"
+if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_REMINDED" ]]; then
+    _mmry_sc_first "$_MMRY_SC_REMINDED"; _sc_reminded_at="$_MMRY_SC_LINE"
+    rm -f -- "$_MMRY_SC_REMINDED" 2>/dev/null || true
+    _mmry_sc_payload
+    _sc_re_active='"stop_hook_active"[[:space:]]*:[[:space:]]*true'
+    _mmry_sc_now
+    if [[ "$_MMRY_SC_PAYLOAD" =~ $_sc_re_active && "$_sc_reminded_at" =~ ^[0-9]+$ ]] \
+        && (( _MMRY_SC_NOW - _sc_reminded_at <= 900 )); then
+        _mmry_sc_stamp || true
+        [[ ! -f "$LAST_SAVE" ]] || _mmry_sc_seen_mark
+        exit 0
+    fi
+fi
+
+# Debounce check. CODEX ONLY since #34973: on Claude Code the prompt comes at the end of every turn
+# with unsaved work (feedback 88, Eric, 2026-12-01), and the turn it causes is silenced above instead.
+# On Codex it arrives with the customer's next message, where 15 minutes still applies, unchanged.
+if [[ "$_mmry_sc_host" == "codex" && -f "$MARKER" ]]; then
     _mmry_sc_now; now="$_MMRY_SC_NOW"
     _mmry_sc_marker_at; mtime="$_MMRY_SC_AT"
     age=$(( now - mtime ))
@@ -223,17 +285,25 @@ fi
 # Compares the save sentinel against this hook's own marker rather than against the clock, so a
 # customer who saves once per hour is not nudged an hour later about work they already kept.
 #
-# CODEX ONLY (#31245 QA, 2026-09-22). The decision was taken for the Codex prompt, which arrives at
-# the start of the customer's next turn and is visible to them. On Claude Code this block changed
-# an existing behaviour: master exits 2 with the directive in this exact state (marker past the
-# debounce, a save recorded after it), and the branch went silent. Test case 4 says any change to
-# Claude Code behaviour is a defect in this task, so Claude Code keeps the master behaviour and
-# stop-check.bats pins it with a control that sets marker and save together.
-if [[ "$_mmry_sc_host" == "codex" && -f "$MARKER" && -f "$LAST_SAVE" ]]; then
+# BOTH HOSTS SINCE #34973. #31245 kept this to Codex because it would have changed Claude Code then.
+# Claude Code now prompts at the end of every turn instead of every 15 minutes, and #34973 test case 5
+# asks for exactly this there too: after a save, the next Stop is quiet. On Codex nothing changes.
+#
+# On Claude Code a save already honoured (see A SAVE IS HONOURED ONCE above) silences nothing more, so a
+# save and a quiet Stop in one second silence that Stop only, and the turn after it is prompted.
+if [[ -f "$MARKER" && -f "$LAST_SAVE" ]]; then
     _mmry_sc_marker_at; _sc_marker_at="$_MMRY_SC_AT"
     _mmry_sc_first "$LAST_SAVE"; _sc_save_at="$_MMRY_SC_LINE"
-    if [[ "$_sc_save_at" =~ ^[0-9]+$ ]] && (( _sc_save_at >= _sc_marker_at )); then
+    _sc_save_new=1
+    if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_SEEN" && "$_sc_save_at" =~ ^[0-9]{1,12}$ ]]; then
+        _mmry_sc_first "$_MMRY_SC_SEEN"
+        if [[ "$_MMRY_SC_LINE" =~ ^[0-9]{1,12}$ ]] && (( _sc_save_at <= _MMRY_SC_LINE )); then
+            _sc_save_new=""
+        fi
+    fi
+    if [[ -n "$_sc_save_new" && "$_sc_save_at" =~ ^[0-9]+$ ]] && (( _sc_save_at >= _sc_marker_at )); then
         _mmry_sc_stamp || true
+        [[ "$_mmry_sc_host" == "codex" ]] || printf '%s\n' "$_sc_save_at" > "$_MMRY_SC_SEEN" 2>/dev/null || true
         echo "0" > "$STOP_COUNT_FILE" 2>/dev/null || true
         exit 0
     fi
@@ -333,5 +403,7 @@ if [[ "$_mmry_sc_host" == "codex" ]]; then
     exit 0
 fi
 
+# The turn this exit 2 causes ends quietly: see THE TURN THE REMINDER CAUSED ENDS QUIETLY above.
+printf '%s\n' "$_MMRY_SC_NOW" > "$_MMRY_SC_REMINDED" 2>/dev/null || true
 printf '%s\n' "$DIRECTIVE" >&2
 exit 2
