@@ -205,6 +205,10 @@ STUB
     assert_success
     [ -s "$out/hook-log.jsonl" ]
     [ "$(tr -d '\r\n' < "$out/CODEX_VERSION")" = "0.172.0" ]
-    ! grep -qi 'mmry' "$ch/hooks.json"
+    ! grep -q 'hooks-handlers' "$ch/hooks.json"
+    grep -q 'probe-log' "$ch/hooks.json"
+    for ev in PostToolUse SubagentStart SubagentStop Stop; do
+        jq -e --arg e "$ev" '.hooks[$e]' "$ch/hooks.json" >/dev/null || { echo "no logging hook for $ev"; return 1; }
+    done
     assert_output --partial "contract OK"
 }

@@ -1,0 +1,47 @@
+{
+  "about": "#35034: the Codex hook events, tool names and payload fields the MMRY plugin matches to follow a member's helpers (formation-helper.sh, formation-check.sh; #34678). check.sh compares a capture with this list. Change it only together with the handlers that read these names.",
+  "items": [
+    {
+      "id": "spawn-tool",
+      "event": "PostToolUse",
+      "tool_name": "collaborationspawn_agent",
+      "thread": "main",
+      "fields": ["session_id", "tool_input.task_name"],
+      "handlers": ["hooks-handlers/formation-helper.sh", "hooks-handlers/formation-check.sh"]
+    },
+    {
+      "id": "interrupt-tool",
+      "event": "PostToolUse",
+      "tool_name": "collaborationinterrupt_agent",
+      "thread": "main",
+      "fields": ["session_id", "tool_input.target"],
+      "handlers": ["hooks-handlers/formation-helper.sh", "hooks-handlers/formation-check.sh"]
+    },
+    {
+      "id": "followup-tool",
+      "event": "PostToolUse",
+      "tool_name": "collaborationfollowup_task",
+      "thread": "main",
+      "fields": ["session_id", "tool_input.target"],
+      "handlers": []
+    },
+    {
+      "id": "subagent-start",
+      "event": "SubagentStart",
+      "thread": "helper",
+      "fields": ["session_id", "agent_id"]
+    },
+    {
+      "id": "subagent-stop",
+      "event": "SubagentStop",
+      "thread": "helper",
+      "fields": ["session_id", "agent_id"]
+    },
+    {
+      "id": "main-stop",
+      "event": "Stop",
+      "thread": "main",
+      "fields": ["session_id"]
+    }
+  ]
+}
