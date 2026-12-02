@@ -95,6 +95,19 @@ _mutate() {
     assert_output --partial "tool_input.task_name"
 }
 
+@test "CC2h: the task_name inside the spawn's tool_response renamed fails, naming the field" {
+    # formation-helper.sh takes the helper's name from the spawn's ANSWER first (tool_response, JSON text
+    # {"task_name":"/root/tick_loop"}) and from tool_input only when there is no answer, so a rename inside
+    # the answer would leave the link empty. Only the escaped form inside tool_response is changed here.
+    sed 's/\\"task_name\\"/\\"task_namx\\"/' "$FIX/spawn-post.json" > "$WORK/spawn-post.json"
+    ! grep -q '\\"task_name\\"' "$WORK/spawn-post.json"
+    grep -q '"tool_input":{"task_name"' "$WORK/spawn-post.json"
+    run bash "$TOOLS/check.sh" "$WORK"
+    assert_failure
+    assert_output --partial "spawn-tool"
+    assert_output --partial "tool_response.task_name"
+}
+
 @test "CC2g: agent_id renamed fails for the helper events" {
     _mutate '"agent_id"' '"agent_ix"'
     run bash "$TOOLS/check.sh" "$WORK"
