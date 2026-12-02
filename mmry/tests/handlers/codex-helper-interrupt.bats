@@ -35,7 +35,7 @@
 #   IH7  the interrupted helper resumed by a followup is not marked again, and its later SubagentStop sends nothing
 #   IH8  SubagentStart before the spawn's PostToolUse (the two hooks race): the interrupt still finds the helper
 #   IH9  the interrupt's clear stays inside what is left of the 15-second PostToolUse registration (a simulated
-#        clock): too little left sends nothing and leaves clear:pending, and the member's next Stop clears it
+#        clock): too little left hands the clear to the detached sender (#35032), which sends it once
 
 load '../helpers/test-helper'
 
@@ -311,7 +311,7 @@ _spawned_and_started() {
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
 }
 
-@test "IH9: the interrupt's clear stays inside the 15-second PostToolUse registration (a simulated clock); too little left leaves clear:pending for the next Stop" {
+@test "IH9: the interrupt's clear stays inside the 15-second PostToolUse registration (a simulated clock); too little left hands it to the detached sender, which clears once (#35032)" {
     # Red if: the interrupt is handed no budget, or ignores it, and starts a roster read and a 12-second
     # clear the registration cannot hold; or a clear it could not start is lost instead of left pending.
     # 1. With the registration's 15 seconds, the roster read and the clear the interrupt starts are limited
@@ -324,19 +324,23 @@ _spawned_and_started() {
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(cat "$URLS")"; return 1; }
     (( total + 4 <= 15 )) || { echo "the roster read and the clear may take ${total}s of the 15: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the mark was not cleared"; return 1; }
-    # 2. A registration with 6 seconds (MMRY_CODEX_TOOL_SECS, the test's clock): no clear is started, the
-    #    helper leaves the file, and clear:pending is left.
+    # 2. A registration with 6 seconds (MMRY_CODEX_TOOL_SECS, the test's clock): the hook starts no clear of its
+    #    own, the helper leaves the file, and the detached sender (#35032) sends the clear once after the hook.
     _reset_log
     _codex_event PostToolUse "$(_fixture spawn-post)"
     _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$AGENT_B" '.agent_id = $a')"
     [[ -f "$SVC/mark" ]] || { echo "setup: no mark"; return 1; }
     _reset_log
     MMRY_CODEX_TOOL_SECS=6 _codex_event PostToolUse "$(_fixture interrupt-post)"
-    [ "$(_n_puts)" -eq 0 ] || { echo "a clear was started with too little time: $(cat "$URLS")"; return 1; }
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
-    grep -qx 'clear:pending' <(_file) || { echo "no clear:pending left: [$(_file)]"; return 1; }
-    # 3. The member's next Stop clears it.
-    _codex_event Stop "$(_fixture main-stop)"
-    [ "$(_n_puts)" -eq 1 ] || { echo "the Stop did not clear: $(cat "$URLS")"; return 1; }
+    local i
+    for (( i = 0; i < 40; i++ )); do [[ -f "$SVC/mark" ]] || break; sleep 1; done
+    for (( i = 0; i < 20; i++ )); do [[ -d "${HELPERS}.lock" ]] || break; sleep 1; done
+    [ "$(_n_puts)" -eq 1 ] || { echo "the sender did not clear exactly once: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+    # 3. The member's next Stop sends nothing more: the clear already went.
+    _reset_log
+    _codex_event Stop "$(_fixture main-stop)"
+    [ "$(_n_puts)" -eq 0 ] || { echo "the Stop sent a second clear: $(cat "$URLS")"; return 1; }
 }
