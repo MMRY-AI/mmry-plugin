@@ -18,6 +18,8 @@
 #                                  THE HELPER below.
 #                                  On Codex it runs inside the one Stop handler, AFTER the idle check
 #                                  (codex-hook.sh, #34678 round 2), never as its own Stop registration.
+#   formation-helper.sh tool       Codex only: the member's own PostToolUse of a collaboration tool, handed
+#                                  on by formation-check.sh. See THE CODEX INTERRUPT IS A STOP below.
 #
 # KEYED BY agent_id. A start or stop payload without agent_id is not a helper and is ignored; a reconcile
 # payload WITH agent_id is a helper's own turn ending, not the member's, and is ignored too. This session
@@ -48,6 +50,31 @@
 #      QA round 1, finding 1): while it lists a helper that started and has not stopped, the Stop keeps the
 #      mark, because clearing it made the real take refuse the piece the Stop's idle check had just offered;
 #      once no helper is listed, a clear:pending is cleared at the Stop as on Claude Code.
+#   4. on Codex, the member interrupting its helper is that helper's stop (below).
+#
+# THE CODEX INTERRUPT IS A STOP (#34678, measured live 2026-12-01 on Codex 0.172.0, codex-session-result-139.md
+# "(b2)"; payloads in tests/fixtures/codex-interrupt-34678). When the model stops a helper with Codex's own
+# interrupt tool, Codex fires the main thread's PostToolUse and Stop and NO SubagentStop, so the helper stayed
+# listed, the mark stayed set, and a take that must be refused went through (Requirement 4). The interrupt names
+# the helper by its TASK NAME ({"target":"tick_loop"}), which no other helper event carries next to the agent id:
+#   - the main-thread PostToolUse of "collaborationspawn_agent" has the task name (tool_input.task_name, and
+#     "/root/<name>" in tool_response) and no agent id;
+#   - the SubagentStart that follows has the agent id and no task name.
+# So the two are linked here, in their own file, ${TMPDIR}/.mmry-helpernames-<session>, one entry per line:
+#   spawn:<name>         a spawn seen, its SubagentStart not yet
+#   await:<agent_id>     a start seen, its spawn not yet (the two hooks run at once and may finish either way)
+#   task:<agent_id>:<name>
+# A file of its own, not the helpers file: the helpers file's lines and readers stay exactly as they were (a
+# line without a name is simply a helper with no link), and a start, which rewrites the helpers file only after
+# its service calls, cannot overwrite a name a spawn wrote meanwhile; each change here is one quick read and
+# write. A main-thread PostToolUse of "collaborationinterrupt_agent" whose target resolves ("name",
+# "/root/name", or a listed agent id) to a listed helper is then that helper's stop: it leaves the helpers file,
+# and when none is left the mark is cleared through the same call, retry and clear:pending rules as a
+# SubagentStop, inside the 15-second PostToolUse registration (MMRY_FH_BUDGET_SECS, from formation-check.sh).
+# The interrupted agent is kept as notkept:<agent_id>, so the helper resumed by a later followup is not marked
+# again (the Codex fallback start counts it as tried); its eventual SubagentStop removes that record. Clearing at
+# the interrupt errs toward refusal, the safe side of Requirement 4. A payload carrying agent_id (a helper's own
+# call), a target naming no listed helper, or no target at all changes nothing.
 #
 # FAIL OPEN, ALWAYS EXIT 0. A hook never fails its host. No Formation, a lead, or no session: nothing is
 # sent and nothing printed. A refused or failed start prints W5 once on stderr.
@@ -58,7 +85,7 @@ _fh_dir="${BASH_SOURCE[0]%/*}"
 HANDLER_DIR="$_fh_dir"
 
 action="${1:-}"
-case "$action" in start|stop|reconcile) ;; *) exit 0 ;; esac
+case "$action" in start|stop|reconcile|tool) ;; *) exit 0 ;; esac
 
 payload=""
 if [[ ! -t 0 && -f "${HANDLER_DIR}/lib-hookread.sh" ]]; then
@@ -70,7 +97,7 @@ fi
 [[ -n "$payload" ]] || exit 0
 if [[ "$action" == "reconcile" ]]; then
     [[ "$payload" != *'"agent_id"'* ]] || exit 0
-else
+elif [[ "$action" != "tool" ]]; then
     [[ "$payload" == *'"agent_id"'* ]] || exit 0
 fi
 
@@ -93,7 +120,33 @@ parsed="${parsed//$'\r'/}"
 [[ "$parsed" == *$'\037'* ]] || exit 0
 IFS=$'\037' read -r payload_sid agent running_helpers <<< "$parsed" || true
 [[ "$running_helpers" =~ ^[0-9]+$ ]] || running_helpers=0
-if [[ "$action" != "reconcile" ]]; then
+if [[ "$action" == "tool" ]]; then
+    # The member's own call only: a helper's payload carries its agent_id.
+    [[ -z "$agent" ]] || exit 0
+    # tool_name; the spawn's task name or the interrupt's target (tool_input); the task name in the spawn's
+    # tool_response, "-" when there is no response at all. tool_input and tool_response may arrive as JSON
+    # text (measured: tool_response does).
+    _fh_tool="$("$MMRY_JQ" -r 'def obj: if type == "string" then (try fromjson catch null) else . end;
+        [(.tool_name // "" | tostring),
+         ((.tool_input | obj) as $i | if ($i | type) == "object" then ($i.task_name // $i.target // "" | tostring) else "" end),
+         (.tool_response as $raw | ($raw | obj) as $r
+            | if $raw == null then "-" elif ($r | type) == "object" then ($r.task_name // "" | tostring) else "" end)]
+        | map(gsub("[\u001f\r\n]"; " ")) | join("\u001f")' <<< "$payload" 2>/dev/null || true)"
+    _fh_tool="${_fh_tool//$'\r'/}"
+    [[ "$_fh_tool" == *$'\037'* ]] || exit 0
+    IFS=$'\037' read -r tool_name tool_arg tool_resp <<< "$_fh_tool" || true
+    case "$tool_name" in
+        collaborationspawn_agent)
+            # The name the spawn answered with; the one asked for only when there is no answer at all. An
+            # answer without a task name (a spawn that failed) records nothing.
+            if [[ "$tool_resp" != "-" ]]; then tool_arg="$tool_resp"; fi
+            tool_kind=spawn ;;
+        collaborationinterrupt_agent) tool_kind=interrupt ;;
+        *) exit 0 ;;
+    esac
+    tool_arg="${tool_arg#/root/}"
+    [[ "$tool_arg" =~ $_fh_id_re ]] || exit 0
+elif [[ "$action" != "reconcile" ]]; then
     [[ "$agent" =~ $_fh_id_re ]] || exit 0
 fi
 
@@ -138,14 +191,90 @@ _fh_write() {
     ( umask 077; printf '%s\n' "${lines[@]}" > "$set_file" ) 2>/dev/null || true
 }
 
-if [[ "$action" == "start" ]]; then
+# The task-name links (THE CODEX INTERRUPT IS A STOP, above). Read, changed and written back at once, before
+# any service call. At most 32 entries are kept, the newest.
+names_file="${TMPDIR:-/tmp}/.mmry-helpernames-${sid}"
+names=()
+_fh_names_read() {
+    names=()
+    [[ -f "$names_file" ]] || return 0
+    local l
+    while IFS= read -r l || [[ -n "$l" ]]; do
+        l="${l%$'\r'}"
+        case "$l" in spawn:*|await:*|task:*) names+=("$l") ;; esac
+    done < "$names_file"
+}
+_fh_names_write() {
+    while (( ${#names[@]} > 32 )); do names=("${names[@]:1}"); done
+    if (( ${#names[@]} == 0 )); then rm -f "$names_file" 2>/dev/null || true; return 0; fi
+    ( umask 077; printf '%s\n' "${names[@]}" > "$names_file" ) 2>/dev/null || true
+}
+# Pair $1 ("spawn:<name>" or "await:<agent>") with the oldest waiting entry of the other kind, or add it.
+_fh_names_pair() {
+    local want i
+    case "$1" in spawn:*) want="await:" ;; *) want="spawn:" ;; esac
+    _fh_names_read
+    for (( i = 0; i < ${#names[@]}; i++ )); do
+        if [[ "${names[$i]}" == "$want"* ]]; then
+            if [[ "$want" == "await:" ]]; then names[$i]="task:${names[$i]#await:}:${1#spawn:}"
+            else names[$i]="task:${1#await:}:${names[$i]#spawn:}"; fi
+            _fh_names_write; return 0
+        fi
+    done
+    names+=("$1"); _fh_names_write
+}
+# Drop every link of agent $1.
+_fh_names_forget() {
+    [[ -f "$names_file" ]] || return 0
+    _fh_names_read
+    local a rest=()
+    for a in ${names[@]+"${names[@]}"}; do [[ "$a" == "await:$1" || "$a" == "task:$1:"* ]] || rest+=("$a"); done
+    names=(${rest[@]+"${rest[@]}"}); _fh_names_write
+}
+
+if [[ "$action" == "tool" && "$tool_kind" == "spawn" ]]; then
+    _fh_names_pair "spawn:${tool_arg}"
+    exit 0
+fi
+
+if [[ "$action" == "tool" ]]; then
+    # The interrupt: which listed helper does the target name?
+    agent=""
+    if _fh_has "$tool_arg"; then
+        agent="$tool_arg"
+    else
+        _fh_names_read
+        for _n in ${names[@]+"${names[@]}"}; do
+            [[ "$_n" == task:*":${tool_arg}" ]] || continue
+            _a="${_n#task:}"; _a="${_a%%:*}"
+            _fh_has "$_a" && agent="$_a"
+        done
+    fi
+    # A target naming no helper this session lists changes nothing.
+    [[ -n "$agent" ]] || exit 0
+    _fh_names_forget "$agent"
+    # As a SubagentStop: the helper leaves the list. It is kept as tried, so the helper a followup resumes is
+    # not marked again.
+    rest=()
+    for a in ${known[@]+"${known[@]}"}; do [[ "$a" == "$agent" ]] || rest+=("$a"); done
+    known=(${rest[@]+"${rest[@]}"})
+    records+=("notkept:${agent}")
+    if (( ${#known[@]} > 0 )); then _fh_write; exit 0; fi
+    # The last one: the clear is owed. Recorded as pending FIRST, so a hook cut off at its registration's limit
+    # before the answer still leaves the member's next Stop to clear the mark.
+    pending=1; _fh_write
+    running=false
+elif [[ "$action" == "start" ]]; then
     if _fh_has "$agent" || _fh_tried "$agent"; then exit 0; fi
+    # Codex only: link this agent to its spawn's task name. Claude Code has no spawn entry to pair with.
+    [[ "$(mmry_host 2>/dev/null || true)" == "codex" ]] && _fh_names_pair "await:${agent}"
     if (( ${#known[@]} > 0 )); then
         # Another helper already runs and the server already knows: only remember this one.
         known+=("$agent"); _fh_write; exit 0
     fi
     running=true
 elif [[ "$action" == "stop" ]]; then
+    _fh_names_forget "$agent"
     if ! _fh_has "$agent"; then
         # A lead's or a refused helper ending: its record has done its work.
         if _fh_tried "$agent"; then _fh_forget "$agent"; _fh_write; fi
@@ -198,6 +327,21 @@ if [[ "$action" == "reconcile" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; the
         known=(); pending=1; _fh_write; exit 0
     fi
     (( MMRY_FH_BUDGET_SECS >= _FH_GET_MAX_TIME + 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
+elif [[ "$action" == "tool" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
+    # THE INTERRUPT'S CLEAR (#34678, 2026-12-01) runs inside Codex's 15-second PostToolUse registration, before
+    # the after-tool message check, and is handed what is left of it after a 4-second reserve. A 3-second roster
+    # read (the after-tool check's own request limit) and a clear limited to the rest, at most 12; under 3
+    # seconds for the clear it is not started. The clear's limit may then be under the server's 10-second lock
+    # wait (F1): a clear that runs out is left pending, the pending entry is already written, and the member's
+    # next Stop sends running false, which changes nothing if this one went through. No 409 retry unless both
+    # fit, and no Retry-After wait.
+    _FH_GET_MAX_TIME=3
+    if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + 3 )); then exit 0; fi
+    _FH_PUT_MAX_TIME=$(( MMRY_FH_BUDGET_SECS - _FH_GET_MAX_TIME ))
+    (( _FH_PUT_MAX_TIME <= 12 )) || _FH_PUT_MAX_TIME=12
+    (( MMRY_FH_BUDGET_SECS >= _FH_GET_MAX_TIME + 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
+    MMRY_HTTP_MAX_TIME=$_FH_GET_MAX_TIME
+    MMRY_RETRY_AFTER_MAX=0
 fi
 
 _fh_not_kept() {

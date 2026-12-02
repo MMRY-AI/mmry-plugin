@@ -491,6 +491,38 @@ if [[ -n "$hook_agent_id" ]]; then
     fi
     exit 0
 fi
+# #34678 (2026-12-01): THE MEMBER'S OWN SPAWN AND INTERRUPT OF A HELPER, ON CODEX. Codex fires no SubagentStop
+# when the model interrupts its helper (measured on 0.172.0; formation-helper.sh, THE CODEX INTERRUPT IS A
+# STOP), so the main thread's PostToolUse of the spawn tool (which names the helper's task) and of the
+# interrupt tool (which names the task it stops) go to formation-helper.sh tool. Every other tool call pays
+# one string test here and nothing else. BEFORE the message check, on this shell's clock: the interrupt is
+# handed what is left of the 15-second registration after the launch and a 4-second reserve
+# (MMRY_CODEX_TOOL_SECS is the tests' clock), and the message check below works to its own deadline on the
+# same clock, so together they stay inside the registration. A message check left without time leaves every
+# message pending for the next check.
+if [[ "${MMRY_HOST:-}" == "codex" && "$hook_event" == "PostToolUse" && -n "$session_id" \
+      && ( "${payload:-}" == *'"collaborationspawn_agent"'* || "${payload:-}" == *'"collaborationinterrupt_agent"'* ) \
+      && -f "${HANDLER_DIR}/formation-helper.sh" ]]; then
+    _fc_ts="${MMRY_CODEX_TOOL_SECS:-15}"
+    [[ "$_fc_ts" =~ ^[0-9]+$ ]] && (( _fc_ts >= 1 && _fc_ts <= 15 )) || _fc_ts=15
+    _fc_tl=0
+    _fc_t0="${MMRY_CODEX_HOOK_STARTED:-}"; _fc_t0="${_fc_t0// /}"; _fc_t0="${_fc_t0%%[.,]*}"
+    if [[ "$_fc_t0" =~ ^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$ ]]; then
+        _fc_t0s=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} ))
+        _fc_now=""
+        printf -v _fc_now '%(%H:%M:%S)T' -1 2>/dev/null || _fc_now=""
+        if [[ "$_fc_now" =~ ^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$ ]]; then
+            _fc_tl=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} - _fc_t0s ))
+            (( _fc_tl >= 0 )) || _fc_tl=$(( _fc_tl + 86400 ))
+            (( _fc_tl <= 120 )) || _fc_tl=0
+            # Only what came before this shell's clock started; SECONDS counts the rest.
+            (( _fc_tl >= SECONDS )) && _fc_tl=$(( _fc_tl - SECONDS )) || _fc_tl=0
+        fi
+    fi
+    _fc_tl=$(( _fc_ts - 4 - SECONDS - _fc_tl ))
+    (( _fc_tl >= 0 )) || _fc_tl=0
+    MMRY_FH_BUDGET_SECS="$_fc_tl" bash "${HANDLER_DIR}/formation-helper.sh" tool <<< "${payload:-}" >/dev/null 2>&1 || true
+fi
 # Nothing proved the jq above (no payload, or one that did not parse): prove it the old way now.
 if [[ -n "$_fc_jq_unproved" ]]; then
     _fc_resolve_jq
