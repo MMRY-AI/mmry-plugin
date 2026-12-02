@@ -521,7 +521,18 @@ if [[ "${MMRY_HOST:-}" == "codex" && "$hook_event" == "PostToolUse" && -n "$sess
     fi
     _fc_tl=$(( _fc_ts - 4 - SECONDS - _fc_tl ))
     (( _fc_tl >= 0 )) || _fc_tl=0
-    MMRY_FH_BUDGET_SECS="$_fc_tl" bash "${HANDLER_DIR}/formation-helper.sh" tool <<< "${payload:-}" >/dev/null 2>&1 || true
+    # #35032: AND THE DEADLINE ITSELF, so the child's own start is counted. On a loaded Windows host the child's
+    # start (bash, its library, jq) took 6.5 to 9.6 seconds, and a budget in seconds is counted again from the
+    # child's own start. The deadline is this second of the day plus the budget, by printf's clock (bash 4.2+,
+    # no process started); the child takes what is left of it. Without that clock (stock macOS bash 3.2) it is
+    # unset, and the child uses the budget as before.
+    _fc_dl=""
+    printf -v _fc_now '%(%H:%M:%S)T' -1 2>/dev/null || _fc_now=""
+    if [[ "$_fc_now" =~ ^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$ ]]; then
+        _fc_dl=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} + _fc_tl ))
+    fi
+    MMRY_FH_BUDGET_SECS="$_fc_tl" MMRY_FH_DEADLINE_SOD="$_fc_dl" \
+        bash "${HANDLER_DIR}/formation-helper.sh" tool <<< "${payload:-}" >/dev/null 2>&1 || true
 fi
 # Nothing proved the jq above (no payload, or one that did not parse): prove it the old way now.
 if [[ -n "$_fc_jq_unproved" ]]; then

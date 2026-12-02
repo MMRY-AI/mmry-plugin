@@ -322,6 +322,21 @@ MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=$_FH_GET_MAX_TIME
 # member's next Stop clears the mark; with less than both and the 409 retry (29 s) it does not retry, and a
 # clear still busy is left pending the same way. Unset (Claude Code, and every start and stop): as before.
 _fh_retry=1
+# #35032: the seconds left until MMRY_FH_DEADLINE_SOD (formation-check.sh's deadline for the interrupt's clear,
+# a second of the day), in _fh_left, never below 0. Fails, changing nothing, when there is no deadline, no
+# printf clock (bash 3.2), or a deadline more than two minutes away either way (a stale or foreign value).
+_fh_deadline_left() {
+    [[ "$action" == "tool" && "${MMRY_FH_DEADLINE_SOD:-}" =~ ^[0-9]+$ ]] || return 1
+    local now=""
+    printf -v now '%(%H:%M:%S)T' -1 2>/dev/null || return 1
+    [[ "$now" =~ ^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$ ]] || return 1
+    _fh_left=$(( MMRY_FH_DEADLINE_SOD - (10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]}) ))
+    (( _fh_left > -43200 )) || _fh_left=$(( _fh_left + 86400 ))
+    (( _fh_left < 43200 )) || _fh_left=$(( _fh_left - 86400 ))
+    (( _fh_left >= -120 && _fh_left <= 120 )) || return 1
+    (( _fh_left >= 0 )) || _fh_left=0
+    return 0
+}
 if [[ "$action" == "reconcile" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
     if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + _FH_PUT_MAX_TIME )); then
         known=(); pending=1; _fh_write; exit 0
@@ -336,6 +351,17 @@ elif [[ "$action" == "tool" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
     # next Stop sends running false, which changes nothing if this one went through. No 409 retry unless both
     # fit, and no Retry-After wait.
     _FH_GET_MAX_TIME=3
+    # #35032: COUNTED FROM THE DEADLINE formation-check.sh hands over (MMRY_FH_DEADLINE_SOD, a second of the
+    # day by printf's clock), so this handler's own start is counted: on a loaded Windows host that start
+    # alone took 6.5 to 9.6 seconds, and the budget in seconds was spent again from it. The smaller of the two
+    # is used. Unset, or without a printf clock (bash 3.2): MMRY_FH_BUDGET_SECS as before. A deadline more than
+    # two minutes away either way is ignored. With too little left, nothing is started, and the clear:pending
+    # written above leaves the clear to the member's next Stop.
+    # The same deadline is read again just before the clear (below), since on a loaded host the roster read's
+    # answer and its parse can take seconds of their own.
+    if _fh_deadline_left; then
+        (( _fh_left >= MMRY_FH_BUDGET_SECS )) || MMRY_FH_BUDGET_SECS=$_fh_left
+    fi
     if (( MMRY_FH_BUDGET_SECS < _FH_GET_MAX_TIME + 3 )); then exit 0; fi
     _FH_PUT_MAX_TIME=$(( MMRY_FH_BUDGET_SECS - _FH_GET_MAX_TIME ))
     (( _FH_PUT_MAX_TIME <= 12 )) || _FH_PUT_MAX_TIME=12
@@ -392,6 +418,13 @@ if [[ "$(printf '%s' "$role" | tr '[:upper:]' '[:lower:]')" == "lead" ]]; then
     known=(); pending=""; _fh_write; exit 0
 fi
 
+# #35032: the interrupt's clear is limited again to what is left of its deadline now, after the roster read.
+# Under 3 seconds it is not started: it stays pending (written above) for the member's next Stop.
+if _fh_deadline_left; then
+    (( _fh_left >= 3 )) || _fh_not_kept
+    (( _fh_left >= _FH_PUT_MAX_TIME )) || _FH_PUT_MAX_TIME=$_fh_left
+    (( _fh_left >= 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
+fi
 MMRY_HTTP_MAX_TIME=$_FH_PUT_MAX_TIME
 _fh_put() {
     mmry_set_formation_member_helper "$fid" "$mid" "$sid" "$running" >/dev/null 2>&1 && return 0
