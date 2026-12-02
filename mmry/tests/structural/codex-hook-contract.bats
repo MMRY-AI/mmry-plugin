@@ -48,7 +48,7 @@ _mutate() {
     run bash "$TOOLS/check.sh" "$FIX"
     assert_success
     ver="$(tr -d '\r\n' < "$FIX/CODEX_VERSION")"
-    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
     assert_output --partial "Codex version: ${ver}"
     assert_output --partial "contract OK"
 }
@@ -136,7 +136,7 @@ _mutate() {
 @test "CC5: the fixtures carry the Codex version they came from" {
     [ -f "$FIX/CODEX_VERSION" ]
     ver="$(tr -d '\r\n' < "$FIX/CODEX_VERSION")"
-    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
     for f in "$FIX"/*.json; do
         grep -q "Codex CLI ${ver}" "$f" || { echo "no 'Codex CLI ${ver}' header in $f"; return 1; }
     done
