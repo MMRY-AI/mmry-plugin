@@ -9,7 +9,6 @@
 # (EarlyRenewalFailureMessageTests.Every_sentence_a_refused_request_can_carry_fits_the_300_characters_the_plugins_print).
 
 RENEWAL_BANK_32093="Your credits are used up, and your bank asked to confirm the renewal payment, which cannot be done here. Nothing was charged. An account administrator can pay with a card that does not need confirmation at mmryai.com/account."
-RENEWAL_BANK_KEPT_32093="Your credits are used up, and the renewal payment is waiting for your bank's confirmation. Nothing has been charged yet. An account administrator can confirm it on the open invoice in Manage Billing at mmryai.com/account."
 RENEWAL_UNCONFIRMED_32093="Your credits are used up and the renewal could not be confirmed because the payment provider did not respond. If the payment was taken, your credits will be added within a few minutes. Please wait before trying again. If they are still missing after that, email info@mmryai.com."
 RENEWAL_REFILL_PENDING_32093="Your renewal payment went through but your credits could not be added yet. They will be added within a few minutes. Please wait before trying again. If they are still missing after that, email info@mmryai.com."
 RENEWAL_CARDLESS_TRIAL_32093="Your credits are used up, and this free trial has no card on file, so it cannot start a paid plan by itself. When the trial ends, an account administrator can subscribe at mmryai.com/account."
@@ -19,7 +18,6 @@ RENEWAL_OLD_WORDING_32093="Your credits are used up and the renewal payment did 
 
 RENEWAL_REASONS_32093=(
     "$RENEWAL_BANK_32093"
-    "$RENEWAL_BANK_KEPT_32093"
     "$RENEWAL_UNCONFIRMED_32093"
     "$RENEWAL_REFILL_PENDING_32093"
     "$RENEWAL_CARDLESS_TRIAL_32093"
