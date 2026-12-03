@@ -93,6 +93,12 @@ for arg in "$@"; do
     case "$arg" in http://*|https://*) url="$arg" ;; esac
     prev="$arg"
 done
+# #35032 (the clear's own sender): the argument list as curl received it (IB28 to IB30 look for the key there),
+# and what a "-K -" config on stdin carried (the header the sender must pass that way, not as an argument).
+[[ -n "${FAKE_ARGV_LOG:-}" ]] && printf '%s %s\n' "$method" "$*" >> "$FAKE_ARGV_LOG"
+case " $* " in
+    *" -K - "*) if [[ -n "${FAKE_STDIN_LOG:-}" ]]; then cat >> "$FAKE_STDIN_LOG"; else cat > /dev/null; fi ;;
+esac
 printf '%s %s --max-time %s at %s\n' "$method" "$url" "$maxt" "$(date +%s)" >> "$FAKE_URL_LOG"
 # A slow roster read (IB6, IB7): the answer takes FAKE_GET_DELAY seconds, as a loaded host's read and parse can.
 if [[ "$method $url" == "GET "*/api/formations/45\?* && -n "${FAKE_GET_DELAY:-}" ]]; then sleep "$FAKE_GET_DELAY"; fi
@@ -813,4 +819,129 @@ EOF
         out="$(bash "$BATS_TEST_DIRNAME/../helpers/lock-race-35032.sh" "$HH/formation-helper.sh" 8 20 "$kind" 2>&1)" \
             || { echo "$kind: $(printf '%s\n' "$out" | grep -E 'max-concurrent-holders=[2-9]|stale-leftovers=[1-9]|SUMMARY')"; return 1; }
     done
+}
+
+# The clear's own sender (#35032, lead 439, Seat D's Round 4 checklist): a config file for this Codex home, and
+# a jq first on PATH that logs each call's arguments.
+_config() { printf '%s\n' "$1" > "$CODEX_DIR/mmry-config.json"; }
+_jq_logger() {
+    local LOGBIN="$TEST_TMPDIR/jq-bin" real_jq; mkdir -p "$LOGBIN"; real_jq="$(command -v jq)"
+    cat > "$LOGBIN/jq" <<SHIM
+#!/bin/sh
+printf '%s\n' "\$*" | tr '\n' ' ' >> "$TEST_TMPDIR/jq-starts"; printf '\n' >> "$TEST_TMPDIR/jq-starts"
+exec "$real_jq" "\$@"
+SHIM
+    chmod +x "$LOGBIN/jq"; : > "$TEST_TMPDIR/jq-starts"
+    JQBIN="$LOGBIN"
+}
+# The clear's PUT lines as curl received them.
+_clear_argv() { tr -d '\r' < "$TEST_TMPDIR/argv" 2>/dev/null | grep -E '^PUT .*/members/505/helper' || true; }
+
+@test "IB28: the cached clear is sent by the helper's own curl: no client library, no jq, the key on curl's stdin and never in its arguments" {
+    # Red if: the detached child loads mmry-client.sh (whose load parses the config with jq) or any jq before its
+    # clear, or the clear goes out through the client's request, which puts the key in curl's arguments. R1 run
+    # 5 (7ee92ed): that load put 6 to 11 s between the helper's start and its send (r1-35032-windows-A-r5.md).
+    _config '{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}'
+    _spawned_and_started
+    _jq_logger
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv" FAKE_STDIN_LOG="$TEST_TMPDIR/stdin"
+    : > "$FAKE_ARGV_LOG"; : > "$FAKE_STDIN_LOG"
+    _interrupt_hook PATH="$JQBIN:$PATH" MMRY_CODEX_TOOL_SECS=6
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    local argv; argv="$(_clear_argv)"
+    [[ "$argv" == *" -K - "* ]] || { echo "the clear did not take its header on stdin: [$argv]"; return 1; }
+    [[ "$argv" != *fake-key* && "$argv" != *X-Api-Key* ]] || { echo "the key or its header is in curl's arguments: [$argv]"; return 1; }
+    grep -qx 'header = "X-Api-Key: fake-key"' <(tr -d '\r' < "$FAKE_STDIN_LOG") || { echo "the key header did not reach curl on stdin"; return 1; }
+    ! tr -d '\r' < "$URLS" | grep -qE '^GET [^ ]*/api/formations/45\?' || { echo "a roster read with the cache present: $(cat "$URLS")"; return 1; }
+    local cfg_jqs; cfg_jqs=$(grep -c 'apiKey' "$TEST_TMPDIR/jq-starts" || true)
+    echo "config parses during the interrupt: $cfg_jqs" >&3
+    [ "$cfg_jqs" -le 1 ] || { echo "the config was parsed $cfg_jqs times: the child loaded the client library"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+@test "IB29: an odd config is refused by the helper's own reader and the clear goes the client's way, never a guess" {
+    # Red if: the bash reader takes a key it cannot read exactly (an escaped quote or backslash, a JSON escape, two
+    # apiKey fields, another auth method, no key), or a cached address with a space, instead of leaving the
+    # clear to the client's jq reader (Seat D's checklist item 4). A refused config never loses the clear: the
+    # client sends it when it can, and otherwise it stays pending.
+    local i=0 ag nm cfg want
+    _spawned_and_started
+    _interrupt_hook; _await_clears 40 1 >/dev/null; _await_unlocked 20 || true
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"
+    while IFS='|' read -r want cfg; do
+        i=$(( i + 1 )); nm="odd_$i"; ag="01a23406-a0b1-7c22-8d33-3503229000$(printf %02d "$i")"
+        _config '{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}'
+        _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c --arg n "$nm" '.tool_input.task_name = $n | .tool_response = ("{\"task_name\":\"/root/" + $n + "\"}")')"
+        _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$ag" '.agent_id = $a')"
+        _await_unlocked 20 || true
+        [[ -f "$SVC/mark" ]] || { echo "case $i: setup: no mark: $(cat "$URLS")"; return 1; }
+        _config "$cfg"
+        _reset_log; : > "$FAKE_ARGV_LOG"
+        ( unset MMRY_API_KEY MMRY_AUTH_METHOD MMRY_API_URL
+          _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')" )
+        _await_clears 20 1 >/dev/null; _await_unlocked 20 || true
+        ! _clear_argv | grep -q -- ' -K - ' || { echo "case $i ($cfg): the helper's own reader took this config"; return 1; }
+        case "$want" in
+            client) [[ ! -f "$SVC/mark" ]] || { echo "case $i ($cfg): the client did not send the clear: $(cat "$URLS")"; return 1; } ;;
+            pending) grep -qx 'clear:pending' <(_file) || { echo "case $i ($cfg): the clear was lost: [$(_file)]"; return 1; }
+                     [[ -f "$SVC/mark" ]] || { echo "case $i ($cfg): cleared with no usable key"; return 1; }
+                     _config '{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}'
+                     _codex_event Stop "$(_fixture main-stop)"; _await_clears 40 1 >/dev/null; _await_unlocked 20 || true ;;
+        esac
+    done <<'CASES'
+client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake\"key"}
+client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake\\key"}
+client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}
+client|{"apiUrl":"http://fake.invalid","apiKey":"other-key","authMethod":"apikey","apiKey":"fake-key"}
+pending|{"apiUrl":"http://fake.invalid","authMethod":"bearer","apiKey":"fake-key"}
+pending|{"apiUrl":"http://fake.invalid","authMethod":"apikey"}
+CASES
+    # A cached address with a space is refused too (header and URL injection into curl's config).
+    local CLEARF="${TMPDIR:-/tmp}/.mmry-helperclear-${SID}"
+    if [[ -f "$CLEARF" ]]; then
+        i=$(( i + 1 )); nm="odd_$i"; ag="01a23406-a0b1-7c22-8d33-3503229000$(printf %02d "$i")"
+        _config '{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}'
+        _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c --arg n "$nm" '.tool_input.task_name = $n | .tool_response = ("{\"task_name\":\"/root/" + $n + "\"}")')"
+        _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$ag" '.agent_id = $a')"
+        _await_unlocked 20 || true
+        { printf '45\n'; printf 'http://fake.invalid/api/formations/45/members/505/helper -o /tmp/x\n'; sed -n 3p "$CLEARF"; } > "$CLEARF.new" && mv "$CLEARF.new" "$CLEARF"
+        _reset_log; : > "$FAKE_ARGV_LOG"
+        _interrupt_hook
+        _await_clears 20 1 >/dev/null; _await_unlocked 20 || true
+        ! _clear_argv | grep -q -- ' -K - ' || { echo "a cached address with a space was used: $(_clear_argv)"; return 1; }
+        [[ ! -f "$SVC/mark" ]] || { echo "the client did not send the clear after the refused address"; return 1; }
+    fi
+}
+
+@test "IB30: the key is in no process's arguments or environment while the helper's own clear is on the wire" {
+    # Red if: the key reaches any command line (curl's, or another program's) or a child's environment while the
+    # clear runs (Seat D's checklist item 2), seen in a slowed answer. The key comes from the config file here,
+    # not the environment, so any copy found was put there by the sender.
+    local KEY="k-secret-35032-$$" seen="" f PAT="$TEST_TMPDIR/keypat"
+    # The key is matched from a file, so no grep carries it in its own arguments.
+    printf '%s\n' "$KEY" > "$PAT"
+    _config "{\"apiUrl\":\"http://fake.invalid\",\"authMethod\":\"apikey\",\"apiKey\":\"$KEY\"}"
+    _spawned_and_started
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"; : > "$FAKE_ARGV_LOG"
+    ( unset MMRY_API_KEY MMRY_AUTH_METHOD MMRY_API_URL
+      _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_PUT_DELAY=4 ) &
+    local bg=$! i
+    for (( i = 0; i < 30; i++ )); do
+        sleep 0.5
+        if [[ -d /proc/self ]]; then
+            for f in /proc/[0-9]*/cmdline /proc/[0-9]*/environ; do
+                grep -qaF -f "$PAT" "$f" 2>/dev/null && seen+="$f "
+            done
+        else
+            ps -axww -o command 2>/dev/null | grep -qF -f "$PAT" && seen+="ps "
+        fi
+        _clear_argv | grep -q . && break
+    done
+    wait "$bg"
+    _await_clears 40 1 >/dev/null; _await_unlocked 20 || true
+    _clear_argv | grep -q -- ' -K - ' || { echo "the clear was not sent by the helper's own curl: $(_clear_argv)"; return 1; }
+    ! grep -qF -f "$PAT" "$FAKE_ARGV_LOG" || { echo "the key is in curl's arguments"; return 1; }
+    [[ -z "$seen" ]] || { echo "the key was seen in: $seen"; return 1; }
 }
