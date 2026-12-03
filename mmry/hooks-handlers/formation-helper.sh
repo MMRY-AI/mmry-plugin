@@ -195,9 +195,7 @@ _fh_lock() { # $1: the seconds to wait
     return 0
 }
 if [[ "$action" == "send" ]]; then
-    # The Stop's own send (MMRY_FH_SEND_FIRST) takes the lock at once or not at all: a live holder is another
-    # sender or a hook already on this session's helpers, and the idle check after it must not wait on it.
-    if [[ -n "${MMRY_FH_SEND_FIRST:-}" ]]; then _fh_lock 0 || exit 0; else _fh_lock 60 || exit 0; fi
+    _fh_lock 60 || exit 0
 elif [[ "$action" == "tool" && "${tool_kind:-}" == "spawn" ]]; then
     # A spawn writes only its name link (the names file, below): it takes no lock, so a sender holding the
     # lock never makes the spawn's hook outrun its 15-second registration (Seat D's F3, 21 s measured).
@@ -490,21 +488,6 @@ elif [[ "$action" == "tool" && "${MMRY_FH_BUDGET_SECS:-}" =~ ^[0-9]+$ ]]; then
     _FH_PUT_MAX_TIME=$(( MMRY_FH_BUDGET_SECS - _FH_GET_MAX_TIME ))
     (( _FH_PUT_MAX_TIME <= 12 )) || _FH_PUT_MAX_TIME=12
     (( MMRY_FH_BUDGET_SECS >= _FH_GET_MAX_TIME + 2 * _FH_PUT_MAX_TIME )) || _fh_retry=""
-    MMRY_HTTP_MAX_TIME=$_FH_GET_MAX_TIME
-    MMRY_RETRY_AFTER_MAX=0
-elif [[ "$action" == "send" && -n "${MMRY_FH_SEND_FIRST:-}" ]]; then
-    # #35032 (Seat D's pre-read, lead 439): THE STOP'S OWN SEND, ahead of its idle check, must never push that
-    # check (#34906, which offers queued work) past its deadline. codex-hook.sh hands it MMRY_FH_BUDGET_SECS,
-    # what it may spend before the idle check must start; it did not wait for the lock (taken at once or not at
-    # all, above). A 3-second roster read and a clear limited to the rest, at most 5; under 3 seconds for the
-    # clear nothing is sent and the clear stays pending for the detached sender or the next Stop. No retry.
-    _FH_GET_MAX_TIME=3
-    _fh_budget="${MMRY_FH_BUDGET_SECS:-0}"
-    [[ "$_fh_budget" =~ ^[0-9]+$ ]] || _fh_budget=0
-    if (( _fh_budget < _FH_GET_MAX_TIME + 3 )); then exit 0; fi
-    _FH_PUT_MAX_TIME=$(( _fh_budget - _FH_GET_MAX_TIME ))
-    (( _FH_PUT_MAX_TIME <= 5 )) || _FH_PUT_MAX_TIME=5
-    _fh_retry=""
     MMRY_HTTP_MAX_TIME=$_FH_GET_MAX_TIME
     MMRY_RETRY_AFTER_MAX=0
 fi
