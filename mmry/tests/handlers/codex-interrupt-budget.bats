@@ -863,8 +863,9 @@ _clear_argv() { tr -d '\r' < "$TEST_TMPDIR/argv" 2>/dev/null | grep -E '^PUT .*/
 
 @test "IB29: an odd config is refused by the helper's own reader and the clear goes the client's way, never a guess" {
     # Red if: the bash reader takes a key it cannot read exactly (an escaped quote or backslash, a JSON escape, two
-    # apiKey fields, another auth method, no key), or a cached address with a space, instead of leaving the
-    # clear to the client's jq reader (Seat D's checklist item 4). A refused config never loses the clear: the
+    # apiKey fields, another auth method, no key), or an address it cannot use exactly (a trailing slash, none at
+    # all, where the client would take its default, two apiUrl fields, a space), instead of leaving the clear to
+    # the client's jq reader (Seat D's checklist items 4 and 5). A refused config never loses the clear: the
     # client sends it when it can, and otherwise it stays pending.
     local i=0 ag nm cfg want
     _spawned_and_started
@@ -897,22 +898,11 @@ client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake\u002
 client|{"apiUrl":"http://fake.invalid","apiKey":"other-key","authMethod":"apikey","apiKey":"fake-key"}
 pending|{"apiUrl":"http://fake.invalid","authMethod":"bearer","apiKey":"fake-key"}
 pending|{"apiUrl":"http://fake.invalid","authMethod":"apikey"}
+client|{"apiUrl":"http://fake.invalid/","authMethod":"apikey","apiKey":"fake-key"}
+client|{"authMethod":"apikey","apiKey":"fake-key"}
+client|{"apiUrl":"http://other.invalid","apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}
+client|{"apiUrl":"http://fake.invalid x","authMethod":"apikey","apiKey":"fake-key"}
 CASES
-    # A cached address with a space is refused too (header and URL injection into curl's config).
-    local CLEARF="${TMPDIR:-/tmp}/.mmry-helperclear-${SID}"
-    if [[ -f "$CLEARF" ]]; then
-        i=$(( i + 1 )); nm="odd_$i"; ag="01a23406-a0b1-7c22-8d33-3503229000$(printf %02d "$i")"
-        _config '{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}'
-        _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c --arg n "$nm" '.tool_input.task_name = $n | .tool_response = ("{\"task_name\":\"/root/" + $n + "\"}")')"
-        _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$ag" '.agent_id = $a')"
-        _await_unlocked 20 || true
-        { printf '45\n'; printf 'http://fake.invalid/api/formations/45/members/505/helper -o /tmp/x\n'; sed -n 3p "$CLEARF"; } > "$CLEARF.new" && mv "$CLEARF.new" "$CLEARF"
-        _reset_log; : > "$FAKE_ARGV_LOG"
-        _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')"
-        _await_clears 20 1 >/dev/null; _await_unlocked 20 || true
-        ! _clear_argv | grep -q -- ' -K - ' || { echo "a cached address with a space was used: $(_clear_argv)"; return 1; }
-        [[ ! -f "$SVC/mark" ]] || { echo "the client did not send the clear after the refused address"; return 1; }
-    fi
 }
 
 @test "IB30: the key is in no process's arguments or environment while the helper's own clear is on the wire" {
