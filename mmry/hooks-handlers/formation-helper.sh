@@ -594,6 +594,16 @@ if [[ "$action" == "tool" ]]; then
     if [[ "$_c_fid" == "$fid" && "$_c_mid" =~ ^[0-9]+$ ]]; then _fh_send_later; exit 0; fi
 elif [[ "$action" == "start" ]]; then
     if _fh_has "$agent" || _fh_tried "$agent"; then exit 0; fi
+    # THE START'S INTENT FIRST, THEN THE LOOK (F's Round 5 point 1): written before this start looks for an
+    # early clear's record, so an early clear that writes its record and then looks for an intent sees this one
+    # and is not sent (lib-helper-clear.sh, _fh_early_quiet). Removed when this process ends; a deferred copy
+    # writes its own.
+    _fh_start_intent="${TMPDIR:-/tmp}/.mmry-helperstarting-${sid}"
+    _fh_si_now=""; printf -v _fh_si_now '%(%s)T' -1 2>/dev/null || _fh_si_now=""
+    if [[ "$_fh_si_now" =~ ^[0-9]+$ ]]; then
+        ( umask 077; printf '%s\n' "$_fh_si_now" > "$_fh_start_intent" ) 2>/dev/null || true
+        trap '_fh_unlock; rm -f "$_fh_start_intent" 2>/dev/null' EXIT
+    fi
     _fh_early_wait || exit 0
     # Codex only: link this agent to its spawn's task name. Claude Code has no spawn entry to pair with.
     [[ "$(mmry_host 2>/dev/null || true)" == "codex" ]] && _fh_names_pair "await:${agent}"

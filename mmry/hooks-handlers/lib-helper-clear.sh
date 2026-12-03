@@ -86,6 +86,30 @@ _fh_session_header_v() {
 # A helper's start waits for an early clear still on the wire before its own running true, so that true lands
 # after the earlier false (IB10's race on this path). Both files are written with umask 077; this shell's umask
 # is 077 from here on, which is stricter, never looser, for anything it writes after.
+# Still quiet, after the record is written: no helper's start under way (an intent less than 30 s old, or one
+# being written), neither lock held, no spawn: or await: in the names file, and the helpers file still lists
+# exactly this one helper. Usage: _fh_early_quiet TMPDIR SESSION HELPER NOW; 0 when quiet.
+_fh_early_quiet() {
+    local t="$1" sid="$2" one="$3" now="$4" si="" line n=0 same=""
+    local hf="${t}/.mmry-helpers-${sid}" nf="${t}/.mmry-helpernames-${sid}" sf="${t}/.mmry-helperstarting-${sid}"
+    if [[ -e "$sf" ]]; then
+        IFS= read -r si < "$sf" || true
+        si="${si%$'\r'}"
+        [[ "$si" =~ ^[0-9]+$ ]] && (( now - si > 30 )) || return 1
+    fi
+    [[ ! -e "${hf}.lock" && ! -e "${nf}.lock" ]] || return 1
+    if [[ -f "$nf" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            case "${line%$'\r'}" in spawn:*|await:*) return 1 ;; esac
+        done < "$nf"
+    fi
+    [[ -f "$hf" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        if [[ "$line" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then n=$(( n + 1 )); [[ "$line" == "$one" ]] && same=1; fi
+    done < "$hf"
+    (( n == 1 )) && [[ -n "$same" ]]
+}
 # Usage: mmry_helper_early_clear PAYLOAD; 0 when the clear was sent, 1 when nothing was sent.
 mmry_helper_early_clear() {
     local p="${1:-}" t="${TMPDIR:-/tmp}" rest sid target fid="" c_fid="" c_mid="" line one="" n=0
@@ -152,6 +176,17 @@ mmry_helper_early_clear() {
     umask 077
     : > "$cf" 2>/dev/null || return 1
     printf '%s %s %s %s\n' "$one" "$fid" "$c_mid" "$now" > "$ef" 2>/dev/null || return 1
+    # THE RECORD FIRST, THEN THE CHECK (F's Round 5 point 1). A helper's start writes its intent
+    # (.mmry-helperstarting-<session>, its epoch second) before it looks for this record, and this path wrote the
+    # record before looking for an intent, so whichever of the two looks second sees the other: the start waits
+    # for this clear's answer, or this clear is not sent. So after the record: a start's intent less than 30 s
+    # old, a lock taken, a start in the names file, or another helper listed meanwhile, and the record is answered
+    # "000" (not sent) and nothing goes out; the normal path then sends as before.
+    if ! _fh_early_quiet "$t" "$sid" "$one" "$now"; then
+        printf '000' > "$cf" 2>/dev/null
+        cfg=""
+        return 1
+    fi
     curl -s -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 12 -X PUT -K - \
         -H "Content-Type: application/json; charset=utf-8" --data-binary "$body" "$url" \
         <<< "$cfg" > "$cf" 2>/dev/null &
