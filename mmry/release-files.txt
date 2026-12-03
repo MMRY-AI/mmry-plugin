@@ -55,6 +55,7 @@ hooks-handlers/lib-formation-prompts.sh
 hooks-handlers/lib-formation-roles.sh
 hooks-handlers/lib-foundation-key.sh
 hooks-handlers/lib-foundation-switch.sh
+hooks-handlers/lib-helper-clear.sh
 hooks-handlers/lib-hookread.sh
 hooks-handlers/lib-host.sh
 hooks-handlers/lib-jq.sh

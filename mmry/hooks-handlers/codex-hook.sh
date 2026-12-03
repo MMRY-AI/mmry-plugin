@@ -537,6 +537,15 @@ fi
 #     left of the registration's 35 seconds after the launch, the idle check and a 4-second reserve.
 #     formation-helper.sh starts nothing it cannot finish in that (MMRY_CODEX_STOP_SECS, the registration's
 #     seconds, is the tests' clock).
+# Any session with a helpers file and a member-id cache (#35032, the early clear): a glob and two file tests, no process.
+_mmry_early_any_helpers() {
+    local _f
+    for _f in "${TMPDIR:-/tmp}"/.mmry-helpers-*; do
+        [[ -f "$_f" ]] || continue
+        [[ -f "${TMPDIR:-/tmp}/.mmry-helpermid-${_f##*/.mmry-helpers-}" ]] && return 0
+    done
+    return 1
+}
 _mmry_codex_stop_pair() {
     local _p="" _f _has="" _secs _left _launch=0 _now="" _t0 _t0s
     local _re_n='^[0-9]+$' _re_t='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
@@ -632,6 +641,20 @@ case "$HANDLER_NAME" in
     *)
         if [[ "$HANDLER_NAME" == formation-check && "${1:-}" == --then-helper-reconcile ]]; then
             _mmry_codex_stop_pair
+        elif [[ "$HANDLER_NAME" == formation-check && ! -t 0 && -f "${HANDLER_DIR}/lib-helper-clear.sh" ]] \
+             && _mmry_early_any_helpers; then
+            # THE EARLY CLEAR (#35032, lead 439; lib-helper-clear.sh). A session with helpers on record: read the
+            # payload here (as the Stop pair does), send an interrupt's clear at once when every condition holds,
+            # and hand formation-check.sh the same payload. Anything else goes on exactly as before.
+            _mmry_ep=""
+            IFS= read -r -d '' -t 5 _mmry_ep || true
+            if [[ "$_mmry_ep" == *'"collaborationinterrupt_agent"'* ]]; then
+                # shellcheck source=/dev/null
+                source "${HANDLER_DIR}/lib-helper-clear.sh" 2>/dev/null && mmry_helper_early_clear "$_mmry_ep" || true
+            fi
+            bash "$TARGET" "$@" <<_MMRY_EARLY_PAYLOAD_
+$_mmry_ep
+_MMRY_EARLY_PAYLOAD_
         else
             bash "$TARGET" "$@"
         fi

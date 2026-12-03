@@ -333,41 +333,79 @@ _fh_mid_file="${TMPDIR:-/tmp}/.mmry-helpermid-${sid}"
 _fh_cache_member() { # $1 formation, $2 member: the member-id cache (ids only)
     ( umask 077; printf '%s %s\n' "$1" "$2" > "$_fh_mid_file" ) 2>/dev/null || true
 }
-_fh_creds_v() { # the API address into _fh_base and the key into _fh_key, read as the client reads them, or 1
-    _fh_key=""; _fh_base=""
-    local f="" s="" rest="" method="${MMRY_AUTH_METHOD:-}" key="${MMRY_API_KEY:-}" base="${MMRY_API_URL:-}"
-    # A bounded count like {1,512} is past some regex libraries' limit of 255 (Git for Windows refuses it), so
-    # the key's length is checked on its own below.
-    local kre='[A-Za-z0-9._~+/=-]+' ure='https?://[A-Za-z0-9.:_-]+(/[A-Za-z0-9._~-]+)*'
-    # The file mmry_load_config would read, in its order. The environment wins over it, field by field.
-    if [[ -n "${MMRY_CONFIG_FILE:-}" && -f "$MMRY_CONFIG_FILE" ]]; then f="$MMRY_CONFIG_FILE"
-    elif [[ -n "${CLAUDE_PLUGIN_ROOT:-}" && -f "${CLAUDE_PLUGIN_ROOT}/mmry-config.json" ]]; then f="${CLAUDE_PLUGIN_ROOT}/mmry-config.json"
-    elif [[ "${MMRY_HOST:-}" != "codex" && -f "${HOME}/.claude/mmry-config.json" ]]; then f="${HOME}/.claude/mmry-config.json"
+# The address and key reader (_fh_creds_v) and the early clear live in lib-helper-clear.sh, shared with
+# codex-hook.sh. Without it the detached child falls back to the client's route.
+if [[ -f "${HANDLER_DIR}/lib-helper-clear.sh" ]]; then
+    # shellcheck source=/dev/null
+    source "${HANDLER_DIR}/lib-helper-clear.sh" 2>/dev/null || true
+fi
+declare -F _fh_creds_v >/dev/null 2>&1 || _fh_creds_v() { return 1; }
+# THE EARLY CLEAR'S ANSWER (#35032, lead 439, condition 3). codex-hook.sh may already have sent this clear
+# (lib-helper-clear.sh, mmry_helper_early_clear), recording .mmry-helperearly-<session> and its answer in .code.
+# The normal path sends nothing more after a 2xx: it waits for an answer still on the wire (up to 15 s from the
+# early send), then drops clear:pending on a 2xx; on anything else, a stale or foreign record, or none at all,
+# it answers 1 and the clear is sent as before. The record is this user's own (-O) and is removed once read.
+_fh_early_file="${TMPDIR:-/tmp}/.mmry-helperearly-${sid}"
+_fh_early_cleared=""
+_fh_early_done() {
+    local cf="${_fh_early_file}.code" e_agent="" e_fid="" e_mid="" e_at="" code="" now="" i
+    [[ -f "$_fh_early_file" && -O "$_fh_early_file" && -f "$cf" && -O "$cf" ]] || return 1
+    read -r e_agent e_fid e_mid e_at < "$_fh_early_file" || true
+    # Only for the helper it was sent for: another clear (a Stop's, or a later interrupt's) removes a record that
+    # is answered or stale, and leaves one still on the wire for another helper alone.
+    if [[ "$e_agent" != "${agent:-}" ]]; then
+        code=""; IFS= read -r code < "$cf" || true
+        printf -v now '%(%s)T' -1 2>/dev/null || now=""
+        if [[ -n "$code" || ! "$e_at" =~ ^[0-9]+$ || ! "$now" =~ ^[0-9]+$ ]] || (( now - e_at > 15 )); then
+            rm -f "$_fh_early_file" "$cf" 2>/dev/null || true
+        fi
+        return 1
     fi
-    if [[ -n "$f" ]]; then
-        IFS= read -r -d '' s < "$f" || true
+    if [[ "$e_fid" == "$fid" && "$e_at" =~ ^[0-9]+$ ]]; then
+        for (( i = 0; i < 40; i++ )); do
+            code=""; IFS= read -r code < "$cf" || true
+            [[ -z "$code" ]] || break
+            printf -v now '%(%s)T' -1 2>/dev/null || now=""
+            [[ "$now" =~ ^[0-9]+$ ]] && (( now - e_at <= 15 )) || break
+            sleep 0.5 2>/dev/null || sleep 1
+        done
     fi
-    if [[ -z "$method" && "$s" == *'"authMethod"'* ]]; then
-        rest="${s#*\"authMethod\"}"
-        [[ "$rest" != *'"authMethod"'* && "$rest" =~ ^[[:space:]]*:[[:space:]]*\"([a-z]{1,32})\" ]] || return 1
-        method="${BASH_REMATCH[1]}"
-    fi
-    [[ -z "$method" || "$method" == "apikey" ]] || return 1
-    if [[ -z "$key" ]]; then
-        rest="${s#*\"apiKey\"}"
-        [[ "$rest" != "$s" && "$rest" != *'"apiKey"'* ]] || return 1
-        [[ "$rest" =~ ^[[:space:]]*:[[:space:]]*\"(${kre})\" ]] || return 1
-        key="${BASH_REMATCH[1]}"
-    fi
-    [[ "$key" =~ ^${kre}$ ]] && (( ${#key} <= 512 )) || return 1
-    if [[ -z "$base" ]]; then
-        rest="${s#*\"apiUrl\"}"
-        [[ "$rest" != "$s" && "$rest" != *'"apiUrl"'* ]] || return 1
-        [[ "$rest" =~ ^[[:space:]]*:[[:space:]]*\"(${ure})\" ]] || return 1
-        base="${BASH_REMATCH[1]}"
-    fi
-    [[ "$base" =~ ^${ure}$ ]] && (( ${#base} <= 512 )) || return 1
-    _fh_key="$key"; _fh_base="$base"
+    rm -f "$_fh_early_file" "$cf" 2>/dev/null || true
+    [[ "$code" =~ ^2[0-9][0-9]$ ]] || return 1
+    pending=""; _fh_write
+    return 0
+}
+# A HELPER'S START WAITS FOR AN EARLY CLEAR STILL ON THE WIRE (#35032, lead 439, condition 2: IB10's race on the
+# early path). The server compares nothing but the session and true or false, so a running false sent for the
+# helper just interrupted must reach it before this start's running true, or it would clear the new helper's
+# mark. While the early clear has no answer (and was sent less than 15 s ago), a start in a hook hands itself to
+# a deferred copy, as it does when the lock is held, and the deferred copy waits for the answer. Answers 1 when
+# the caller must stop here (a deferred copy took over).
+_fh_early_wait() {
+    local cf="${_fh_early_file}.code" e_agent="" e_fid="" e_mid="" e_at="" code="" now="" i
+    [[ -f "$_fh_early_file" && -f "$cf" ]] || return 0
+    read -r e_agent e_fid e_mid e_at < "$_fh_early_file" || true
+    [[ "$e_at" =~ ^[0-9]+$ ]] || return 0
+    for (( i = 0; i < 40; i++ )); do
+        code=""; IFS= read -r code < "$cf" || true
+        if [[ -n "$code" ]]; then
+            # Answered. A 2xx cleared the server's mark for the helper it stopped: this start must send its own
+            # running true whatever is listed (the start branch reads _fh_early_cleared), and the record is done.
+            if [[ "$code" =~ ^2[0-9][0-9]$ && "$e_fid" == "$fid" ]]; then
+                _fh_early_cleared=1
+                rm -f "$_fh_early_file" "$cf" 2>/dev/null || true
+            fi
+            return 0
+        fi
+        printf -v now '%(%s)T' -1 2>/dev/null || return 0
+        [[ "$now" =~ ^[0-9]+$ ]] && (( now - e_at <= 15 )) || return 0
+        if [[ -z "${MMRY_FH_DEFERRED:-}" ]]; then
+            ( printf '%s' "$payload" | env -u MMRY_FH_BUDGET_SECS -u MMRY_FH_DEADLINE_SOD MMRY_FH_DEFERRED=1 \
+                bash "${HANDLER_DIR}/formation-helper.sh" "$action" >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+            return 1
+        fi
+        sleep 0.5 2>/dev/null || sleep 1
+    done
     return 0
 }
 _fh_send_fast() { # 0: sent, whatever the answer; 1: not possible here, and the client's route sends
@@ -415,6 +453,7 @@ _fh_send_later() {
 }
 _fh_send_now() {
     [[ -n "$pending" && ${#known[@]} -eq 0 ]] || return 0
+    _fh_early_done && return 0
     _fh_send_fast && return 0
     if ! declare -F mmry_set_formation_member_helper >/dev/null 2>&1; then
         [[ -f "${HANDLER_DIR}/mmry-client.sh" ]] || return 0
@@ -555,8 +594,14 @@ if [[ "$action" == "tool" ]]; then
     if [[ "$_c_fid" == "$fid" && "$_c_mid" =~ ^[0-9]+$ ]]; then _fh_send_later; exit 0; fi
 elif [[ "$action" == "start" ]]; then
     if _fh_has "$agent" || _fh_tried "$agent"; then exit 0; fi
+    _fh_early_wait || exit 0
     # Codex only: link this agent to its spawn's task name. Claude Code has no spawn entry to pair with.
     [[ "$(mmry_host 2>/dev/null || true)" == "codex" ]] && _fh_names_pair "await:${agent}"
+    # #35032: an early clear answered 2xx while this start waited has cleared the server's mark for the helper it
+    # stopped, which may still be listed here (its interrupt's own path has not run yet). The server holds no mark
+    # now, so this start sends running true whatever is listed, and the list becomes this helper alone.
+    if [[ -n "$_fh_early_cleared" ]]; then known=()
+    fi
     if (( ${#known[@]} > 0 )); then
         # Another helper already runs and the server already knows: only remember this one.
         known+=("$agent"); _fh_write; exit 0
