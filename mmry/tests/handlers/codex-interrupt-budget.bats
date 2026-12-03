@@ -339,14 +339,16 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
 
 @test "IB9: two senders that overlap (the interrupt's and the Stop's): exactly one clear" {
     # Red if: the lock does not serialise the senders (Seat D's F4: without the lock this must send twice). The
-    # first sender's clear takes 5 s to answer; the second starts while the first is inside it.
+    # first sender's clear takes 20 s to answer (longer than a second sender's own start on a loaded host); the
+    # second starts while the first is inside it.
     _spawned_and_started
     _pending_only
-    ( printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex FAKE_PUT_DELAY=5 \
+    ( printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex FAKE_PUT_DELAY=20 \
         bash "$HH/formation-helper.sh" send >/dev/null 2>&1 ) & local p1=$!
     local i
-    for (( i = 0; i < 60; i++ )); do (( $(_n_clears) >= 1 )) && break; sleep 1; done
-    (( $(_n_clears) >= 1 )) || { echo "setup: the first sender never sent: $(cat "$URLS")"; return 1; }
+    # The request line is logged as the clear starts (its body only once it is answered, 20 s later).
+    for (( i = 0; i < 60; i++ )); do (( $(_n_puts) >= 1 )) && break; sleep 1; done
+    (( $(_n_puts) >= 1 )) || { echo "setup: the first sender never sent: $(cat "$URLS")"; return 1; }
     _send & local p2=$!
     wait "$p1" "$p2" || true
     [ "$(_n_clears)" -eq 1 ] || { echo "clears sent: $(_n_clears): $(cat "$URLS")"; return 1; }
