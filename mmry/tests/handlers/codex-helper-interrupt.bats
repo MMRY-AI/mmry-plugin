@@ -145,6 +145,11 @@ _n_puts() { _puts | grep -c . || true; }
 _running() { tr -d '\r' < "$HELPERS" 2>/dev/null | grep -E '^[A-Za-z0-9._-]{1,128}$' || true; }
 _file() { tr -d '\r' < "$HELPERS" 2>/dev/null || true; }
 _reset_log() { : > "$URLS"; : > "$BODIES"; }
+# #35032: on a loaded host the interrupt's hook can hand its clear to the detached sender, which lands just after
+# the hook returns. Poll with a deadline (never a fixed sleep) until the mark is gone and no sender holds the
+# session's helpers lock; _settle_lock waits only for the lock (cases where the mark must stay).
+_settle() { local i; for (( i = 0; i < 40; i++ )); do [[ -f "$SVC/mark" || -d "${HELPERS}.lock" ]] || return 0; sleep 1; done; return 0; }
+_settle_lock() { local i; for (( i = 0; i < 40; i++ )); do [[ -d "${HELPERS}.lock" ]] || return 0; sleep 1; done; return 0; }
 
 # The member spawns "tick_loop" and Codex starts it: the mark is set and the helpers file lists AGENT_A.
 _spawned_and_started() {
@@ -179,6 +184,7 @@ _spawned_and_started() {
     # the mark stays set, and a take that must be refused goes through.
     _spawned_and_started
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_n_puts): $(cat "$URLS")"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
@@ -190,6 +196,7 @@ _spawned_and_started() {
 @test "IH1b: the interrupt naming the helper as /root/tick_loop clears it the same way" {
     _spawned_and_started
     _codex_event PostToolUse "$(_interrupt /root/tick_loop)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_n_puts): $(cat "$URLS")"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
@@ -199,6 +206,7 @@ _spawned_and_started() {
 @test "IH1c: the interrupt naming the helper by its bare agent id clears it the same way" {
     _spawned_and_started
     _codex_event PostToolUse "$(_interrupt "$AGENT_A")"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_n_puts): $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
@@ -213,6 +221,7 @@ _spawned_and_started() {
     [ "$(_running | grep -c .)" -eq 2 ] || { echo "setup: two helpers not listed: [$(_file)]"; return 1; }
     _reset_log
     _codex_event PostToolUse "$(_interrupt tick_loop)"
+    _settle_lock
     [[ "$(_running)" == "$AGENT_B" ]] || { echo "expected only build_docs's agent left: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 0 ] || { echo "a PUT while a helper still runs: $(_puts)"; return 1; }
     [[ -f "$SVC/mark" ]] || { echo "the mark was cleared while build_docs runs"; return 1; }
@@ -286,6 +295,7 @@ _spawned_and_started() {
     # interrupt. Clearing at the interrupt errs toward refusal (Requirement 4); a resumed helper is not re-marked.
     _spawned_and_started
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     [[ ! -f "$SVC/mark" ]] || { echo "the interrupt did not clear the mark"; return 1; }
     _reset_log
     _codex_event PostToolUse "$(_fixture followup-post)"
@@ -296,6 +306,7 @@ _spawned_and_started() {
         echo "the resumed helper's tool call read the roster: $(cat "$URLS")"; return 1; }
     _codex_event SubagentStop "$(_fixture subagent-stop)"
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_lock
     [ "$(_n_puts)" -eq 0 ] || { echo "a PUT after the helper was already cleared: $(_puts)"; return 1; }
     [[ -z "$(_running)" ]] || { echo "listed again: [$(_file)]"; return 1; }
 }
@@ -306,6 +317,7 @@ _spawned_and_started() {
     [[ "$(_running)" == "$AGENT_A" && -f "$SVC/mark" ]] || { echo "setup: [$(_file)]"; return 1; }
     _reset_log
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_puts)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
