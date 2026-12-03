@@ -42,6 +42,8 @@
 #        sender it starts before its idle check
 #   IB12 a detached send that fails (500) leaves clear:pending; the next Stop sends it first, before its idle
 #        check, exactly once
+#   IB13 a live holder of the helpers lock: the Stop's first send does not wait for it and sends nothing, and the
+#        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
 # codex-helper-interrupt.bats IH9 states the same contract for the plain 6-second registration.
 
@@ -389,4 +391,23 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     [[ -z "$idle_line" ]] || (( put_line < idle_line )) || { echo "the idle check ran before the pending clear: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+@test "IB13: a live holder of the helpers lock does not hold up the Stop's idle check, and the Stop's first send sends nothing" {
+    # Red if: the Stop's pending-first send waits on the lock (up to 60 s) ahead of the idle check, which then
+    # starts late or not at all (Seat D's pre-read of the rework, lead 439).
+    _spawned_and_started
+    _pending_only
+    mkdir "${HELPERS}.lock"; date +%s > "${HELPERS}.lock/at"   # a live holder: a sender or a hook mid-change
+    local t0; t0=$(date +%s)
+    _codex_event Stop "$(_fixture main-stop)" MMRY_CODEX_STOP_SECS=5
+    local idle_at
+    idle_at="$(tr -d '\r' < "$URLS" | grep -E '^GET [^ ]*/transmissions\?[^ ]*idle=1' | head -1 | sed -n 's/.* at \([0-9]*\)$/\1/p')"
+    rm -f "${HELPERS}.lock/at"; rmdir "${HELPERS}.lock" 2>/dev/null || true
+    [[ -n "$idle_at" ]] || { echo "the idle check never ran: $(cat "$URLS")"; return 1; }
+    (( idle_at - t0 <= 30 )) || { echo "the idle check started $(( idle_at - t0 ))s after the Stop: it waited on the lock (up to 60 s): $(cat "$URLS")"; return 1; }
+    local put_line idle_line
+    put_line="$(tr -d '\r' < "$URLS" | grep -nE '^PUT [^ ]*/helper ' | head -1 | cut -d: -f1)"
+    idle_line="$(tr -d '\r' < "$URLS" | grep -nE '^GET [^ ]*/transmissions\?[^ ]*idle=1' | head -1 | cut -d: -f1)"
+    [[ -z "$put_line" ]] || (( put_line > idle_line )) || { echo "the Stop's first send cleared while another held the lock: $(cat "$URLS")"; return 1; }
 }

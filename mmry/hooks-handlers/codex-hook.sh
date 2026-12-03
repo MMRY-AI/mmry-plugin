@@ -538,7 +538,7 @@ fi
 #     formation-helper.sh starts nothing it cannot finish in that (MMRY_CODEX_STOP_SECS, the registration's
 #     seconds, is the tests' clock).
 _mmry_codex_stop_pair() {
-    local _p="" _f _has="" _secs _left _launch=0 _now="" _t0 _t0s _pend _line
+    local _p="" _f _has="" _secs _left _launch=0 _now="" _t0 _t0s _pend _line _first _el
     local _re_n='^[0-9]+$' _re_t='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
     IFS= read -r -d '' -t 5 _p || true
     # #35032: A PENDING CLEAR GOES FIRST, before the idle check. A clear the interrupt could not send (or its
@@ -556,10 +556,28 @@ _mmry_codex_stop_pair() {
         done < "$_f"
         [[ -n "$_pend" ]] && break
     done
+    # THE IDLE CHECK STILL COMES IN TIME (Seat D's pre-read, lead 439). The idle check has 27 seconds from the
+    # launch (#34906) and needs about 7 of them (its start and its 3-second request), so this send gets what is
+    # left of 20 seconds from the launch, takes the lock at once or not at all (MMRY_FH_SEND_FIRST), and with
+    # under 6 seconds sends nothing: the clear then stays pending for the detached sender or the next Stop.
     if [[ -n "$_pend" && -f "${HANDLER_DIR}/formation-helper.sh" ]]; then
-        bash "${HANDLER_DIR}/formation-helper.sh" send <<_MMRY_STOP_PAYLOAD_
+        _first=$(( 20 - SECONDS ))
+        _t0="${MMRY_CODEX_HOOK_STARTED:-}"; _t0="${_t0// /}"; _t0="${_t0%%[.,]*}"
+        if [[ "$_t0" =~ $_re_t ]]; then
+            _t0s=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} ))
+            printf -v _now '%(%H:%M:%S)T' -1 2>/dev/null || _now=""
+            if [[ "$_now" =~ $_re_t ]]; then
+                _el=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} - _t0s ))
+                (( _el >= 0 )) || _el=$(( _el + 86400 ))
+                (( _el <= 120 )) || _el=0
+                (( _el >= SECONDS )) && _first=$(( 20 - _el ))
+            fi
+        fi
+        if (( _first >= 6 )); then
+            MMRY_FH_SEND_FIRST=1 MMRY_FH_BUDGET_SECS="$_first" bash "${HANDLER_DIR}/formation-helper.sh" send <<_MMRY_STOP_PAYLOAD_
 $_p
 _MMRY_STOP_PAYLOAD_
+        fi
     fi
     bash "$TARGET" <<_MMRY_STOP_PAYLOAD_
 $_p
