@@ -184,14 +184,44 @@ _fh_unlock() {
     [[ -n "$_fh_locked" ]] || return 0
     rm -f "${lock_dir}/at" 2>/dev/null; rmdir "$lock_dir" 2>/dev/null; _fh_locked=""
 }
+# A STALE LOCK, AND ONE TAKER (#35032: D's F5, I's R2, lead 439). A lock is stale when its stamp is older than
+# the limit, or, when it has no readable stamp (its holder was cut off between mkdir and the stamp, or between
+# removing the stamp and the folder), when the folder itself is older than the limit: its own modification
+# time, read with stat only on this slow path (GNU stat -c, then BSD stat -f). Without that, a stamp-less
+# folder was never stale, and every later deferred copy and detached sender waited 60 s and gave up, so marks
+# stopped for the session. The takeover is a RENAME to a name of this process's own, which only one waiter can
+# win; the winner checks the renamed folder's age again (a live lock re-made between the read and the rename
+# is put back), removes it, and goes back to mkdir with the rest.
+_fh_mtime() {
+    local m=""
+    m="$(stat -c %Y "$1" 2>/dev/null)" || m=""
+    [[ "$m" =~ ^[0-9]+$ ]] || m="$(stat -f %m "$1" 2>/dev/null)" || m=""
+    printf '%s' "$m"
+}
+_fh_stale() { # $1 the lock folder, $2 the limit in seconds
+    local at="" now
+    [[ -f "$1/at" ]] && read -r at < "$1/at" 2>/dev/null
+    [[ "$at" =~ ^[0-9]+$ ]] || at="$(_fh_mtime "$1")"
+    now="$(_fh_now_s)"
+    [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > $2 ))
+}
+_fh_takeover() { # $1 the lock folder, $2 the limit: remove it if stale, with one winner among the waiters
+    local t="$1.stale.${BASHPID:-$}.${RANDOM}"
+    _fh_stale "$1" "$2" || return 1
+    mv "$1" "$t" 2>/dev/null || return 0   # another waiter renamed it first
+    if _fh_stale "$t" "$2"; then
+        rm -f "$t/at" 2>/dev/null; rmdir "$t" 2>/dev/null
+    elif [[ ! -e "$1" ]]; then
+        mv "$t" "$1" 2>/dev/null || { rm -f "$t/at" 2>/dev/null; rmdir "$t" 2>/dev/null; }
+    else
+        rm -f "$t/at" 2>/dev/null; rmdir "$t" 2>/dev/null
+    fi
+    return 0
+}
 _fh_lock() { # $1: the seconds to wait
-    local waited=0 at="" now
+    local waited=0
     while ! mkdir "$lock_dir" 2>/dev/null; do
-        at=""; [[ -f "${lock_dir}/at" ]] && read -r at < "${lock_dir}/at" 2>/dev/null
-        now="$(_fh_now_s)"
-        if [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > 90 )); then
-            rm -f "${lock_dir}/at" 2>/dev/null; rmdir "$lock_dir" 2>/dev/null; continue
-        fi
+        _fh_takeover "$lock_dir" 90 && continue
         (( waited < $1 )) || return 1
         sleep 1; waited=$(( waited + 1 ))
     done
@@ -323,13 +353,9 @@ names=()
 names_lock="${names_file}.lock"
 _fh_nlocked=""
 _fh_nlock() {
-    local tries=0 at="" now
+    local tries=0
     while ! mkdir "$names_lock" 2>/dev/null; do
-        at=""; [[ -f "${names_lock}/at" ]] && read -r at < "${names_lock}/at" 2>/dev/null
-        now="$(_fh_now_s)"
-        if [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > 10 )); then
-            rm -f "${names_lock}/at" 2>/dev/null; rmdir "$names_lock" 2>/dev/null; continue
-        fi
+        _fh_takeover "$names_lock" 10 && continue
         (( tries < 25 )) || return 1
         sleep 0.2 2>/dev/null || sleep 1; tries=$(( tries + 1 ))
     done

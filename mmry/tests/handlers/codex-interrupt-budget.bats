@@ -700,6 +700,20 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     _await_unlocked 20 || true
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark after the Stop"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending outlived the Stop's clear: [$(_file)]"; return 1; }
+    # 4. Two (here four) waiters on one stale lock (I's R2): only one takes it over at a time. Each sender that
+    #    holds the lock with clear:pending sends; with one holder at a time the first sends and drops the
+    #    pending entry, and the rest find nothing to send. Two holders at once would both send. Five trials,
+    #    with a stamped stale lock and a stamp-less one.
+    local trial w
+    for trial in 1 2 3 4 5; do
+        _pending_only
+        if (( trial % 2 )); then mkdir "$HL"; printf '1\n' > "$HL/at"; else _stampless_lock "$HL"; fi
+        for w in 1 2 3 4; do FAKE_PUT_DELAY=2 _send & done
+        wait
+        [ "$(_n_puts)" -eq 1 ] || { echo "trial $trial: $(_n_puts) clears from four waiters on one stale lock: $(_puts)"; return 1; }
+        [[ ! -d "$HL" ]] || { echo "trial $trial: the lock was left behind"; return 1; }
+        ! ls -d "$HL".stale.* >/dev/null 2>&1 || { echo "trial $trial: a renamed stale lock was left behind"; return 1; }
+    done
 }
 
 @test "IB25: the cached route answers like the hook's own: 400, 503 and no answer send once and keep clear:pending for the next Stop; 409 is asked once more" {
