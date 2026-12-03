@@ -308,6 +308,33 @@ _fh_send_now() {
 # any service call. At most 32 entries are kept, the newest.
 names_file="${TMPDIR:-/tmp}/.mmry-helpernames-${sid}"
 names=()
+# THE NAMES FILE HAS A LOCK OF ITS OWN (#35032 (b), lead 439). A spawn takes no helpers lock (IB14: a sender can
+# hold that one for 17 s), and a SubagentStart pairs under it, so the two read-modify-writes of this file could
+# interleave and lose a link: R1 run 4 round 7 (9aac7fc), where the spawn and its start fired together and the
+# interrupt then named no helper. Every read-modify-write here takes this lock, which is held only for the
+# read and the write: up to 5 seconds of waiting, a holder older than 10 seconds is taken as dead, and past
+# the wait the change goes ahead without it, as before, rather than lose the event.
+names_lock="${names_file}.lock"
+_fh_nlocked=""
+_fh_nlock() {
+    local tries=0 at="" now
+    while ! mkdir "$names_lock" 2>/dev/null; do
+        at=""; [[ -f "${names_lock}/at" ]] && read -r at < "${names_lock}/at" 2>/dev/null
+        now="$(_fh_now_s)"
+        if [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > 10 )); then
+            rm -f "${names_lock}/at" 2>/dev/null; rmdir "$names_lock" 2>/dev/null; continue
+        fi
+        (( tries < 25 )) || return 1
+        sleep 0.2 2>/dev/null || sleep 1; tries=$(( tries + 1 ))
+    done
+    _fh_nlocked=1
+    printf '%s\n' "$(_fh_now_s)" > "${names_lock}/at" 2>/dev/null || true
+    return 0
+}
+_fh_nunlock() {
+    [[ -n "$_fh_nlocked" ]] || return 0
+    rm -f "${names_lock}/at" 2>/dev/null; rmdir "$names_lock" 2>/dev/null; _fh_nlocked=""
+}
 _fh_names_read() {
     names=()
     [[ -f "$names_file" ]] || return 0
@@ -326,23 +353,25 @@ _fh_names_write() {
 _fh_names_pair() {
     local want i
     case "$1" in spawn:*) want="await:" ;; *) want="spawn:" ;; esac
+    _fh_nlock || true
     _fh_names_read
     for (( i = 0; i < ${#names[@]}; i++ )); do
         if [[ "${names[$i]}" == "$want"* ]]; then
             if [[ "$want" == "await:" ]]; then names[$i]="task:${names[$i]#await:}:${1#spawn:}"
             else names[$i]="task:${1#await:}:${names[$i]#spawn:}"; fi
-            _fh_names_write; return 0
+            _fh_names_write; _fh_nunlock; return 0
         fi
     done
-    names+=("$1"); _fh_names_write
+    names+=("$1"); _fh_names_write; _fh_nunlock
 }
 # Drop every link of agent $1.
 _fh_names_forget() {
     [[ -f "$names_file" ]] || return 0
+    _fh_nlock || true
     _fh_names_read
     local a rest=()
     for a in ${names[@]+"${names[@]}"}; do [[ "$a" == "await:$1" || "$a" == "task:$1:"* ]] || rest+=("$a"); done
-    names=(${rest[@]+"${rest[@]}"}); _fh_names_write
+    names=(${rest[@]+"${rest[@]}"}); _fh_names_write; _fh_nunlock
 }
 
 if [[ "$action" == "tool" && "$tool_kind" == "spawn" ]]; then
