@@ -253,10 +253,56 @@ _fh_write() {
 # the hook itself started 8 to 20 s after Codex launched it, so no budget inside it could fit the clear, while a
 # process it started kept running past the hook's registration. The sender waits for this session's lock, which
 # this process releases when it exits.
+#
+# ROUND 3 (lead 439, after r1-35032-windows-A-r2.md: a new bash for the sender cost 8 to 14 s of a 10 s target).
+# The clear is sent by THIS handler, already running with the client library loaded: a forked subshell that is
+# backgrounded with every descriptor redirected, so it outlives the hook's own exit and holds nothing Codex
+# waits on. No new bash, no library load, no jq for the member id: the member id comes from the session's cache
+# (.mmry-helpermid-<session>, "<formation> <member>", written by every roster read below), and only when it is
+# missing or for another Formation is the roster read here. THE LOCK PASSES TO THE SUBSHELL: this process holds
+# it, has just written clear:pending with no helper listed, and leaves it to the subshell, which releases it when
+# the clear is answered. So nothing can list a helper between that write and the send (a start or interrupt that
+# arrives meanwhile waits up to 3 s, then defers itself, and runs after the clear).
+_fh_mid_file="${TMPDIR:-/tmp}/.mmry-helpermid-${sid}"
 _fh_send_later() {
-    local payload_one
-    payload_one="$(printf '{"session_id":"%s"}' "$sid")"
-    ( printf '%s' "$payload_one" | bash "${HANDLER_DIR}/formation-helper.sh" send >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+    (
+        trap '_fh_unlock' EXIT
+        _fh_send_now || true
+    ) </dev/null >/dev/null 2>&1 &
+    _fh_locked=""   # the subshell owns the lock now; this process must not release it on exit
+    return 0
+}
+_fh_send_now() {
+    [[ -n "$pending" && ${#known[@]} -eq 0 ]] || return 0
+    if ! declare -F mmry_set_formation_member_helper >/dev/null 2>&1; then
+        [[ -f "${HANDLER_DIR}/mmry-client.sh" ]] || return 0
+        # shellcheck source=/dev/null
+        source "${HANDLER_DIR}/mmry-client.sh" 2>/dev/null || return 0
+        mmry_load_config >/dev/null 2>&1 || true
+    fi
+    command -v curl >/dev/null 2>&1 || return 0
+    local c_fid="" c_mid="" smid="" own="" srole=""
+    [[ -f "$_fh_mid_file" ]] && { read -r c_fid c_mid < "$_fh_mid_file" || true; }
+    if [[ "$c_fid" == "$fid" && "$c_mid" =~ ^[0-9]+$ ]]; then
+        smid="$c_mid"
+    else
+        MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=5
+        mmry_get_formation "$fid" "$sid" >/dev/null 2>&1 || return 0
+        own="$(printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r --arg s "$sid" \
+            '[(.members // [])[] | select(.sessionId == $s and .leftDate == null)][0] | "\(.id // "") \(.role // "")"' 2>/dev/null || true)"
+        own="${own//$'\r'/}"; smid="${own%% *}"; srole="${own#* }"
+        if [[ ! "$smid" =~ ^[0-9]+$ ]] || [[ "$(printf '%s' "$srole" | tr '[:upper:]' '[:lower:]')" == "lead" ]]; then
+            # No live entry, or a lead: nothing the server holds for this session.
+            pending=""; _fh_write; return 0
+        fi
+        ( umask 077; printf '%s %s\n' "$fid" "$smid" > "$_fh_mid_file" ) 2>/dev/null || true
+    fi
+    # Not bound by the hook's clock: the full limit, and a busy Formation (409) is asked once more.
+    MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=12 MMRY_RETRY_AFTER_MAX=0
+    if mmry_set_formation_member_helper "$fid" "$smid" "$sid" false >/dev/null 2>&1 \
+       || { [[ "${MMRY_HTTP_CODE:-}" == "409" ]] && mmry_set_formation_member_helper "$fid" "$smid" "$sid" false >/dev/null 2>&1; }; then
+        pending=""; _fh_write
+    fi
     return 0
 }
 
@@ -510,6 +556,8 @@ if [[ "$(printf '%s' "$role" | tr '[:upper:]' '[:lower:]')" == "lead" ]]; then
     if [[ "$running" == "true" ]]; then records+=("lead:${agent}"); fi
     known=(); pending=""; _fh_write; exit 0
 fi
+# #35032 round 3: this session's member id, for a later clear sent from a hook with no time for a roster read.
+( umask 077; printf '%s %s\n' "$fid" "$mid" > "$_fh_mid_file" ) 2>/dev/null || true
 
 # #35032: the interrupt's clear is limited again to what is left of its deadline now, after the roster read.
 # Under 3 seconds it is not started here: it stays pending (written above) and the detached sender sends it.
