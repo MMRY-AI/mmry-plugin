@@ -531,8 +531,22 @@ if [[ "${MMRY_HOST:-}" == "codex" && "$hook_event" == "PostToolUse" && -n "$sess
     if [[ "$_fc_now" =~ ^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$ ]]; then
         _fc_dl=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} + _fc_tl ))
     fi
-    MMRY_FH_BUDGET_SECS="$_fc_tl" MMRY_FH_DEADLINE_SOD="$_fc_dl" \
-        bash "${HANDLER_DIR}/formation-helper.sh" tool <<< "${payload:-}" >/dev/null 2>&1 || true
+    # #35032 (lead 439): IN THIS SHELL, NOT A NEW BASH. On a loaded Windows host starting bash for the helper took
+    # 2.4 to 6.1 s and the helper's own start 3.5 to 9.6 s more, which kept the interrupt's clear past 10 s of
+    # this hook's first line (r1-35032-windows-A-r3.md). So the helper is sourced in a forked subshell of this
+    # shell: a fork, no exec, with this shell's verified jq. Its exits end only the subshell, its EXIT trap
+    # (the helpers lock) runs when the subshell ends, and its detached send still outlives the hook. Always,
+    # for the spawn and the interrupt alike: one path, and the spawn's link is quicker too. The subshell runs
+    # as a job and is waited for, so set -e keeps its meaning inside the helper (a ( ) || true list would
+    # switch it off) and its status never reaches this shell's ERR trap. Only a deferred copy (another holds
+    # the helpers lock) still starts its own bash, detached, as before.
+    (
+        export MMRY_FH_BUDGET_SECS="$_fc_tl" MMRY_FH_DEADLINE_SOD="$_fc_dl"
+        set -- tool
+        # shellcheck source=/dev/null
+        source "${HANDLER_DIR}/formation-helper.sh"
+    ) <<< "${payload:-}" >/dev/null 2>&1 &
+    wait "$!" 2>/dev/null || true
 fi
 # Nothing proved the jq above (no payload, or one that did not parse): prove it the old way now.
 if [[ -n "$_fc_jq_unproved" ]]; then
