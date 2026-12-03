@@ -59,6 +59,9 @@
 #        sender (no roster read, no config load before the fork)
 #   IB24 a stamp-less lock (its holder cut off before the stamp) is taken over by the folder's age, on both locks
 #   IB25 the cached route: 400, 503 and no answer send once and keep clear:pending; 409 is asked once more
+#   IB26 a stale lock that cannot be taken over never hangs a hook: it waits its limit and returns
+#   IB27 eight processes on one stale names lock, 20 rounds, stamp-less and stamped: never two holders at once
+#        (seat I's race, tests/helpers/lock-race-35032.sh)
 #   IB13 a live holder of the helpers lock: nothing in the Stop waits on it ahead of the idle check, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -668,14 +671,22 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     # Red if: a lock folder with no readable 'at' is never stale (D's F5, I's probe, lead 439): every names
     # change waits 5 s, and every deferred copy and detached sender waits 60 s and gives up, so marks stop for
     # the session.
-    local NL="${TMPDIR:-/tmp}/.mmry-helpernames-${SID}.lock" HL="${TMPDIR:-/tmp}/.mmry-helpers-${SID}.lock" t0
-    # 1. The names lock: the spawn takes it over at once, links, and leaves no lock behind.
+    local NL="${TMPDIR:-/tmp}/.mmry-helpernames-${SID}.lock" HL="${TMPDIR:-/tmp}/.mmry-helpers-${SID}.lock" t0 base took
+    # 1. The names lock: the spawn takes it over at once, links, and leaves no lock behind. Its time is compared
+    #    with a control spawn just before it, with no lock, under the same load: waiting on the lock would add
+    #    the 5-second wait (an absolute bound failed 2 of 5 runs on a busy PC with the lock correctly taken over).
+    t0=$SECONDS
+    _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "control" | .tool_response = "{\"task_name\":\"/root/control\"}"')"
+    base=$(( SECONDS - t0 ))
+    grep -qx 'spawn:control' <(_names_file) || { echo "setup: the control spawn linked nothing: [$(_names_file)]"; return 1; }
+    rm -f "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}"
     _stampless_lock "$NL"
     t0=$SECONDS
     _codex_event PostToolUse "$(_fixture spawn-post)"
+    took=$(( SECONDS - t0 ))
     grep -qx 'spawn:tick_loop' <(_names_file) || { echo "no name link: [$(_names_file)]"; return 1; }
     [[ ! -d "$NL" ]] || { echo "the stamp-less names lock was left in place (waited, then wrote without it)"; return 1; }
-    (( SECONDS - t0 < 4 )) || { echo "the spawn waited $(( SECONDS - t0 )) s on a dead names lock"; return 1; }
+    (( took <= base + 3 )) || { echo "the spawn took ${took} s on a dead names lock against ${base} s with none: it waited"; return 1; }
     _codex_event SubagentStart "$(_fixture subagent-start)"
     [[ -f "$SVC/mark" ]] || { echo "setup: the start did not set the mark: $(cat "$URLS")"; return 1; }
     # 2. The helpers lock, at the interrupt: the clear lands.
@@ -708,7 +719,9 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     for trial in 1 2 3 4 5; do
         _pending_only
         if (( trial % 2 )); then mkdir "$HL"; printf '1\n' > "$HL/at"; else _stampless_lock "$HL"; fi
-        for w in 1 2 3 4; do FAKE_PUT_DELAY=2 _send & done
+        # MMRY_FH_TEST_TAKEOVER_DELAY (test only): every waiter pauses between finding the lock stale and taking
+        # it over, so all four reach the takeover together, where a non-atomic one lets two hold at once.
+        for w in 1 2 3 4; do FAKE_PUT_DELAY=2 MMRY_FH_TEST_TAKEOVER_DELAY=1 _send & done
         wait
         [ "$(_n_puts)" -eq 1 ] || { echo "trial $trial: $(_n_puts) clears from four waiters on one stale lock: $(_puts)"; return 1; }
         [[ ! -d "$HL" ]] || { echo "trial $trial: the lock was left behind"; return 1; }
@@ -755,4 +768,46 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     n="$(_n_puts)"
     [ "$n" -eq 2 ] || { echo "409: expected the clear and one retry, got $n: $(_puts)"; return 1; }
     grep -qx 'clear:pending' <(_file) || { echo "409: a clear still busy after the retry must stay pending: [$(_file)]"; return 1; }
+}
+
+@test "IB26: a stale lock that cannot be taken over (the folder cannot be renamed or removed) never hangs a hook: it waits its limit and returns" {
+    # Red if: a failed takeover is taken as done, so the lock loop goes straight back to mkdir with no sleep and
+    # no limit, and the hook spins until Codex kills it (D's F7, lead 439). Here mv of a *.stale.* name and
+    # rmdir of the lock folder fail, as a Windows folder held open or a permission refusal would.
+    local SHIM="$TEST_TMPDIR/stuck-bin" real_mv real_rmdir HL="${TMPDIR:-/tmp}/.mmry-helpers-${SID}.lock" cmd rc t0
+    mkdir -p "$SHIM"; real_mv="$(command -v mv)"; real_rmdir="$(command -v rmdir)"
+    cat > "$SHIM/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do case "\$a" in *.stale.*) exit 1 ;; esac; done
+exec "$real_mv" "\$@"
+EOF
+    cat > "$SHIM/rmdir" <<EOF
+#!/bin/sh
+for a in "\$@"; do case "\$a" in *.lock) exit 1 ;; esac; done
+exec "$real_rmdir" "\$@"
+EOF
+    chmod +x "$SHIM/mv" "$SHIM/rmdir"
+    _spawned_and_started
+    _stampless_lock "$HL"
+    cmd="$("$JQ" -r '.hooks.PostToolUse[]?.hooks[]?.command | select(type == "string")' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r' | head -1)"
+    t0=$SECONDS
+    rc=0
+    _fixture interrupt-post | timeout 40 env CODEX_HOME="$CODEX_DIR" PATH="$SHIM:$PATH" sh -c "$cmd" >/dev/null 2>&1 || rc=$?
+    (( rc != 124 )) || { echo "the hook was still running after 40 s (killed by timeout): the takeover spins"; return 1; }
+    (( SECONDS - t0 <= 15 )) || { echo "the hook took $(( SECONDS - t0 )) s, past its 15-second registration"; return 1; }
+    rm -f "$HL/at"; "$real_rmdir" "$HL" 2>/dev/null || true
+    _await_unlocked 70 || true
+}
+
+@test "IB27: eight processes on one stale names lock, 20 rounds, stamp-less and stamped: never two holders at once, nothing left behind" {
+    # Red if: two waiters can both take over one stale lock, or a late one removes the winner's live lock (I's
+    # R2: two or three holders in 13 of 20 rounds on the Mac at 3b6f11d; 1 of 20 on the Windows PC). Seat I's
+    # race script, run against this tree's helper: it cuts the lock functions out verbatim, starts eight bash
+    # processes on one stale names lock, releases them together, and fails a round when two holders overlap or
+    # a takeover leaves a folder behind.
+    local out kind
+    for kind in noat stamped; do
+        out="$(bash "$BATS_TEST_DIRNAME/../helpers/lock-race-35032.sh" "$HH/formation-helper.sh" 8 20 "$kind" 2>&1)" \
+            || { echo "$kind: $(printf '%s\n' "$out" | grep -E 'max-concurrent-holders=[2-9]|stale-leftovers=[1-9]|SUMMARY')"; return 1; }
+    done
 }
