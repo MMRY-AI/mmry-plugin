@@ -48,6 +48,9 @@
 #   IB16 the same for the interrupt: the hook returns at once and a deferred copy clears once the lock is free
 #   IB17 the clear the hook cannot finish is sent from the helper already running (a forked subshell with the
 #        member id it holds), never by a new bash process
+#   IB18 the member-id cache: another Formation's entry leads to a roster read; a stale id refused (403) stays
+#        pending, and the next Stop clears this member and rewrites the cache
+#   IB19 no member-id cache: the subshell reads the roster, clears this member and writes the cache
 #   IB13 a live holder of the helpers lock: the Stop's first send does not wait for it and sends nothing, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -495,4 +498,60 @@ SHIM
     ! grep -q 'formation-helper.sh send' "$TEST_TMPDIR/bash-starts" || { echo "the send path started a new bash: $(grep 'formation-helper.sh' "$TEST_TMPDIR/bash-starts")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+@test "IB18: the member-id cache: another Formation's entry leads to a roster read; a stale id answered 403 stays pending and the next Stop clears and rewrites the cache" {
+    # Red if: the subshell sends to a member id cached for another Formation without reading the roster, or a
+    # clear refused for a stale id is taken as done, or the next Stop does not clear and correct the cache.
+    local MIDF="${TMPDIR:-/tmp}/.mmry-helpermid-${SID}"
+    # 1. A cache naming another Formation: the roster is read, the clear goes to this member (505), and the
+    #    cache is rewritten.
+    _spawned_and_started
+    printf '99 777\n' > "$MIDF"
+    _interrupt_hook MMRY_CODEX_TOOL_SECS=6
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "1: no clear: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    tr -d '\r' < "$URLS" | grep -qE '^GET [^ ]*/api/formations/45\?' || { echo "1: no roster read for a cache of another Formation: $(cat "$URLS")"; return 1; }
+    ! tr -d '\r' < "$URLS" | grep -q '/members/777/' || { echo "1: sent to the other Formation's member: $(cat "$URLS")"; return 1; }
+    [[ "$(tr -d '\r' < "$MIDF")" == "45 505" ]] || { echo "1: cache not rewritten: [$(cat "$MIDF")]"; return 1; }
+    # 2. A stale id for this Formation (999), refused 403: clear:pending stays; nothing is taken as done.
+    _spawn_and_start_b
+    printf '45 999\n' > "$MIDF"
+    _reset_log
+    _interrupt_hook_b MMRY_CODEX_TOOL_SECS=6 FAKE_PUT_CODE=403
+    local i
+    for (( i = 0; i < 40; i++ )); do tr -d '\r' < "$URLS" | grep -q '^PUT [^ ]*/members/999/helper' && break; sleep 1; done
+    _await_unlocked 20 || true
+    tr -d '\r' < "$URLS" | grep -q '^PUT [^ ]*/members/999/helper' || { echo "2: the cached id was not used: $(cat "$URLS")"; return 1; }
+    grep -qx 'clear:pending' <(_file) || { echo "2: a refused clear dropped clear:pending: [$(_file)]"; return 1; }
+    # 3. The next Stop sends the pending clear to this member and rewrites the cache.
+    _reset_log
+    : > "$SVC/mark"
+    _codex_event Stop "$(_fixture main-stop)"
+    _await_unlocked 20 || true
+    tr -d '\r' < "$URLS" | grep -q '^PUT [^ ]*/members/505/helper' || { echo "3: the Stop did not clear for 505: $(cat "$URLS")"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "3: the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "3: clear:pending outlived the Stop: [$(_file)]"; return 1; }
+    [[ "$(tr -d '\r' < "$MIDF")" == "45 505" ]] || { echo "3: the Stop did not rewrite the cache: [$(cat "$MIDF")]"; return 1; }
+}
+
+# A second helper (task "build_docs", agent AGENT_B), its start, and its interrupt.
+_spawn_and_start_b() {
+    _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "build_docs" | .tool_response = "{\"task_name\":\"/root/build_docs\"}"')"
+    _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$AGENT_B" '.agent_id = $a')"
+    _await_unlocked 20 || true
+}
+_interrupt_hook_b() { _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c '.tool_input.target = "build_docs"')" "$@"; HOOK_END=$(date +%s); }
+
+@test "IB19: the member-id cache missing: the subshell reads the roster, clears this member and writes the cache" {
+    local MIDF="${TMPDIR:-/tmp}/.mmry-helpermid-${SID}"
+    _spawned_and_started
+    rm -f "$MIDF"
+    _reset_log
+    _interrupt_hook MMRY_CODEX_TOOL_SECS=6
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    tr -d '\r' < "$URLS" | grep -qE '^GET [^ ]*/api/formations/45\?' || { echo "no roster read with no cache: $(cat "$URLS")"; return 1; }
+    tr -d '\r' < "$URLS" | grep -q '^PUT [^ ]*/members/505/helper' || { echo "not cleared for 505: $(cat "$URLS")"; return 1; }
+    [[ "$(tr -d '\r' < "$MIDF" 2>/dev/null)" == "45 505" ]] || { echo "cache not written: [$(cat "$MIDF" 2>/dev/null)]"; return 1; }
 }
