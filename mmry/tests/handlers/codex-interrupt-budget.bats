@@ -39,9 +39,9 @@
 #   IB9  two senders at once (the interrupt's and the Stop's): exactly one clear
 #   IB10 a helper that starts after the sender is queued and before it sends: no clear, the mark stays
 #   IB11 a Stop whose reconcile gets no time (MMRY_CODEX_STOP_SECS=5) still clears a pending mark, by the
-#        sender it starts before its idle check
-#   IB12 a detached send that fails (500) leaves clear:pending; the next Stop sends it first, before its idle
-#        check, exactly once
+#        detached subshell, after its idle check (lead 439, option B: #34906's order)
+#   IB12 a detached send that fails (500) leaves clear:pending; the next Stop sends it after its idle check,
+#        exactly once
 #   IB14 a live holder of the helpers lock: the spawn's hook takes no lock, returns inside its registration, and
 #        records the name link (Seat D's F3: 21 s measured with the lock held)
 #   IB15 the same for SubagentStart: the hook returns at once and a deferred copy sets the mark once the lock is free
@@ -51,7 +51,7 @@
 #   IB18 the member-id cache: another Formation's entry leads to a roster read; a stale id refused (403) stays
 #        pending, and the next Stop clears this member and rewrites the cache
 #   IB19 no member-id cache: the subshell reads the roster, clears this member and writes the cache
-#   IB13 a live holder of the helpers lock: the Stop's first send does not wait for it and sends nothing, and the
+#   IB13 a live holder of the helpers lock: nothing in the Stop waits on it ahead of the idle check, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
 # codex-helper-interrupt.bats IH9 states the same contract for the plain 6-second registration.
@@ -214,6 +214,10 @@ _hook_inside_registration() { # $1 launch epoch second, $2 hook end epoch second
         [[ "$line" =~ --max-time\ ([0-9]+)\ at\ ([0-9]+)$ ]] || continue
         maxt="${BASH_REMATCH[1]}"; start="${BASH_REMATCH[2]}"
         (( start <= $2 )) || continue
+        # The detached subshell's requests (a roster read at 5 s, a clear at 12 s) can start before the hook has
+        # returned; they are not on the hook's clock. The hook's own are a 3 s read and a clear of at most 8 s.
+        [[ "$line" == PUT* && "$maxt" == 12 ]] && continue
+        [[ "$line" == GET* && "$maxt" == 5 ]] && continue
         (( start + maxt <= $1 + 15 + 1 )) || bad+="  ${line} (may end $(( start + maxt - $1 ))s after launch)"$'\n'
     done < <(tr -d '\r' < "$URLS" | grep -E '^(GET [^ ]*/api/formations/45\?|PUT [^ ]*/helper )')
     [[ -z "$bad" ]] || { printf 'requests the hook started that can run past the 15-second registration:\n%s' "$bad"; return 1; }
@@ -378,7 +382,7 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     grep -qx "$AGENT_B" <(_file) || { echo "the new helper is no longer listed: [$(_file)]"; return 1; }
 }
 
-@test "IB11: a Stop whose reconcile gets no time still clears a pending mark, by the sender it starts first" {
+@test "IB11: a Stop whose reconcile gets no time still clears a pending mark, after its idle check, by the detached subshell" {
     # Red if: the pending clear waits on what the idle check leaves (the 28-minute stale mark, r1-35032-windows-A.md).
     _spawned_and_started
     _pending_only
@@ -389,8 +393,9 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
 
-@test "IB12: a detached send that fails leaves the clear pending; the next Stop sends it first, before its idle check, once" {
-    # Red if: the Stop sends the pending clear after its idle check (or not at all), or more than once.
+@test "IB12: a detached send that fails leaves the clear pending; the next Stop sends it after its idle check, once" {
+    # Red if: the Stop sends the pending clear before its idle check (#34906 needs the mark for the offer), or not
+    # at all, or more than once.
     _spawned_and_started
     _pending_only
     printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex FAKE_PUT_CODE=500 \
@@ -405,14 +410,15 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     put_line="$(tr -d '\r' < "$URLS" | grep -nE '^PUT [^ ]*/helper ' | head -1 | cut -d: -f1)"
     idle_line="$(tr -d '\r' < "$URLS" | grep -nE '^GET [^ ]*/transmissions\?[^ ]*idle=1' | head -1 | cut -d: -f1)"
     [[ -n "$put_line" ]] || { echo "no clear: $(cat "$URLS")"; return 1; }
-    [[ -z "$idle_line" ]] || (( put_line < idle_line )) || { echo "the idle check ran before the pending clear: $(cat "$URLS")"; return 1; }
+    [[ -n "$idle_line" ]] || { echo "no idle check: $(cat "$URLS")"; return 1; }
+    (( put_line > idle_line )) || { echo "the pending clear came before the idle check: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
 
-@test "IB13: a live holder of the helpers lock does not hold up the Stop's idle check, and the Stop's first send sends nothing" {
-    # Red if: the Stop's pending-first send waits on the lock (up to 60 s) ahead of the idle check, which then
-    # starts late or not at all (Seat D's pre-read of the rework, lead 439).
+@test "IB13: a live holder of the helpers lock does not hold up the Stop's idle check, and nothing is cleared ahead of it" {
+    # Red if: anything in the Stop waits on the lock (up to 60 s) ahead of the idle check, which then starts late
+    # or not at all (Seat D's pre-read of the rework, lead 439).
     _spawned_and_started
     _pending_only
     mkdir "${HELPERS}.lock"; date +%s > "${HELPERS}.lock/at"   # a live holder: a sender or a hook mid-change
@@ -426,7 +432,7 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     local put_line idle_line
     put_line="$(tr -d '\r' < "$URLS" | grep -nE '^PUT [^ ]*/helper ' | head -1 | cut -d: -f1)"
     idle_line="$(tr -d '\r' < "$URLS" | grep -nE '^GET [^ ]*/transmissions\?[^ ]*idle=1' | head -1 | cut -d: -f1)"
-    [[ -z "$put_line" ]] || (( put_line > idle_line )) || { echo "the Stop's first send cleared while another held the lock: $(cat "$URLS")"; return 1; }
+    [[ -z "$put_line" ]] || (( put_line > idle_line )) || { echo "a clear went ahead of the idle check while another held the lock: $(cat "$URLS")"; return 1; }
 }
 
 # A live holder of the session's helpers lock (a detached sender mid-clear, or a hook mid-change).
