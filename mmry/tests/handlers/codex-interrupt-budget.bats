@@ -1154,3 +1154,19 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     _await_unlocked 30 || true
     _clear_argv | grep -q -- ' --data-binary {' || { echo "a stale intent held the early clear back: $(_clear_argv)"; return 1; }
 }
+
+@test "IB39: codex-hook.sh reads only the payload's head (4 KB), and formation-check.sh still gets the whole payload, once" {
+    # Red if: a session with helpers pays for reading every Codex tool payload twice (F's Round 5 point 3: bash's
+    # read goes byte by byte, measured 2.7 s for a 500 KB payload on the Windows PC, evidence/35032-n1-double-read-A.txt),
+    # or the head and the rest are not put back together exactly, or the head is left in the environment for a child.
+    # 1. The shared reader puts MMRY_HOOK_PAYLOAD_HEAD before the rest of stdin, exactly, and removes it.
+    local out
+    out="$(printf 'rest-of-it' | MMRY_HOOK_PAYLOAD_HEAD='{"head":"' bash -c 'source "$1/lib-hookread.sh"; mmry_read_hook_payload 2; printf "%s|%s|%s" "$MMRY_HOOK_PAYLOAD" "$MMRY_HOOK_READ_STATUS" "${MMRY_HOOK_PAYLOAD_HEAD-unset}"' _ "$HH")"
+    [[ "$out" == '{"head":"rest-of-it|ok|unset' ]] || { echo "head and rest: [$out]"; return 1; }
+    out="$(printf '' | MMRY_HOOK_PAYLOAD_HEAD='{"whole":1}' bash -c 'source "$1/lib-hookread.sh"; mmry_read_hook_payload 2; printf "%s|%s" "$MMRY_HOOK_PAYLOAD" "$MMRY_HOOK_READ_STATUS"' _ "$HH")"
+    [[ "$out" == '{"whole":1}|ok' ]] || { echo "a payload that was all head: [$out]"; return 1; }
+    # 2. A 200 KB spawn payload in a session with helpers on record reaches the helper whole: the link is made.
+    _spawned_and_started
+    _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "big_one" | .tool_response = "{\"task_name\":\"/root/big_one\"}" | .padding = ("a" * 200000)')"
+    grep -qx 'spawn:big_one' <(_names_file) || { echo "the large spawn payload did not reach the helper whole: [$(_names_file)]"; return 1; }
+}
