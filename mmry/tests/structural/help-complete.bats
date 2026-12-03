@@ -153,6 +153,40 @@ _db_missing() {
     [ "$status" -eq 1 ] || { echo "found: $output"; return 1; }
 }
 
+# #32459 req 1: no help text carries a Tips section. A "Tips" heading at any level, or any of the five
+# former tip titles, is refused in the Claude Code help, the Codex help skill and (below, with an API
+# checkout) the connector's help.
+TIP_TITLES=("You don't need to memorize this" "Foundation memories are your identity" "Foundation changes reach the whole team" "Don't over-save" "Memories are private to your organization")
+
+# Print every Tips heading and former tip title found in the files given. Empty output means none.
+_tips_found() {
+    local f t
+    for f in "$@"; do
+        [ -f "$f" ] || { echo "missing file $f"; continue; }
+        tr -d '\r' < "$f" | grep -inE '^#+[[:space:]]*tips[[:space:]]*$' | sed "s#^#${f##*/}: heading #"
+        for t in "${TIP_TITLES[@]}"; do
+            tr -d '\r' < "$f" | grep -Fq -- "$t" && echo "${f##*/}: tip \"$t\""
+        done
+    done
+    return 0
+}
+
+@test "help: carries no Tips section in the Claude Code or Codex help (#32459)" {
+    local root; root="$(_root)"
+    run _tips_found "$root/commands/help.md" "$root/skills-codex/help/SKILL.md"
+    [ -z "$output" ] || { echo "Tips text found:"; echo "$output"; return 1; }
+}
+
+@test "help: a Tips heading or a former tip title put back is refused, naming it (#32459)" {
+    local root copy; root="$(_root)"
+    copy="$BATS_TEST_TMPDIR/plugin"; mkdir -p "$copy/commands"
+    cp "$root/commands/help.md" "$copy/commands/help.md"
+    printf '\n## Tips\n\n- **Don'"'"'t over-save.** Only save what matters.\n' >> "$copy/commands/help.md"
+    run _tips_found "$copy/commands/help.md"
+    [[ "$output" == *"help.md: heading"* ]] || { echo "heading not named: $output"; return 1; }
+    [[ "$output" == *"tip \"Don't over-save\""* ]] || { echo "title not named: $output"; return 1; }
+}
+
 @test "help: opens with the instruction to show the text verbatim" {
     local help; help="$(_root)/commands/help.md"
     run grep -inE 'verbatim' <(head -5 "$help")
@@ -306,4 +340,10 @@ _api_root() {
     sed -i.bak 's/mmry_forget/the forget tool/g' "$copy/ConnectorHelp.md"
     run _connector_missing "$BATS_TEST_TMPDIR/api"
     [ "$output" = "connector mmry_forget" ] || { echo "got: $output"; return 1; }
+}
+
+@test "help (connector): carries no Tips section (#32459)" {
+    _api_root
+    run _tips_found "$MMRY_API_ROOT/src/Mnemo.Api/Mcp/ConnectorHelp.md"
+    [ -z "$output" ] || { echo "Tips text found:"; echo "$output"; return 1; }
 }
