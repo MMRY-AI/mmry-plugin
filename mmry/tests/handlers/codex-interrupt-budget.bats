@@ -104,9 +104,11 @@ printf '%s %s --max-time %s at %s\n' "$method" "$url" "$maxt" "$(date +%s)" >> "
 if [[ "$method $url" == "GET "*/api/formations/45\?* && -n "${FAKE_GET_DELAY:-}" ]]; then sleep "$FAKE_GET_DELAY"; fi
 # A slow clear (IB8): the helper call takes FAKE_PUT_DELAY seconds to answer.
 if [[ "$method $url" == "PUT "*/helper && -n "${FAKE_PUT_DELAY:-}" ]]; then sleep "$FAKE_PUT_DELAY"; fi
-if [[ -n "${FAKE_BODY_LOG:-}" && "$data" == @* && -f "${data#@}" ]]; then
-    { tr -d '\r\n' < "${data#@}"; printf '\n'; } >> "$FAKE_BODY_LOG"
-fi
+# The body: from a file (@path), or given as the argument itself (the early clear, #35032, passes its body
+# that way: it holds no secret).
+body=""
+if [[ "$data" == @* && -f "${data#@}" ]]; then body="$(tr -d '\r\n' < "${data#@}")"; elif [[ -n "$data" ]]; then body="$data"; fi
+if [[ -n "${FAKE_BODY_LOG:-}" && -n "$body" ]]; then printf '%s\n' "$body" >> "$FAKE_BODY_LOG"; fi
 resp='{}'
 case "$method $url" in
     "GET "*/transmissions/sent*) resp='{"formationId":45,"member":true,"messages":[]}' ;;
@@ -116,12 +118,18 @@ case "$method $url" in
 esac
 code=200
 [[ "$method $url" == "PUT "*/helper && -n "${FAKE_PUT_CODE:-}" ]] && code="$FAKE_PUT_CODE"
+# FAKE_PUT_CODES (#35032, IB35): one answer per helper call in turn ("500 200": the first call 500, then 200,
+# and the last one for any later call), counted in a file beside the state.
+if [[ "$method $url" == "PUT "*/helper && -n "${FAKE_PUT_CODES:-}" && -n "${FAKE_STATE:-}" ]]; then
+    n=0; [[ -f "$FAKE_STATE/put-count" ]] && read -r n < "$FAKE_STATE/put-count"; n=$(( n + 1 )); printf '%s\n' "$n" > "$FAKE_STATE/put-count"
+    set -- $FAKE_PUT_CODES; while (( n > 1 && $# > 1 )); do shift; n=$(( n - 1 )); done; code="$1"
+fi
 # #35032 (D's F6): FAKE_PUT_CODE=fail is a curl that got no answer at all; and only a 2xx answer changes the
 # service's mark, as the server's own refusals change nothing.
 [[ "$code" == fail ]] && exit 7
-if [[ "$code" == 2* && -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$data" == @* && -f "${data#@}" ]]; then
-    if grep -q '"running":true' "${data#@}"; then : > "$FAKE_STATE/mark"; fi
-    if grep -q '"running":false' "${data#@}"; then rm -f "$FAKE_STATE/mark"; fi
+if [[ "$code" == 2* && -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && -n "$body" ]]; then
+    if [[ "$body" == *'"running":true'* ]]; then : > "$FAKE_STATE/mark"; fi
+    if [[ "$body" == *'"running":false'* ]]; then rm -f "$FAKE_STATE/mark"; fi
 fi
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
 printf '%s' "$code"
@@ -135,6 +143,7 @@ FAKECURL
 #!/bin/sh
 case "\$1" in
     *formation-helper.sh) [ -n "\${FAKE_HELPER_START_DELAY:-}" ] && sleep "\$FAKE_HELPER_START_DELAY" ;;
+    *formation-check.sh) [ -n "\${FAKE_CHECK_START_DELAY:-}" ] && sleep "\$FAKE_CHECK_START_DELAY" ;;
 esac
 exec "$real_bash" "\$@"
 EOF
@@ -146,7 +155,8 @@ EOF
     export MMRY_IDLE_POLL_SECONDS=2 MMRY_IDLE_POLL_INTERVAL=1 MMRY_FORMATION_LISTEN_MINUTES=1
     unset MMRY_HOST CODEX_HOME CODEX_SESSION_ID CODEX_THREAD_ID CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID \
         MMRY_FORMATION_MODE MMRY_CONFIG_FILE MMRY_FH_BUDGET_SECS MMRY_FH_DEADLINE_SOD MMRY_CODEX_TOOL_SECS \
-        MMRY_CODEX_STOP_SECS MMRY_CODEX_HOOK_STARTED FAKE_HELPER_START_DELAY FAKE_GET_DELAY FAKE_PUT_DELAY FAKE_PUT_CODE
+        MMRY_CODEX_STOP_SECS MMRY_CODEX_HOOK_STARTED FAKE_HELPER_START_DELAY FAKE_GET_DELAY FAKE_PUT_DELAY FAKE_PUT_CODE \
+        FAKE_PUT_CODES FAKE_CHECK_START_DELAY
     export CLAUDE_CONFIG_DIR="$TEST_TMPDIR/claudecfg"
     CODEX_DIR="$TEST_TMPDIR/codex-home"
     mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_DIR"
@@ -963,4 +973,108 @@ CASES
     ! grep -q 'evil.invalid' "$URLS" || { echo "a request went to the planted host: $(cat "$URLS")"; return 1; }
     _clear_argv | grep -q 'http://fake.invalid/api/formations/45/members/505/helper' || { echo "the clear did not go to the configured address: $(_clear_argv)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+}
+
+# THE EARLY CLEAR (#35032, lead 439's ruling after evidence/diag-35032-r1-r6.md): codex-hook.sh sends the interrupt's
+# clear itself, with bash only, before it starts formation-check.sh (a new bash, 1.3 s, and its preamble, 1.3 s
+# more, on a loaded Windows host), when every condition holds; otherwise nothing changes.
+EARLY_SECS=2
+_early_file() { printf '%s' "${TMPDIR:-/tmp}/.mmry-helperearly-${SID}"; }
+# Seconds from $1 (epoch) to the first helper PUT the service saw, or 99 when there was none.
+_first_put_after() {
+    local line at=""
+    line="$(_puts | head -1)"
+    [[ "$line" =~ at\ ([0-9]+)$ ]] && at="${BASH_REMATCH[1]}"
+    [[ -n "$at" ]] && echo $(( at - $1 )) || echo 99
+}
+# The interrupt with formation-check.sh slowed by FAKE_CHECK_START_DELAY seconds, as a loaded host starts it.
+_slow_check_interrupt() { # $1 the delay, then VAR=value ...
+    local d="$1"; shift
+    T0=$(date +%s)
+    _codex_event PostToolUse "$(_fixture interrupt-post)" PATH="$SLOWBIN:$PATH" FAKE_CHECK_START_DELAY="$d" "$@"
+}
+
+@test "IB32: the interrupt's clear starts within 2 s of the hook's start, before formation-check.sh is even running" {
+    # Red if: the clear waits for formation-check.sh (here slowed by 6 s) and the helper's own steps. R1 run 6
+    # (0063273): the curl started 9.3 to 13.3 s after the hook's first line (r1-35032-windows-A-r6.md).
+    _spawned_and_started
+    _slow_check_interrupt 6
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    local after; after="$(_first_put_after "$T0")"
+    (( after <= EARLY_SECS )) || { echo "the clear started ${after} s after the hook (formation-check.sh took 6 to start): $(_puts)"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+@test "IB33: any doubt and there is no early clear: a second helper, a start in flight, a held lock, no cache or another Formation" {
+    # Red if: codex-hook.sh sends early when it cannot be sure this interrupt stops the last helper of this
+    # session in this Formation (lead 439: any doubt falls through to today's path, with no early send).
+    local why
+    for why in second-helper spawn-in-flight await-in-flight lock-held no-cache other-formation; do
+        _spawned_and_started
+        case "$why" in
+            second-helper) printf '%s\n' "$AGENT_B" >> "$HELPERS" ;;
+            spawn-in-flight) printf 'spawn:later_one\n' >> "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" ;;
+            await-in-flight) printf 'await:%s\n' "$AGENT_B" >> "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" ;;
+            lock-held) _hold_lock ;;
+            no-cache) rm -f "${TMPDIR:-/tmp}/.mmry-helpermid-${SID}" ;;
+            other-formation) printf '46 505\n' > "${TMPDIR:-/tmp}/.mmry-helpermid-${SID}" ;;
+        esac
+        rm -f "$(_early_file)" "$(_early_file).code"
+        _reset_log
+        _slow_check_interrupt 4
+        [[ ! -f "$(_early_file)" ]] || { echo "$why: an early clear was recorded"; return 1; }
+        local after; after="$(_first_put_after "$T0")"
+        (( after >= 4 )) || { echo "$why: a clear started ${after} s after the hook, before formation-check.sh ran: $(_puts)"; return 1; }
+        [[ "$why" == lock-held ]] && _release_lock
+        _await_unlocked 30 || true
+        # Start the next case from a clean session.
+        rm -f "$HELPERS" "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" "${TMPDIR:-/tmp}/.mmry-helpermid-${SID}"
+        rm -f "$SVC/mark"
+    done
+}
+
+@test "IB34: an early clear answered 2xx is the only clear: the normal path records it and sends nothing more" {
+    # Red if: the helper's own path sends a second clear after the early one went through, or leaves
+    # clear:pending behind (lead 439, condition 3).
+    _spawned_and_started
+    _slow_check_interrupt 4
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    sleep 3
+    [ "$(_n_puts)" -eq 1 ] || { echo "expected one clear in all, got $(_n_puts): $(_puts)"; return 1; }
+    (( $(_first_put_after "$T0") <= EARLY_SECS )) || { echo "the one clear was not the early one: $(_puts)"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+}
+
+@test "IB35: an early clear that fails (500) is sent again by the normal path, once, and the clear is never lost" {
+    # Red if: an early failure is taken as done, or the normal path sends more than once after it (lead 439,
+    # condition 3).
+    _spawned_and_started
+    _slow_check_interrupt 4 FAKE_PUT_CODES="500 200"
+    [ "$(_await_clears 40 2)" -eq 2 ] || { echo "expected the early clear and one more: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    sleep 3
+    [ "$(_n_puts)" -eq 2 ] || { echo "expected two clears in all, got $(_n_puts): $(_puts)"; return 1; }
+    (( $(_first_put_after "$T0") <= EARLY_SECS )) || { echo "the first clear was not the early one: $(_puts)"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark after the second clear"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+@test "IB36: a helper started while an early clear is still on the wire keeps its mark: its start waits for that answer" {
+    # Red if: the new helper's running true can reach the service before the earlier running false, which then
+    # clears the new helper's mark (IB10's race, on the early path; lead 439, condition 2). The early clear's
+    # answer is slowed by 5 s; the next helper is spawned and started at once.
+    _spawned_and_started
+    _slow_check_interrupt 4 FAKE_PUT_DELAY=5 &
+    local bg=$!
+    local i; for (( i = 0; i < 20; i++ )); do [[ -f "$(_early_file)" ]] && break; sleep 0.25; done
+    _spawn_and_start_b
+    wait "$bg"
+    _await_unlocked 40 || true
+    local j; for (( j = 0; j < 30; j++ )); do [[ -f "$SVC/mark" ]] && grep -q '"running":true' <(tail -1 "$BODIES") && break; sleep 1; done
+    [[ -f "$SVC/mark" ]] || { echo "the new helper's mark was cleared by the earlier interrupt's clear: $(cat "$BODIES")"; return 1; }
+    grep -qx "$AGENT_B" <(_file) || { echo "the new helper is not listed: [$(_file)]"; return 1; }
 }
