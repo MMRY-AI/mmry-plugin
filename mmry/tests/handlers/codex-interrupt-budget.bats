@@ -951,3 +951,26 @@ CASES
     (( scans >= 2 )) || { echo "only $scans process scans while the clear was on the wire: the check saw too little"; return 1; }
     [[ -z "$seen" ]] || { echo "the key was seen while the clear was on the wire, in: $seen"; return 1; }
 }
+
+@test "IB31: a cache file naming another host never gets the key: the clear goes only to the configured address" {
+    # Red if: the helper's own sender takes the destination host from a file in the temp folder (Seat D's F8 at
+    # 3df9736: a planted .mmry-helperclear-<session> naming https://evil.invalid received the key on curl's
+    # stdin). On a shared Linux /tmp another local account can write that file. The address must come from the
+    # configuration (the environment, or the config's apiUrl), as the client's does.
+    _config '{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}'
+    _spawned_and_started
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv" FAKE_STDIN_LOG="$TEST_TMPDIR/stdin"
+    : > "$FAKE_ARGV_LOG"; : > "$FAKE_STDIN_LOG"
+    # Planted in every shape the sender has used: the clear cache with a foreign address, and the member-id
+    # cache left as it is (this Formation, this member).
+    printf '45\nhttps://evil.invalid/api/formations/45/members/505/helper\n{"sessionId":"%s","running":false}\n' "$SID" \
+        > "${TMPDIR:-/tmp}/.mmry-helperclear-${SID}"
+    _reset_log
+    _interrupt_hook MMRY_CODEX_TOOL_SECS=6
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the configured service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    ! grep -q 'evil.invalid' "$FAKE_ARGV_LOG" || { echo "a request went to the planted host: $(grep 'evil.invalid' "$FAKE_ARGV_LOG")"; return 1; }
+    ! grep -q 'evil.invalid' "$URLS" || { echo "a request went to the planted host: $(cat "$URLS")"; return 1; }
+    _clear_argv | grep -q 'http://fake.invalid/api/formations/45/members/505/helper' || { echo "the clear did not go to the configured address: $(_clear_argv)"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+}
