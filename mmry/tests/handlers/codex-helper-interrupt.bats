@@ -356,7 +356,7 @@ _spawned_and_started() {
     # 1. With the registration's 15 seconds, the roster read and the clear the interrupt starts are limited
     #    to what is left after the 4-second reserve (15 - 4 = 11 at most, less what the check before took).
     _spawned_and_started
-    _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; _codex_event PostToolUse "$(_fixture interrupt-post)"
     local total
     total="$(tr -d '\r' < "$URLS" | grep -E '^(GET [^ ]*/api/formations/45\?|PUT [^ ]*/helper )' \
         | sed -n 's/.*--max-time \([0-9]*\)$/\1/p' | awk '{s+=$1} END {print s+0}')"
@@ -397,9 +397,14 @@ _spawn_and_start() { # $1 name, $2 agent id
 # formation-helper.sh tool run on its own with a chosen budget (MMRY_FH_BUDGET_SECS, the seconds formation-check.sh
 # hands it), so the handler's own edges are pinned apart from how the check computes the budget.
 _helper_tool() { # $1 budget seconds, $2 payload
+    _drop_mid   # the hook's own route: without the member-id cache (#35032 (a))
     # MMRY_FH_DEADLINE_SOD (#35032, Seat A) unset: the budget is taken exactly as given.
     printf '%s' "$2" | env -u MMRY_FH_DEADLINE_SOD CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex MMRY_FH_BUDGET_SECS="$1" bash "$HH/formation-helper.sh" tool >/dev/null 2>&1 || true
 }
+# #35032 (a), lead 439: with the member-id cache the interrupt's clear goes to the detached sender (IB17 to IB19,
+# IB23). IH9 to IH14 pin the hook's own route, the one a session without the cache (or with one for another
+# Formation) still takes, so they drop the cache before the interrupt.
+_drop_mid() { rm -f "${TMPDIR:-/tmp}/.mmry-helpermid-${SID}"; }
 _names() { [[ -f "$NAMES" ]] || return 0; tr -d '\r' < "$NAMES"; }
 _max_times() { # the --max-time of each GET roster read and each helper PUT, in order
     tr -d '\r' < "$URLS" | grep -E '^(GET [^ ]*/api/formations/45\?|PUT [^ ]*/helper )' | sed -n 's/^\([A-Z]*\) .*--max-time \([0-9]*\)$/\1 \2/p' | tr '\n' ' '
@@ -425,7 +430,7 @@ _pending_then_stop_clears() { # $1 what to report, $2 the interrupted agent (def
     # Red if: a refused clear is taken as done (no clear:pending, so the mark would outlive the helper), or is
     # sent again.
     _spawned_and_started
-    FAKE_PUT_CODE=400 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; FAKE_PUT_CODE=400 _codex_event PostToolUse "$(_fixture interrupt-post)"
     _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a refused clear: $(_puts)"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
@@ -452,7 +457,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     # left pending when it never went through.
     # 1. Inside the 15-second registration (at most 11 s left): no time for a second clear, so one PUT.
     _spawned_and_started
-    FAKE_PUT_CODE=409 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; FAKE_PUT_CODE=409 _codex_event PostToolUse "$(_fixture interrupt-post)"
     _settle_put
     # #35032: on a loaded host the hook may hand the clear to the detached sender, which is not bound by the
     # registration and so may send the 409 once more. The hook itself never retries: one PUT, or two only when
@@ -485,7 +490,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
 
 @test "IH12: the interrupt's clear answered 5xx: one PUT, clear:pending left, and the next Stop clears" {
     _spawned_and_started
-    FAKE_PUT_CODE=503 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; FAKE_PUT_CODE=503 _codex_event PostToolUse "$(_fixture interrupt-post)"
     _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a 503 clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "503"
@@ -496,7 +501,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     # Red if: a clear whose answer never came is taken as done. It may or may not have reached the service, so
     # only a later running false makes sure.
     _spawned_and_started
-    FAKE_PUT_CODE=fail _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; FAKE_PUT_CODE=fail _codex_event PostToolUse "$(_fixture interrupt-post)"
     _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a failed clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "no answer"
