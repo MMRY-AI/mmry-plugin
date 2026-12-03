@@ -719,9 +719,12 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     for trial in 1 2 3 4 5; do
         _pending_only
         if (( trial % 2 )); then mkdir "$HL"; printf '1\n' > "$HL/at"; else _stampless_lock "$HL"; fi
-        # MMRY_FH_TEST_TAKEOVER_DELAY (test only): every waiter pauses between finding the lock stale and taking
-        # it over, so all four reach the takeover together, where a non-atomic one lets two hold at once.
-        for w in 1 2 3 4; do FAKE_PUT_DELAY=2 MMRY_FH_TEST_TAKEOVER_DELAY=1 _send & done
+        # MMRY_FH_TEST_TAKEOVER_DELAY (test only), staggered: waiter 1 takes the stale lock over at once and holds
+        # it for its 2-second clear; waiters 2 to 4 found it stale too, and resume their takeover 1 second later,
+        # while waiter 1 holds a live lock. A takeover that does not re-check the stamp under a guard removes that
+        # live lock, and two senders clear at once. (A pause shared by all four hid this: they all removed the
+        # stale lock before any of them made a new one.)
+        for w in 1 2 3 4; do FAKE_PUT_DELAY=2 MMRY_FH_TEST_TAKEOVER_DELAY=$(( w > 1 ? 1 : 0 )) _send & done
         wait
         [ "$(_n_puts)" -eq 1 ] || { echo "trial $trial: $(_n_puts) clears from four waiters on one stale lock: $(_puts)"; return 1; }
         [[ ! -d "$HL" ]] || { echo "trial $trial: the lock was left behind"; return 1; }
