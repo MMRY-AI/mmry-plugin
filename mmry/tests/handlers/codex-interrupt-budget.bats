@@ -57,6 +57,8 @@
 #   IB22 a spawn and its SubagentStart fired at once always link (six pairs)
 #   IB23 with the member-id cache the interrupt decides from one payload jq and hands the clear to the detached
 #        sender (no roster read, no config load before the fork)
+#   IB24 a stamp-less lock (its holder cut off before the stamp) is taken over by the folder's age, on both locks
+#   IB25 the cached route: 400, 503 and no answer send once and keep clear:pending; 409 is asked once more
 #   IB13 a live holder of the helpers lock: nothing in the Stop waits on it ahead of the idle check, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -103,12 +105,15 @@ case "$method $url" in
     "GET "*/api/formations/45\?*) resp="${FAKE_ROSTER:-}"; [[ -n "$resp" ]] || resp='{}' ;;
     "PUT "*/helper) resp='{"memberId":505,"changed":1}' ;;
 esac
-if [[ -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$data" == @* && -f "${data#@}" ]]; then
+code=200
+[[ "$method $url" == "PUT "*/helper && -n "${FAKE_PUT_CODE:-}" ]] && code="$FAKE_PUT_CODE"
+# #35032 (D's F6): FAKE_PUT_CODE=fail is a curl that got no answer at all; and only a 2xx answer changes the
+# service's mark, as the server's own refusals change nothing.
+[[ "$code" == fail ]] && exit 7
+if [[ "$code" == 2* && -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$data" == @* && -f "${data#@}" ]]; then
     if grep -q '"running":true' "${data#@}"; then : > "$FAKE_STATE/mark"; fi
     if grep -q '"running":false' "${data#@}"; then rm -f "$FAKE_STATE/mark"; fi
 fi
-code=200
-[[ "$method $url" == "PUT "*/helper && -n "${FAKE_PUT_CODE:-}" ]] && code="$FAKE_PUT_CODE"
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
 printf '%s' "$code"
 exit 0
@@ -653,4 +658,87 @@ SHIM
     _puts | grep -q -- '--max-time 12 ' || { echo "the clear was not sent by the detached sender: $(_puts)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+}
+
+# A lock folder with no stamp and an old modification time: its holder was cut off between mkdir and the stamp
+# (or between removing the stamp and the folder). touch -t with a fixed date works on GNU and BSD alike.
+_stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
+
+@test "IB24: a stamp-less lock left by a dead holder is taken over by its age, on both locks: the name link, the interrupt's clear and the Stop's clear all land" {
+    # Red if: a lock folder with no readable 'at' is never stale (D's F5, I's probe, lead 439): every names
+    # change waits 5 s, and every deferred copy and detached sender waits 60 s and gives up, so marks stop for
+    # the session.
+    local NL="${TMPDIR:-/tmp}/.mmry-helpernames-${SID}.lock" HL="${TMPDIR:-/tmp}/.mmry-helpers-${SID}.lock" t0
+    # 1. The names lock: the spawn takes it over at once, links, and leaves no lock behind.
+    _stampless_lock "$NL"
+    t0=$SECONDS
+    _codex_event PostToolUse "$(_fixture spawn-post)"
+    grep -qx 'spawn:tick_loop' <(_names_file) || { echo "no name link: [$(_names_file)]"; return 1; }
+    [[ ! -d "$NL" ]] || { echo "the stamp-less names lock was left in place (waited, then wrote without it)"; return 1; }
+    (( SECONDS - t0 < 4 )) || { echo "the spawn waited $(( SECONDS - t0 )) s on a dead names lock"; return 1; }
+    _codex_event SubagentStart "$(_fixture subagent-start)"
+    [[ -f "$SVC/mark" ]] || { echo "setup: the start did not set the mark: $(cat "$URLS")"; return 1; }
+    # 2. The helpers lock, at the interrupt: the clear lands.
+    _reset_log
+    _stampless_lock "$HL"
+    _interrupt_hook
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear with a stamp-less helpers lock: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    # 3. The helpers lock, at the Stop: a clear left pending (the service answered 500) is sent by the Stop.
+    _spawn_and_start_b
+    [[ -f "$SVC/mark" ]] || { echo "setup: no mark for the second helper: $(cat "$URLS")"; return 1; }
+    _reset_log
+    _interrupt_hook_b FAKE_PUT_CODE=500
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "setup: the refused clear was not sent: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    grep -qx 'clear:pending' <(_file) || { echo "setup: no clear:pending after a 500: [$(_file)]"; return 1; }
+    _reset_log
+    _stampless_lock "$HL"
+    _codex_event Stop "$(_fixture main-stop)"
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "the Stop sent no clear with a stamp-less helpers lock: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark after the Stop"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending outlived the Stop's clear: [$(_file)]"; return 1; }
+}
+
+@test "IB25: the cached route answers like the hook's own: 400, 503 and no answer send once and keep clear:pending for the next Stop; 409 is asked once more" {
+    # Red if: the detached sender (_fh_send_now, the route every member takes once its member id is cached)
+    # retries anything but a 409, takes a refusal or a failure as done, or never retries a 409 (D's F6).
+    local MIDF="${TMPDIR:-/tmp}/.mmry-helpermid-${SID}" code n i=0 ag nm
+    _spawned_and_started
+    _interrupt_hook
+    _await_clears 40 1 >/dev/null; _await_unlocked 20 || true
+    for code in 400 503 fail 409; do
+        i=$(( i + 1 )); nm="ib25_$i"; ag="01a23406-a0b1-7c22-8d33-3503225000$(printf %02d "$i")"
+        _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c --arg n "$nm" '.tool_input.task_name = $n | .tool_response = ("{\"task_name\":\"/root/" + $n + "\"}")')"
+        _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$ag" '.agent_id = $a')"
+        _await_unlocked 20 || true
+        [[ -f "$SVC/mark" ]] || { echo "$code: setup: no mark: $(cat "$URLS")"; return 1; }
+        [[ "$code" == 409 ]] && break
+        grep -q '^45 505$' "$MIDF" || { echo "$code: setup: no member-id cache"; return 1; }
+        _reset_log
+        _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')" FAKE_PUT_CODE="$code"
+        _await_clears 40 1 >/dev/null
+        _await_unlocked 20 || true
+        n="$(_n_puts)"
+        [ "$n" -eq 1 ] || { echo "$code: expected one clear, got $n: $(_puts)"; return 1; }
+        _puts | grep -q -- '--max-time 12 ' || { echo "$code: not the detached sender's clear: $(_puts)"; return 1; }
+        grep -qx 'clear:pending' <(_file) || { echo "$code: no clear:pending left: [$(_file)]"; return 1; }
+        [[ -f "$SVC/mark" ]] || { echo "$code: the service lost the mark although the clear did not go through"; return 1; }
+        _reset_log
+        _codex_event Stop "$(_fixture main-stop)"
+        [ "$(_await_clears 40 1)" -eq 1 ] || { echo "$code: the next Stop sent no clear: $(cat "$URLS")"; return 1; }
+        _await_unlocked 20 || true
+        [[ ! -f "$SVC/mark" ]] || { echo "$code: the service still holds the mark after the Stop"; return 1; }
+        ! grep -qx 'clear:pending' <(_file) || { echo "$code: clear:pending outlived the Stop: [$(_file)]"; return 1; }
+    done
+    # 409: the Formation is busy; the detached sender asks once more, and no more.
+    _reset_log
+    _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')" FAKE_PUT_CODE=409
+    _await_clears 40 2 >/dev/null
+    _await_unlocked 20 || true
+    n="$(_n_puts)"
+    [ "$n" -eq 2 ] || { echo "409: expected the clear and one retry, got $n: $(_puts)"; return 1; }
+    grep -qx 'clear:pending' <(_file) || { echo "409: a clear still busy after the retry must stay pending: [$(_file)]"; return 1; }
 }
