@@ -165,6 +165,9 @@ _reset_log() { : > "$URLS"; : > "$BODIES"; }
 # session's helpers lock; _settle_lock waits only for the lock (cases where the mark must stay).
 _settle() { local i; for (( i = 0; i < 40; i++ )); do [[ -f "$SVC/mark" || -d "${HELPERS}.lock" ]] || return 0; sleep 1; done; return 0; }
 _settle_lock() { local i; for (( i = 0; i < 40; i++ )); do [[ -d "${HELPERS}.lock" ]] || return 0; sleep 1; done; return 0; }
+# A clear that does not go through leaves the mark, so wait for the clear's request itself (up to 40 s), then
+# for the lock to be free.
+_settle_put() { local i; for (( i = 0; i < 40; i++ )); do (( $(_n_puts) >= 1 )) && break; sleep 1; done; _settle_lock; }
 
 # The member spawns "tick_loop" and Codex starts it: the mark is set and the helpers file lists AGENT_A.
 _spawned_and_started() {
@@ -423,6 +426,7 @@ _pending_then_stop_clears() { # $1 what to report, $2 the interrupted agent (def
     # sent again.
     _spawned_and_started
     FAKE_PUT_CODE=400 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a refused clear: $(_puts)"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
     _pending_then_stop_clears "400"
@@ -449,7 +453,16 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     # 1. Inside the 15-second registration (at most 11 s left): no time for a second clear, so one PUT.
     _spawned_and_started
     FAKE_PUT_CODE=409 _codex_event PostToolUse "$(_fixture interrupt-post)"
-    [ "$(_n_puts)" -eq 1 ] || { echo "409 with the registration's time: helper PUTs: $(_puts)"; return 1; }
+    _settle_put
+    # #35032: on a loaded host the hook may hand the clear to the detached sender, which is not bound by the
+    # registration and so may send the 409 once more. The hook itself never retries: one PUT, or two only when
+    # both carry the sender's own 12-second limit (the hook's clear is at most 11 - 3 = 8).
+    local np; np="$(_n_puts)"
+    if [ "$np" -eq 2 ]; then
+        [[ "$(_max_times)" == *"PUT 12 PUT 12 " ]] || { echo "409 with the registration's time: the hook retried: [$(_max_times)] $(_puts)"; return 1; }
+    else
+        [ "$np" -eq 1 ] || { echo "409 with the registration's time: helper PUTs: $(_puts)"; return 1; }
+    fi
     _pending_then_stop_clears "409, no time to retry"
     # 2. The retry boundary, on the handler itself: 26 s is one second short of a 3-second read and two
     #    12-second clears (27), so one PUT; 27 s fits both, so the 409 is sent once more.
@@ -473,6 +486,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
 @test "IH12: the interrupt's clear answered 5xx: one PUT, clear:pending left, and the next Stop clears" {
     _spawned_and_started
     FAKE_PUT_CODE=503 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a 503 clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "503"
     _no_retry_with_time 503
@@ -483,6 +497,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     # only a later running false makes sure.
     _spawned_and_started
     FAKE_PUT_CODE=fail _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a failed clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "no answer"
     _no_retry_with_time fail
