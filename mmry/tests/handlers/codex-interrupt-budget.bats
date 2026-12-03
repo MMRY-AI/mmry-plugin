@@ -717,7 +717,8 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     [[ -f "$SVC/mark" ]] || { echo "setup: no mark for the second helper: $(cat "$URLS")"; return 1; }
     _reset_log
     _interrupt_hook_b FAKE_PUT_CODE=500
-    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "setup: the refused clear was not sent: $(cat "$URLS")"; return 1; }
+    # The early clear and the normal path's one (IB35), both refused.
+    [ "$(_await_clears 40 2)" -eq 2 ] || { echo "setup: the refused clears were not sent: $(cat "$URLS")"; return 1; }
     _await_unlocked 20 || true
     grep -qx 'clear:pending' <(_file) || { echo "setup: no clear:pending after a 500: [$(_file)]"; return 1; }
     _reset_log
@@ -765,10 +766,11 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
         grep -q '^45 505$' "$MIDF" || { echo "$code: setup: no member-id cache"; return 1; }
         _reset_log
         _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')" FAKE_PUT_CODE="$code"
-        _await_clears 40 1 >/dev/null
+        # The early clear (codex-hook.sh) gets the same answer first; the cached route then sends once (IB35).
+        _await_clears 40 2 >/dev/null
         _await_unlocked 20 || true
         n="$(_n_puts)"
-        [ "$n" -eq 1 ] || { echo "$code: expected one clear, got $n: $(_puts)"; return 1; }
+        [ "$n" -eq 2 ] || { echo "$code: expected the early clear and the cached route's one, got $n: $(_puts)"; return 1; }
         _puts | grep -q -- '--max-time 12 ' || { echo "$code: not the detached sender's clear: $(_puts)"; return 1; }
         grep -qx 'clear:pending' <(_file) || { echo "$code: no clear:pending left: [$(_file)]"; return 1; }
         [[ -f "$SVC/mark" ]] || { echo "$code: the service lost the mark although the clear did not go through"; return 1; }
@@ -779,13 +781,14 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
         [[ ! -f "$SVC/mark" ]] || { echo "$code: the service still holds the mark after the Stop"; return 1; }
         ! grep -qx 'clear:pending' <(_file) || { echo "$code: clear:pending outlived the Stop: [$(_file)]"; return 1; }
     done
-    # 409: the Formation is busy; the detached sender asks once more, and no more.
+    # 409: the Formation is busy; the early clear gets it once (no retry), then the detached sender asks once
+    # more, and no more.
     _reset_log
     _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')" FAKE_PUT_CODE=409
-    _await_clears 40 2 >/dev/null
+    _await_clears 40 3 >/dev/null
     _await_unlocked 20 || true
     n="$(_n_puts)"
-    [ "$n" -eq 2 ] || { echo "409: expected the clear and one retry, got $n: $(_puts)"; return 1; }
+    [ "$n" -eq 3 ] || { echo "409: expected the early clear, the clear and one retry, got $n: $(_puts)"; return 1; }
     grep -qx 'clear:pending' <(_file) || { echo "409: a clear still busy after the retry must stay pending: [$(_file)]"; return 1; }
 }
 
