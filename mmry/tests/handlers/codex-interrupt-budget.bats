@@ -42,6 +42,10 @@
 #        sender it starts before its idle check
 #   IB12 a detached send that fails (500) leaves clear:pending; the next Stop sends it first, before its idle
 #        check, exactly once
+#   IB14 a live holder of the helpers lock: the spawn's hook takes no lock, returns inside its registration, and
+#        records the name link (Seat D's F3: 21 s measured with the lock held)
+#   IB15 the same for SubagentStart: the hook returns at once and a deferred copy sets the mark once the lock is free
+#   IB16 the same for the interrupt: the hook returns at once and a deferred copy clears once the lock is free
 #   IB13 a live holder of the helpers lock: the Stop's first send does not wait for it and sends nothing, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -333,10 +337,16 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
 
-@test "IB9: two senders at once (the interrupt's and the Stop's): exactly one clear" {
+@test "IB9: two senders that overlap (the interrupt's and the Stop's): exactly one clear" {
+    # Red if: the lock does not serialise the senders (Seat D's F4: without the lock this must send twice). The
+    # first sender's clear takes 5 s to answer; the second starts while the first is inside it.
     _spawned_and_started
     _pending_only
-    _send & local p1=$!
+    ( printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex FAKE_PUT_DELAY=5 \
+        bash "$HH/formation-helper.sh" send >/dev/null 2>&1 ) & local p1=$!
+    local i
+    for (( i = 0; i < 60; i++ )); do (( $(_n_clears) >= 1 )) && break; sleep 1; done
+    (( $(_n_clears) >= 1 )) || { echo "setup: the first sender never sent: $(cat "$URLS")"; return 1; }
     _send & local p2=$!
     wait "$p1" "$p2" || true
     [ "$(_n_clears)" -eq 1 ] || { echo "clears sent: $(_n_clears): $(cat "$URLS")"; return 1; }
@@ -410,4 +420,53 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
     put_line="$(tr -d '\r' < "$URLS" | grep -nE '^PUT [^ ]*/helper ' | head -1 | cut -d: -f1)"
     idle_line="$(tr -d '\r' < "$URLS" | grep -nE '^GET [^ ]*/transmissions\?[^ ]*idle=1' | head -1 | cut -d: -f1)"
     [[ -z "$put_line" ]] || (( put_line > idle_line )) || { echo "the Stop's first send cleared while another held the lock: $(cat "$URLS")"; return 1; }
+}
+
+# A live holder of the session's helpers lock (a detached sender mid-clear, or a hook mid-change).
+_hold_lock() { mkdir "${HELPERS}.lock"; date +%s > "${HELPERS}.lock/at"; }
+_release_lock() { rm -f "${HELPERS}.lock/at"; rmdir "${HELPERS}.lock" 2>/dev/null || true; }
+_names_file() { tr -d '\r' < "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" 2>/dev/null || true; }
+
+@test "IB14: with the helpers lock held, the spawn's hook returns inside its registration and records the name link" {
+    # Red if: the spawn waits on the lock (Seat D's F3: 21 s, past the 15-second PostToolUse registration).
+    printf 'clear:pending\n' > "$HELPERS"
+    _hold_lock
+    local t0; t0=$(date +%s)
+    _codex_event PostToolUse "$(_fixture spawn-post)"
+    local took=$(( $(date +%s) - t0 ))
+    _release_lock
+    (( took < 15 )) || { echo "the spawn's hook took ${took}s with the lock held"; return 1; }
+    grep -qx 'spawn:tick_loop' <(_names_file) || { echo "no name link recorded: [$(_names_file)]"; return 1; }
+}
+
+@test "IB15: with the helpers lock held, SubagentStart returns at once and a deferred copy sets the mark when the lock frees" {
+    _codex_event PostToolUse "$(_fixture spawn-post)"
+    printf 'clear:pending\n' > "$HELPERS"
+    _hold_lock
+    local t0; t0=$(date +%s)
+    _codex_event SubagentStart "$(_fixture subagent-start)"
+    local took=$(( $(date +%s) - t0 ))
+    (( took < 15 )) || { _release_lock; echo "the start's hook took ${took}s with the lock held"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { _release_lock; echo "the mark was set while another held the lock"; return 1; }
+    _release_lock
+    local i
+    for (( i = 0; i < 60; i++ )); do [[ -f "$SVC/mark" ]] && break; sleep 1; done
+    _await_unlocked 30 || true
+    [[ -f "$SVC/mark" ]] || { echo "the deferred start never set the mark: $(cat "$URLS")"; return 1; }
+    [[ "$(_running)" == "$AGENT_A" ]] || { echo "the helper is not listed: [$(_file)]"; return 1; }
+}
+
+@test "IB16: with the helpers lock held, the interrupt's hook returns at once and a deferred copy clears when the lock frees" {
+    _spawned_and_started
+    _hold_lock
+    local t0; t0=$(date +%s)
+    _codex_event PostToolUse "$(_fixture interrupt-post)"
+    local took=$(( $(date +%s) - t0 ))
+    (( took < 15 )) || { _release_lock; echo "the interrupt's hook took ${took}s with the lock held"; return 1; }
+    [[ -f "$SVC/mark" ]] || { _release_lock; echo "the mark was cleared while another held the lock"; return 1; }
+    _release_lock
+    [ "$(_await_clears 60 1)" -eq 1 ] || { echo "the deferred interrupt never cleared: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
 }
