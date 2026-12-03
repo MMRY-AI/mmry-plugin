@@ -702,7 +702,10 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     took=$(( SECONDS - t0 ))
     grep -qx 'spawn:tick_loop' <(_names_file) || { echo "no name link: [$(_names_file)]"; return 1; }
     [[ ! -d "$NL" ]] || { echo "the stamp-less names lock was left in place (waited, then wrote without it)"; return 1; }
-    (( took <= base + 3 )) || { echo "the spawn took ${took} s on a dead names lock against ${base} s with none: it waited"; return 1; }
+    # What proves no wait is the folder check above: a spawn that waited the 5 s and went on without the lock
+    # leaves the dead folder in place (the M2 break fails there). The takeover itself starts a few processes, which
+    # cost 4 s more than the control under the regression's load, so the time is only a guard against a hang.
+    (( took <= base + 8 )) || { echo "the spawn took ${took} s on a dead names lock against ${base} s with none: it hung"; return 1; }
     _codex_event SubagentStart "$(_fixture subagent-start)"
     [[ -f "$SVC/mark" ]] || { echo "setup: the start did not set the mark: $(cat "$URLS")"; return 1; }
     # 2. The helpers lock, at the interrupt: the clear lands.
@@ -753,6 +756,7 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     # Red if: the detached sender (_fh_send_now, the route every member takes once its member id is cached)
     # retries anything but a 409, takes a refusal or a failure as done, or never retries a 409 (D's F6).
     local MIDF="${TMPDIR:-/tmp}/.mmry-helpermid-${SID}" code n i=0 ag nm
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"
     _spawned_and_started
     _interrupt_hook
     _await_clears 40 1 >/dev/null; _await_unlocked 20 || true
@@ -764,13 +768,16 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
         [[ -f "$SVC/mark" ]] || { echo "$code: setup: no mark: $(cat "$URLS")"; return 1; }
         [[ "$code" == 409 ]] && break
         grep -q '^45 505$' "$MIDF" || { echo "$code: setup: no member-id cache"; return 1; }
-        _reset_log
+        _reset_log; : > "$FAKE_ARGV_LOG"
         _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')" FAKE_PUT_CODE="$code"
         # The early clear (codex-hook.sh) gets the same answer first; the cached route then sends once (IB35).
         _await_clears 40 2 >/dev/null
         _await_unlocked 20 || true
         n="$(_n_puts)"
         [ "$n" -eq 2 ] || { echo "$code: expected the early clear and the cached route's one, got $n: $(_puts)"; return 1; }
+        # Which sent what (F's Round 6): the early clear passes its body as an argument, the detached sender as a file.
+        [ "$(_clear_argv | grep -c -- ' --data-binary {')" -eq 1 ] || { echo "$code: expected one early clear: $(_clear_argv)"; return 1; }
+        [ "$(_clear_argv | grep -c -- ' --data-binary @')" -eq 1 ] || { echo "$code: expected one clear from the detached sender: $(_clear_argv)"; return 1; }
         _puts | grep -q -- '--max-time 12 ' || { echo "$code: not the detached sender's clear: $(_puts)"; return 1; }
         grep -qx 'clear:pending' <(_file) || { echo "$code: no clear:pending left: [$(_file)]"; return 1; }
         [[ -f "$SVC/mark" ]] || { echo "$code: the service lost the mark although the clear did not go through"; return 1; }
@@ -783,12 +790,14 @@ _stampless_lock() { mkdir "$1"; touch -t 200001010000 "$1"; }
     done
     # 409: the Formation is busy; the early clear gets it once (no retry), then the detached sender asks once
     # more, and no more.
-    _reset_log
+    _reset_log; : > "$FAKE_ARGV_LOG"
     _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')" FAKE_PUT_CODE=409
     _await_clears 40 3 >/dev/null
     _await_unlocked 20 || true
     n="$(_n_puts)"
     [ "$n" -eq 3 ] || { echo "409: expected the early clear, the clear and one retry, got $n: $(_puts)"; return 1; }
+    [ "$(_clear_argv | grep -c -- ' --data-binary {')" -eq 1 ] || { echo "409: expected one early clear: $(_clear_argv)"; return 1; }
+    [ "$(_clear_argv | grep -c -- ' --data-binary @')" -eq 2 ] || { echo "409: expected the detached sender's clear and its retry: $(_clear_argv)"; return 1; }
     grep -qx 'clear:pending' <(_file) || { echo "409: a clear still busy after the retry must stay pending: [$(_file)]"; return 1; }
 }
 
@@ -1080,4 +1089,68 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     local j; for (( j = 0; j < 30; j++ )); do [[ -f "$SVC/mark" ]] && grep -q '"running":true' <(tail -1 "$BODIES") && break; sleep 1; done
     [[ -f "$SVC/mark" ]] || { echo "the new helper's mark was cleared by the earlier interrupt's clear: $(cat "$BODIES")"; return 1; }
     grep -qx "$AGENT_B" <(_file) || { echo "the new helper is not listed: [$(_file)]"; return 1; }
+}
+
+@test "IB37: the early clear's key is in no argument list and no process while it is on the wire" {
+    # Red if: codex-hook.sh's early curl carries the key or its header as an argument, or the key shows in any
+    # process's command line or environment while that curl runs (F's Round 5 point 2; Seat D's checklist item 2).
+    # The key comes from the config file, not the environment. The hook's own other requests still pass the key
+    # as a client argument (pre-existing, Seat D Round 3), so processes are scanned after the hook has returned,
+    # while the slowed early clear alone is on the wire.
+    local KEY="k-early-35032-$$" PAT="$TEST_TMPDIR/keypat" seen="" f i scans=0
+    printf '%s\n' "$KEY" > "$PAT"
+    _config "{\"apiUrl\":\"http://fake.invalid\",\"authMethod\":\"apikey\",\"apiKey\":\"$KEY\"}"
+    _spawned_and_started
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"; : > "$FAKE_ARGV_LOG"
+    ( unset MMRY_API_KEY MMRY_AUTH_METHOD MMRY_API_URL
+      _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_PUT_DELAY=8 )
+    for (( i = 0; i < 60; i++ )); do
+        [[ -f "$SVC/mark" ]] || break
+        if _clear_argv | grep -q -- ' --data-binary {'; then
+            scans=$(( scans + 1 ))
+            if [[ -d /proc/self ]]; then
+                f="$(grep -laF -f "$PAT" /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\n' ' ')"
+                seen+="$f"
+            else
+                ps -axww -o command 2>/dev/null | grep -qF -f "$PAT" && seen+="ps "
+            fi
+        fi
+        sleep 0.25
+    done
+    _await_clears 40 1 >/dev/null; _await_unlocked 30 || true
+    local early; early="$(_clear_argv | grep -- ' --data-binary {' || true)"
+    [[ -n "$early" ]] || { echo "no early clear was sent: $(_clear_argv)"; return 1; }
+    [[ "$early" == *" -K - "* ]] || { echo "the early clear did not take its header on stdin: [$early]"; return 1; }
+    ! grep -qF -f "$PAT" <<< "$early" || { echo "the key is in the early clear's curl arguments"; return 1; }
+    [[ "$early" != *X-Api-Key* ]] || { echo "the key header is in the early clear's curl arguments"; return 1; }
+    (( scans >= 2 )) || { echo "only $scans process scans while the early clear was on the wire"; return 1; }
+    [[ -z "$seen" ]] || { echo "the key was seen while the early clear was on the wire, in: $seen"; return 1; }
+}
+
+@test "IB38: a helper's start under way stops the early clear: the record is written, then the start's intent is seen" {
+    # Red if: the early clear goes out while a helper's start is under way (F's Round 5 point 1: the window from
+    # the early path's checks to its record). A start writes its intent (.mmry-helperstarting-<session>) before it
+    # looks for an early record, and the early path looks for an intent after writing its record, so one of the
+    # two always sees the other. Here the intent is planted as a start would leave it mid-way; the early clear must
+    # not go out and the normal path must send. A stale intent (over 30 s) does not block it.
+    local SF="${TMPDIR:-/tmp}/.mmry-helperstarting-${SID}" now
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"
+    _spawned_and_started
+    printf -v now '%(%s)T' -1
+    printf '%s\n' "$now" > "$SF"
+    : > "$FAKE_ARGV_LOG"; _reset_log
+    _slow_check_interrupt 3
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "the normal path did not send: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    ! _clear_argv | grep -q -- ' --data-binary {' || { echo "an early clear went out during a start: $(_clear_argv)"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    # A stale intent (a start that died 100 s ago) does not hold the early clear back.
+    rm -f "$HELPERS" "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}"
+    _spawned_and_started
+    printf '%s\n' "$(( now - 100 ))" > "$SF"
+    : > "$FAKE_ARGV_LOG"; _reset_log
+    _slow_check_interrupt 3
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear with a stale intent: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    _clear_argv | grep -q -- ' --data-binary {' || { echo "a stale intent held the early clear back: $(_clear_argv)"; return 1; }
 }

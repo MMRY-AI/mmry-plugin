@@ -73,9 +73,11 @@ for arg in "$@"; do
     prev="$arg"
 done
 printf '%s %s --max-time %s\n' "$method" "$url" "$maxt" >> "$FAKE_URL_LOG"
-if [[ -n "${FAKE_BODY_LOG:-}" && "$data" == @* && -f "${data#@}" ]]; then
-    { tr -d '\r\n' < "${data#@}"; printf '\n'; } >> "$FAKE_BODY_LOG"
-fi
+# The body: from a file (@path), or given as the argument itself (#35032: the early clear passes its body that
+# way, it holds no secret).
+body=""
+if [[ "$data" == @* && -f "${data#@}" ]]; then body="$(tr -d '\r\n' < "${data#@}")"; elif [[ -n "$data" ]]; then body="$data"; fi
+if [[ -n "${FAKE_BODY_LOG:-}" && -n "$body" ]]; then printf '%s\n' "$body" >> "$FAKE_BODY_LOG"; fi
 resp='{}'
 case "$method $url" in
     "GET "*/transmissions/sent*) resp='{"formationId":45,"member":true,"messages":[]}' ;;
@@ -88,9 +90,9 @@ code=200
 # #35033: "fail" is a request that never got an answer (curl exits non-zero, as on a timeout); nothing changes.
 [[ "$code" == "fail" ]] && exit 28
 # The mark changes only when the service accepted the call (2xx); a refused or busy call changes nothing.
-if [[ -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$code" == 2?? && "$data" == @* && -f "${data#@}" ]]; then
-    if grep -q '"running":true' "${data#@}"; then : > "$FAKE_STATE/mark"; fi
-    if grep -q '"running":false' "${data#@}"; then rm -f "$FAKE_STATE/mark"; fi
+if [[ -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$code" == 2?? && -n "$body" ]]; then
+    if [[ "$body" == *'"running":true'* ]]; then : > "$FAKE_STATE/mark"; fi
+    if [[ "$body" == *'"running":false'* ]]; then rm -f "$FAKE_STATE/mark"; fi
 fi
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
 printf '%s' "$code"
