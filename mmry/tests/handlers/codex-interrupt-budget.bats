@@ -46,6 +46,8 @@
 #        records the name link (Seat D's F3: 21 s measured with the lock held)
 #   IB15 the same for SubagentStart: the hook returns at once and a deferred copy sets the mark once the lock is free
 #   IB16 the same for the interrupt: the hook returns at once and a deferred copy clears once the lock is free
+#   IB17 the clear the hook cannot finish is sent from the helper already running (a forked subshell with the
+#        member id it holds), never by a new bash process
 #   IB13 a live holder of the helpers lock: the Stop's first send does not wait for it and sends nothing, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -471,4 +473,26 @@ _names_file() { tr -d '\r' < "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" 2>/dev/n
     _await_unlocked 30 || true
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+}
+
+@test "IB17: the clear the hook cannot finish is sent from the helper already running: no new bash, still after the hook" {
+    # Red if: the send path starts a new bash process (formation-helper.sh send), whose start and library load
+    # cost 8 to 14 s on a loaded Windows host (r1-35032-windows-A-r2.md). Lead 439: send from the helper that
+    # is already running, detached, with the member id it already holds.
+    local LOGBIN="$TEST_TMPDIR/log-bin" real_bash
+    mkdir -p "$LOGBIN"; real_bash="$(command -v bash)"
+    cat > "$LOGBIN/bash" <<SHIM
+#!/bin/sh
+printf '%s\n' "\$*" >> "$TEST_TMPDIR/bash-starts"
+exec "$real_bash" "\$@"
+SHIM
+    chmod +x "$LOGBIN/bash"
+    _spawned_and_started
+    : > "$TEST_TMPDIR/bash-starts"
+    _interrupt_hook PATH="$LOGBIN:$PATH" MMRY_CODEX_TOOL_SECS=6
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    ! grep -q 'formation-helper.sh send' "$TEST_TMPDIR/bash-starts" || { echo "the send path started a new bash: $(grep 'formation-helper.sh' "$TEST_TMPDIR/bash-starts")"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
