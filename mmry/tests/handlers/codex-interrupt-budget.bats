@@ -51,6 +51,8 @@
 #   IB18 the member-id cache: another Formation's entry leads to a roster read; a stale id refused (403) stays
 #        pending, and the next Stop clears this member and rewrites the cache
 #   IB19 no member-id cache: the subshell reads the roster, clears this member and writes the cache
+#   IB20 the spawn and interrupt hooks run the helper logic in the hook's own shell (a forked subshell that
+#        sources formation-helper.sh), never by starting a new bash for formation-helper.sh tool
 #   IB13 a live holder of the helpers lock: nothing in the Stop waits on it ahead of the idle check, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -560,4 +562,35 @@ _interrupt_hook_b() { _codex_event PostToolUse "$(_fixture interrupt-post | MSYS
     tr -d '\r' < "$URLS" | grep -qE '^GET [^ ]*/api/formations/45\?' || { echo "no roster read with no cache: $(cat "$URLS")"; return 1; }
     tr -d '\r' < "$URLS" | grep -q '^PUT [^ ]*/members/505/helper' || { echo "not cleared for 505: $(cat "$URLS")"; return 1; }
     [[ "$(tr -d '\r' < "$MIDF" 2>/dev/null)" == "45 505" ]] || { echo "cache not written: [$(cat "$MIDF" 2>/dev/null)]"; return 1; }
+}
+
+@test "IB20: the spawn and interrupt hooks decide and send in the hook's own shell: no new bash for formation-helper.sh tool" {
+    # Red if: formation-check.sh starts a new bash for formation-helper.sh tool on the spawn or the interrupt.
+    # On a loaded Windows host that start took 2.4 to 6.1 s and the helper's own start 3.5 to 9.6 s, which kept
+    # the interrupt's clear past 10 s of the hook's first line in 4 of 9 rounds (r1-35032-windows-A-r3.md).
+    # Lead 439: decide and send from formation-check.sh, which already runs with the client library loaded.
+    local LOGBIN="$TEST_TMPDIR/log-bin" real_bash
+    mkdir -p "$LOGBIN"; real_bash="$(command -v bash)"
+    cat > "$LOGBIN/bash" <<SHIM
+#!/bin/sh
+printf '%s\n' "\$*" >> "$TEST_TMPDIR/bash-starts"
+exec "$real_bash" "\$@"
+SHIM
+    chmod +x "$LOGBIN/bash"
+    : > "$TEST_TMPDIR/bash-starts"
+    _codex_event PostToolUse "$(_fixture spawn-post)" PATH="$LOGBIN:$PATH"
+    _codex_event SubagentStart "$(_fixture subagent-start)"
+    [[ "$(_running)" == "$AGENT_A" ]] || { echo "the spawn did not link the helper: [$(_file)]"; return 1; }
+    [[ -f "$SVC/mark" ]] || { echo "the start did not set the mark: $(cat "$URLS")"; return 1; }
+    ! grep -q 'formation-helper.sh tool' "$TEST_TMPDIR/bash-starts" || { echo "the spawn started a new bash: $(grep 'formation-helper.sh' "$TEST_TMPDIR/bash-starts")"; return 1; }
+    _reset_log
+    : > "$TEST_TMPDIR/bash-starts"
+    local launch; launch=$(date +%s)
+    _interrupt_hook PATH="$LOGBIN:$PATH"
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    ! grep -q 'formation-helper.sh' "$TEST_TMPDIR/bash-starts" || { echo "the interrupt started a new bash: $(grep 'formation-helper.sh' "$TEST_TMPDIR/bash-starts")"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+    _hook_inside_registration "$launch" "$HOOK_END"
 }
