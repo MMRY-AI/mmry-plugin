@@ -153,6 +153,23 @@ _db_missing() {
     [ "$status" -eq 1 ] || { echo "found: $output"; return 1; }
 }
 
+# #32459 req 3 / TC3: /mmry:database has its own top-level line with a one-line purpose. The coverage
+# check above cannot see that line go missing, because the subcommand lines also name /mmry:database.
+_db_command_line() { tr -d '\r' < "$1/commands/help.md" | grep -E '^- `/mmry:database[^`]*` [a-z][^.]{10,}\.'; }
+
+@test "help: lists /mmry:database on its own line with a one-line purpose (#32459)" {
+    run _db_command_line "$(_root)"
+    [ "$status" -eq 0 ] || { echo "no top-level /mmry:database line with a purpose"; return 1; }
+}
+
+@test "help: a help page missing the /mmry:database line is refused (#32459)" {
+    local root copy; root="$(_root)"
+    copy="$BATS_TEST_TMPDIR/plugin"; mkdir -p "$copy/commands"
+    tr -d '\r' < "$root/commands/help.md" | grep -vE '^- `/mmry:database[^`]*` ' > "$copy/commands/help.md"
+    run _db_command_line "$copy"
+    [ "$status" -ne 0 ] || { echo "still found: $output"; return 1; }
+}
+
 # #32459 req 1: no help text carries a Tips section. A "Tips" heading at any level, or any of the five
 # former tip titles, is refused in the Claude Code help, the Codex help skill and (below, with an API
 # checkout) the connector's help.
