@@ -893,7 +893,7 @@ _clear_argv() { tr -d '\r' < "$TEST_TMPDIR/argv" 2>/dev/null | grep -E '^PUT .*/
     done <<'CASES'
 client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake\"key"}
 client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake\\key"}
-client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake-key"}
+client|{"apiUrl":"http://fake.invalid","authMethod":"apikey","apiKey":"fake\u002dkey"}
 client|{"apiUrl":"http://fake.invalid","apiKey":"other-key","authMethod":"apikey","apiKey":"fake-key"}
 pending|{"apiUrl":"http://fake.invalid","authMethod":"bearer","apiKey":"fake-key"}
 pending|{"apiUrl":"http://fake.invalid","authMethod":"apikey"}
@@ -908,7 +908,7 @@ CASES
         _await_unlocked 20 || true
         { printf '45\n'; printf 'http://fake.invalid/api/formations/45/members/505/helper -o /tmp/x\n'; sed -n 3p "$CLEARF"; } > "$CLEARF.new" && mv "$CLEARF.new" "$CLEARF"
         _reset_log; : > "$FAKE_ARGV_LOG"
-        _interrupt_hook
+        _codex_event PostToolUse "$(_fixture interrupt-post | MSYS_NO_PATHCONV=1 "$JQ" -c --arg t "$nm" '.tool_input.target = $t')"
         _await_clears 20 1 >/dev/null; _await_unlocked 20 || true
         ! _clear_argv | grep -q -- ' -K - ' || { echo "a cached address with a space was used: $(_clear_argv)"; return 1; }
         [[ ! -f "$SVC/mark" ]] || { echo "the client did not send the clear after the refused address"; return 1; }
@@ -918,30 +918,36 @@ CASES
 @test "IB30: the key is in no process's arguments or environment while the helper's own clear is on the wire" {
     # Red if: the key reaches any command line (curl's, or another program's) or a child's environment while the
     # clear runs (Seat D's checklist item 2), seen in a slowed answer. The key comes from the config file here,
-    # not the environment, so any copy found was put there by the sender.
-    local KEY="k-secret-35032-$$" seen="" f PAT="$TEST_TMPDIR/keypat"
+    # not the environment. The hook's own other requests (its message check, through the client) still pass the
+    # key as a curl argument, the pre-existing issue Seat D noted in Round 3; so the processes are scanned only
+    # after the hook has returned, while the detached clear alone is on the wire, and only the clear's own curl
+    # arguments are checked.
+    local KEY="k-secret-35032-$$" seen="" f PAT="$TEST_TMPDIR/keypat" i scans=0
     # The key is matched from a file, so no grep carries it in its own arguments.
     printf '%s\n' "$KEY" > "$PAT"
     _config "{\"apiUrl\":\"http://fake.invalid\",\"authMethod\":\"apikey\",\"apiKey\":\"$KEY\"}"
     _spawned_and_started
     export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"; : > "$FAKE_ARGV_LOG"
     ( unset MMRY_API_KEY MMRY_AUTH_METHOD MMRY_API_URL
-      _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_PUT_DELAY=4 ) &
-    local bg=$! i
-    for (( i = 0; i < 30; i++ )); do
-        sleep 0.5
-        if [[ -d /proc/self ]]; then
-            for f in /proc/[0-9]*/cmdline /proc/[0-9]*/environ; do
-                grep -qaF -f "$PAT" "$f" 2>/dev/null && seen+="$f "
-            done
-        else
-            ps -axww -o command 2>/dev/null | grep -qF -f "$PAT" && seen+="ps "
+      _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_PUT_DELAY=6 )
+    for (( i = 0; i < 60; i++ )); do
+        [[ -f "$SVC/mark" ]] || break
+        if _clear_argv | grep -q .; then
+            scans=$(( scans + 1 ))
+            if [[ -d /proc/self ]]; then
+                # One grep over every process's arguments and environment (a grep per file took longer than the
+                # clear itself); the list is expanded before that grep starts, so it is not in it.
+                f="$(grep -laF -f "$PAT" /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | tr '\n' ' ')"
+                seen+="$f"
+            else
+                ps -axww -o command 2>/dev/null | grep -qF -f "$PAT" && seen+="ps "
+            fi
         fi
-        _clear_argv | grep -q . && break
+        sleep 0.25
     done
-    wait "$bg"
     _await_clears 40 1 >/dev/null; _await_unlocked 20 || true
     _clear_argv | grep -q -- ' -K - ' || { echo "the clear was not sent by the helper's own curl: $(_clear_argv)"; return 1; }
-    ! grep -qF -f "$PAT" "$FAKE_ARGV_LOG" || { echo "the key is in curl's arguments"; return 1; }
-    [[ -z "$seen" ]] || { echo "the key was seen in: $seen"; return 1; }
+    ! _clear_argv | grep -qF -f "$PAT" || { echo "the key is in the clear's curl arguments"; return 1; }
+    (( scans >= 2 )) || { echo "only $scans process scans while the clear was on the wire: the check saw too little"; return 1; }
+    [[ -z "$seen" ]] || { echo "the key was seen while the clear was on the wire, in: $seen"; return 1; }
 }

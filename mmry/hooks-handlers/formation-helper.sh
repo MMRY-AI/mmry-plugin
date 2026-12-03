@@ -310,6 +310,99 @@ _fh_write() {
 # the clear is answered. So nothing can list a helper between that write and the send (a start or interrupt that
 # arrives meanwhile waits up to 3 s, then defers itself, and runs after the clear).
 _fh_mid_file="${TMPDIR:-/tmp}/.mmry-helpermid-${sid}"
+# THE CLEAR'S OWN SENDER (#35032, lead 439; Seat D's Round 4 checklist). R1 run 5 (7ee92ed): loading the client
+# library in the detached child, and its config parse with jq, put 6 to 11 s between the helper's start and its
+# send on a loaded Windows host. So every roster read that caches the member id also caches the clear's
+# address and body (.mmry-helperclear-<session>: the Formation, the address, the body, written with umask 077;
+# no key), and the child sends that clear with one curl and nothing else:
+# - THE KEY IS READ AT SEND TIME, from the environment as the client reads it, or else from the same config
+#   file the client would read, by a plain bash read with no eval and no jq. The reader takes exactly one
+#   apiKey made only of [A-Za-z0-9._~+/=-], and refuses anything else (an escaped quote or backslash, a JSON
+#   escape, two apiKey fields, an auth method other than apikey, no key); a refused config goes the client's
+#   way, whose jq reader is exact, so a clear is never sent on a guess and never lost. Nothing new holds the key.
+# - THE KEY NEVER REACHES AN ARGUMENT LIST: the header goes to curl on its stdin as a config ("-K -"), written
+#   by printf, a builtin, so no process carries it; curl's output goes nowhere and it runs with no -v.
+# - THE SAME REQUEST AND RULES AS THE CLIENT'S: PUT to this session's own member with the sessionId in the body
+#   (the server's own-member rule still answers anybody else 403), the same session header, a 12 s limit, a
+#   409 asked once more, clear:pending dropped only on a 2xx. A 403 or 404 drops both caches, so the next send
+#   reads the roster again. The cached address must agree with the member-id cache and this Formation, and be
+#   a plain http(s) address with no space or quote; otherwise the client's route sends.
+_fh_clear_file="${TMPDIR:-/tmp}/.mmry-helperclear-${sid}"
+_fh_cache_member() { # $1 formation, $2 member: the member-id cache and the clear's own cache
+    ( umask 077; printf '%s %s\n' "$1" "$2" > "$_fh_mid_file" ) 2>/dev/null || true
+    local url="${MMRY_API_URL:-}/api/formations/$1/members/$2/helper"
+    if [[ "$url" =~ ^https?://[A-Za-z0-9.:_-]+(/[A-Za-z0-9._~-]+)*/api/formations/[0-9]+/members/[0-9]+/helper$ ]]; then
+        ( umask 077; printf '%s\n%s\n%s\n' "$1" "$url" "{\"sessionId\":\"${sid}\",\"running\":false}" > "$_fh_clear_file" ) 2>/dev/null || true
+    else
+        rm -f "$_fh_clear_file" 2>/dev/null || true
+    fi
+}
+_fh_key_v() { # the API key into _fh_key, read as the client reads it, or 1 when it cannot be read exactly
+    _fh_key=""
+    local f="" s="" rest="" method="${MMRY_AUTH_METHOD:-}" key="${MMRY_API_KEY:-}"
+    # A bounded count like {1,512} is past some regex libraries' limit of 255 (Git for Windows refuses it), so
+    # the length is checked on its own below.
+    local kre='[A-Za-z0-9._~+/=-]+'
+    # The file mmry_load_config would read, in its order. The environment wins over it, field by field.
+    if [[ -n "${MMRY_CONFIG_FILE:-}" && -f "$MMRY_CONFIG_FILE" ]]; then f="$MMRY_CONFIG_FILE"
+    elif [[ -n "${CLAUDE_PLUGIN_ROOT:-}" && -f "${CLAUDE_PLUGIN_ROOT}/mmry-config.json" ]]; then f="${CLAUDE_PLUGIN_ROOT}/mmry-config.json"
+    elif [[ "${MMRY_HOST:-}" != "codex" && -f "${HOME}/.claude/mmry-config.json" ]]; then f="${HOME}/.claude/mmry-config.json"
+    fi
+    if [[ -n "$f" ]]; then
+        IFS= read -r -d '' s < "$f" || true
+    fi
+    if [[ -z "$method" && "$s" == *'"authMethod"'* ]]; then
+        rest="${s#*\"authMethod\"}"
+        [[ "$rest" != *'"authMethod"'* && "$rest" =~ ^[[:space:]]*:[[:space:]]*\"([a-z]{1,32})\" ]] || return 1
+        method="${BASH_REMATCH[1]}"
+    fi
+    [[ -z "$method" || "$method" == "apikey" ]] || return 1
+    if [[ -z "$key" ]]; then
+        rest="${s#*\"apiKey\"}"
+        [[ "$rest" != "$s" && "$rest" != *'"apiKey"'* ]] || return 1
+        [[ "$rest" =~ ^[[:space:]]*:[[:space:]]*\"(${kre})\" ]] || return 1
+        key="${BASH_REMATCH[1]}"
+    fi
+    [[ "$key" =~ ^${kre}$ ]] && (( ${#key} <= 512 )) || return 1
+    _fh_key="$key"
+    return 0
+}
+_fh_send_fast() { # 0: sent, whatever the answer; 1: not possible here, and the client's route sends
+    local c_fid="" c_mid="" k_fid="" url="" body="" sh="" s="" code="000" try bodyf
+    [[ -f "$_fh_clear_file" && -f "$_fh_mid_file" ]] || return 1
+    read -r c_fid c_mid < "$_fh_mid_file" || true
+    { IFS= read -r k_fid || true; IFS= read -r url || true; IFS= read -r body || true; } < "$_fh_clear_file"
+    [[ "$c_fid" == "$fid" && "$k_fid" == "$fid" && "$c_mid" =~ ^[0-9]+$ ]] || return 1
+    [[ "$url" =~ ^https?://[A-Za-z0-9.:_-]+(/[A-Za-z0-9._~-]+)*/api/formations/${fid}/members/${c_mid}/helper$ ]] || return 1
+    [[ "$body" == "{\"sessionId\":\"${sid}\",\"running\":false}" ]] || return 1
+    command -v curl >/dev/null 2>&1 || return 1
+    _fh_key_v || return 1
+    # The session header the client sends (_mmry_session_header_v), from the same variables.
+    if [[ "${MMRY_HOST:-}" == "codex" && -n "${CODEX_SESSION_ID:-}" ]]; then s="$CODEX_SESSION_ID"
+    elif [[ -n "${CLAUDE_SESSION_ID:-}" ]]; then s="$CLAUDE_SESSION_ID"
+    elif [[ -n "${CLAUDE_CODE_SESSION_ID:-}" ]]; then s="$CLAUDE_CODE_SESSION_ID"
+    elif [[ -n "${CODEX_SESSION_ID:-}" ]]; then s="$CODEX_SESSION_ID"
+    fi
+    [[ "$s" =~ ^[A-Za-z0-9._-]{1,128}$ ]] && sh="X-MMRY-Session: ${s}"
+    bodyf="${TMPDIR:-/tmp}/.mmry-helperbody-${sid}-${BASHPID:-$$}-${RANDOM}"
+    ( umask 077; printf '%s' "$body" > "$bodyf" ) 2>/dev/null || { _fh_key=""; return 1; }
+    for try in 1 2; do
+        code="$( { printf 'header = "X-Api-Key: %s"\n' "$_fh_key"
+                   if [[ -n "$sh" ]]; then printf 'header = "%s"\n' "$sh"; fi; } \
+                 | curl -s -o /dev/null -w '%{http_code}' --connect-timeout 3 --max-time 12 -X PUT -K - \
+                     -H "Content-Type: application/json; charset=utf-8" --data-binary "@${bodyf}" "$url" 2>/dev/null )" \
+            || code="000"
+        [[ "$code" == "409" && "$try" == 1 ]] || break
+    done
+    rm -f "$bodyf" 2>/dev/null || true
+    _fh_key=""
+    MMRY_HTTP_CODE="$code"
+    case "$code" in
+        2??) pending=""; _fh_write ;;
+        403|404) rm -f "$_fh_mid_file" "$_fh_clear_file" 2>/dev/null || true ;;
+    esac
+    return 0
+}
 _fh_send_later() {
     (
         trap '_fh_unlock' EXIT
@@ -320,6 +413,7 @@ _fh_send_later() {
 }
 _fh_send_now() {
     [[ -n "$pending" && ${#known[@]} -eq 0 ]] || return 0
+    _fh_send_fast && return 0
     if ! declare -F mmry_set_formation_member_helper >/dev/null 2>&1; then
         [[ -f "${HANDLER_DIR}/mmry-client.sh" ]] || return 0
         # shellcheck source=/dev/null
@@ -341,7 +435,7 @@ _fh_send_now() {
             # No live entry, or a lead: nothing the server holds for this session.
             pending=""; _fh_write; return 0
         fi
-        ( umask 077; printf '%s %s\n' "$fid" "$smid" > "$_fh_mid_file" ) 2>/dev/null || true
+        _fh_cache_member "$fid" "$smid"
     fi
     # Not bound by the hook's clock: the full limit, and a busy Formation (409) is asked once more.
     MMRY_HTTP_CONNECT_TIMEOUT=3 MMRY_HTTP_MAX_TIME=12 MMRY_RETRY_AFTER_MAX=0
@@ -620,7 +714,7 @@ if [[ "$(printf '%s' "$role" | tr '[:upper:]' '[:lower:]')" == "lead" ]]; then
     known=(); pending=""; _fh_write; exit 0
 fi
 # #35032 round 3: this session's member id, for a later clear sent from a hook with no time for a roster read.
-( umask 077; printf '%s %s\n' "$fid" "$mid" > "$_fh_mid_file" ) 2>/dev/null || true
+_fh_cache_member "$fid" "$mid"
 
 # #35032: the interrupt's clear is limited again to what is left of its deadline now, after the roster read.
 # Under 3 seconds it is not started here: it stays pending (written above) and the detached sender sends it.
