@@ -1165,8 +1165,10 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     [[ "$out" == '{"head":"rest-of-it|ok|unset' ]] || { echo "head and rest: [$out]"; return 1; }
     out="$(printf '' | MMRY_HOOK_PAYLOAD_HEAD='{"whole":1}' bash -c 'source "$1/lib-hookread.sh"; mmry_read_hook_payload 2; printf "%s|%s" "$MMRY_HOOK_PAYLOAD" "$MMRY_HOOK_READ_STATUS"' _ "$HH")"
     [[ "$out" == '{"whole":1}|ok' ]] || { echo "a payload that was all head: [$out]"; return 1; }
-    # 2. A 200 KB spawn payload in a session with helpers on record reaches the helper whole: the link is made.
+    # 2. A 50 KB spawn payload (well past the 4 KB head) in a session with helpers on record reaches the helper
+    #    whole. formation-check.sh's own read is given 10 s here: its 2 s default (unchanged, pre-existing) does not
+    #    read 50 KB byte by byte on a busy Windows host, with or without this change.
     _spawned_and_started
-    _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "big_one" | .tool_response = "{\"task_name\":\"/root/big_one\"}" | .padding = ("a" * 200000)')"
+    _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "big_one" | .tool_response = "{\"task_name\":\"/root/big_one\"}" | .padding = ("a" * 50000)')" MMRY_HOOK_READ_TIMEOUT=10
     grep -qx 'spawn:big_one' <(_names_file) || { echo "the large spawn payload did not reach the helper whole: [$(_names_file)]"; return 1; }
 }

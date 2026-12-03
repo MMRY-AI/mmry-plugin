@@ -67,6 +67,12 @@ set -euo pipefail
 # Sets MMRY_HOOK_PAYLOAD and MMRY_HOOK_READ_STATUS. See the return-code table above.
 mmry_read_hook_payload() {
     local budget="${1:-${MMRY_HOOK_READ_TIMEOUT:-2}}"
+    # THE HEAD ALREADY READ (#35032, F's Round 5 point 3). codex-hook.sh reads the first 4 KB of a Codex payload
+    # itself (for the early clear) and hands it over in MMRY_HOOK_PAYLOAD_HEAD; this shell's stdin is the same
+    # stream, at the point it stopped. The head goes first, joined exactly, and leaves the environment at once, so
+    # no child of this shell takes it for its own payload.
+    local head="${MMRY_HOOK_PAYLOAD_HEAD:-}"
+    unset MMRY_HOOK_PAYLOAD_HEAD
 
     MMRY_HOOK_PAYLOAD=""
     MMRY_HOOK_READ_STATUS="notty"
@@ -138,6 +144,12 @@ ${line}"
         break
     done
 
+    if [ -n "$head" ]; then
+        MMRY_HOOK_PAYLOAD="${head}${MMRY_HOOK_PAYLOAD}"
+        # As the line reader does: no trailing newline (a head that was the whole payload may end in one).
+        MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD%
+}"
+    fi
     if [ "$timed_out" -eq 1 ]; then
         MMRY_HOOK_READ_STATUS="timeout"
         return 3

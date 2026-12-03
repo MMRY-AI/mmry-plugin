@@ -644,17 +644,18 @@ case "$HANDLER_NAME" in
         elif [[ "$HANDLER_NAME" == formation-check && ! -t 0 && -f "${HANDLER_DIR}/lib-helper-clear.sh" ]] \
              && _mmry_early_any_helpers; then
             # THE EARLY CLEAR (#35032, lead 439; lib-helper-clear.sh). A session with helpers on record: read the
-            # payload here (as the Stop pair does), send an interrupt's clear at once when every condition holds,
-            # and hand formation-check.sh the same payload. Anything else goes on exactly as before.
+            # payload's HEAD here, at most 4096 characters (bash's read goes byte by byte, about 2.8 s for a 500 KB
+            # tool payload on a loaded Windows host, so the whole of it is read once, by formation-check.sh, as
+            # before; F's Round 5 point 3). An interrupt's payload (about 600 bytes) fits in the head whole, and only
+            # a payload read whole may be sent early. formation-check.sh gets the head in MMRY_HOOK_PAYLOAD_HEAD and
+            # reads the rest of the same stdin; lib-hookread.sh joins them and drops the variable.
             _mmry_ep=""
-            IFS= read -r -d '' -t 5 _mmry_ep || true
-            if [[ "$_mmry_ep" == *'"collaborationinterrupt_agent"'* ]]; then
+            IFS= read -r -d '' -n 4096 -t 5 _mmry_ep || true
+            if (( ${#_mmry_ep} < 4096 )) && [[ "$_mmry_ep" == *'"collaborationinterrupt_agent"'* ]]; then
                 # shellcheck source=/dev/null
                 source "${HANDLER_DIR}/lib-helper-clear.sh" 2>/dev/null && mmry_helper_early_clear "$_mmry_ep" || true
             fi
-            bash "$TARGET" "$@" <<_MMRY_EARLY_PAYLOAD_
-$_mmry_ep
-_MMRY_EARLY_PAYLOAD_
+            MMRY_HOOK_PAYLOAD_HEAD="$_mmry_ep" bash "$TARGET" "$@"
         else
             bash "$TARGET" "$@"
         fi
