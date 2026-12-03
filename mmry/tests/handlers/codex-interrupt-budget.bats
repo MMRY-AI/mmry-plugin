@@ -53,6 +53,8 @@
 #   IB19 no member-id cache: the subshell reads the roster, clears this member and writes the cache
 #   IB20 the spawn and interrupt hooks run the helper logic in the hook's own shell (a forked subshell that
 #        sources formation-helper.sh), never by starting a new bash for formation-helper.sh tool
+#   IB21 the spawn's name link waits for the names-file lock (no read-modify-write while another holds it)
+#   IB22 a spawn and its SubagentStart fired at once always link (six pairs)
 #   IB13 a live holder of the helpers lock: nothing in the Stop waits on it ahead of the idle check, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -593,4 +595,34 @@ SHIM
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
     _hook_inside_registration "$launch" "$HOOK_END"
+}
+
+@test "IB21: the spawn's name link waits for the names-file lock, then is written: no read-modify-write while another holds it" {
+    # Red if: the spawn writes the names file while another hook holds its lock. R1 run 4 round 7 (9aac7fc): the
+    # spawn's PostToolUse and the SubagentStart fired together, their read-modify-writes raced, the link for
+    # busy_w9_7 was lost, and the interrupt then named no helper (r1-35032-windows-A-r4.md). Lead 439: in 35032.
+    local NL="${TMPDIR:-/tmp}/.mmry-helpernames-${SID}.lock"
+    mkdir "$NL"; date +%s > "$NL/at"
+    ( _codex_event PostToolUse "$(_fixture spawn-post)" ) &
+    local bg=$!
+    sleep 2
+    ! grep -q 'tick_loop' <(_names_file) || { rm -f "$NL/at"; rmdir "$NL"; wait "$bg"; echo "the spawn wrote while the lock was held: [$(_names_file)]"; return 1; }
+    rm -f "$NL/at"; rmdir "$NL"
+    wait "$bg"
+    grep -qx 'spawn:tick_loop' <(_names_file) || { echo "no name link once the lock was free: [$(_names_file)]"; return 1; }
+    [[ ! -d "$NL" ]] || { echo "the names-file lock was left behind"; return 1; }
+}
+
+@test "IB22: a spawn and its SubagentStart fired at the same moment always link: six pairs, six task links, nothing left waiting" {
+    # Red if: a link is lost when the two hooks run at once (the race IB21 pins down deterministically).
+    local i a
+    for i in 1 2 3 4 5 6; do
+        a="01a23406-a0b1-7c22-8d33-3503220000$(printf %02d "$i")"
+        _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c --arg n "race_$i" '.tool_input.task_name = $n | .tool_response = ("{\"task_name\":\"/root/" + $n + "\"}")')" &
+        _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$a" '.agent_id = $a')" &
+        wait
+        _await_unlocked 20 || true
+        grep -qx "task:${a}:race_$i" <(_names_file) || { echo "pair $i lost its link: [$(_names_file)]"; return 1; }
+    done
+    ! grep -qE '^(spawn|await):' <(_names_file) || { echo "entries left waiting: [$(_names_file)]"; return 1; }
 }
