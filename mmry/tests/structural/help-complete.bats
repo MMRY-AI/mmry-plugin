@@ -177,12 +177,15 @@ TIP_TITLES=("You don't need to memorize this" "Foundation memories are your iden
 
 # Print every Tips heading and former tip title found in the files given. Empty output means none.
 _tips_found() {
-    local f t
+    local f t name
     for f in "$@"; do
         [ -f "$f" ] || { echo "missing file $f"; continue; }
-        tr -d '\r' < "$f" | grep -inE '^#+[[:space:]]*tips[[:space:]]*$' | sed "s#^#${f##*/}: heading #"
+        # The file name is taken first: a ${f##*/} inside the sed program puts a } there, which the
+        # macOS sed refuses (bash32-portability).
+        name="${f##*/}"
+        tr -d '\r' < "$f" | grep -inE '^#+[[:space:]]*tips[[:space:]]*$' | sed "s#^#${name}: heading #"
         for t in "${TIP_TITLES[@]}"; do
-            tr -d '\r' < "$f" | grep -Fq -- "$t" && echo "${f##*/}: tip \"$t\""
+            tr -d '\r' < "$f" | grep -Fq -- "$t" && echo "${name}: tip \"$t\""
         done
     done
     return 0
