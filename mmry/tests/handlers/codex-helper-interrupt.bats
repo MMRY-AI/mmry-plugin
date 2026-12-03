@@ -227,6 +227,7 @@ _spawned_and_started() {
     [[ -f "$SVC/mark" ]] || { echo "the mark was cleared while build_docs runs"; return 1; }
     # Then build_docs is interrupted too: now the mark is cleared.
     _codex_event PostToolUse "$(_interrupt build_docs)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "build_docs still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs after the last interrupt: $(_puts)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
