@@ -112,29 +112,35 @@ mmry_resolve_jq >/dev/null 2>&1 || exit 0
 _fh_id_re='^[A-Za-z0-9._-]{1,128}$'
 # session id, agent id, and the number of helpers the payload shows running (background_tasks entries
 # whose status is running and whose type is subagent or absent; 0 when the field is absent or empty).
-parsed="$("$MMRY_JQ" -r '[(.session_id // "" | tostring), (.agent_id // "" | tostring),
-    ((.background_tasks // []) | if type == "array" then [.[] | select(type == "object"
-        and ((.status // "") | tostring) == "running" and (((.type // "subagent") | tostring) == "subagent"))] | length else 0 end | tostring)]
-    | map(gsub("[\u001f\r\n]"; " ")) | join("\u001f")' <<< "$payload" 2>/dev/null || true)"
-parsed="${parsed//$'\r'/}"
-[[ "$parsed" == *$'\037'* ]] || exit 0
-IFS=$'\037' read -r payload_sid agent running_helpers <<< "$parsed" || true
-[[ "$running_helpers" =~ ^[0-9]+$ ]] || running_helpers=0
 if [[ "$action" == "tool" ]]; then
-    # The member's own call only: a helper's payload carries its agent_id.
-    [[ -z "$agent" ]] || exit 0
-    # tool_name; the spawn's task name or the interrupt's target (tool_input); the task name in the spawn's
-    # tool_response, "-" when there is no response at all. tool_input and tool_response may arrive as JSON
-    # text (measured: tool_response does).
-    _fh_tool="$("$MMRY_JQ" -r 'def obj: if type == "string" then (try fromjson catch null) else . end;
-        [(.tool_name // "" | tostring),
+    # #35032 (a), lead 439: ONE jq for the tool action. Each process start cost about a second on a loaded
+    # Windows host (r1-35032-windows-A-r4.md), so the session, the agent and the tool's own fields are read
+    # together: tool_name; the spawn's task name or the interrupt's target (tool_input); the task name in the
+    # spawn's tool_response, "-" when there is no response at all. tool_input and tool_response may arrive as
+    # JSON text (measured: tool_response does). A tool call carries no background_tasks count: 0.
+    parsed="$("$MMRY_JQ" -r 'def obj: if type == "string" then (try fromjson catch null) else . end;
+        [(.session_id // "" | tostring), (.agent_id // "" | tostring), "0",
+         (.tool_name // "" | tostring),
          ((.tool_input | obj) as $i | if ($i | type) == "object" then ($i.task_name // $i.target // "" | tostring) else "" end),
          (.tool_response as $raw | ($raw | obj) as $r
             | if $raw == null then "-" elif ($r | type) == "object" then ($r.task_name // "" | tostring) else "" end)]
         | map(gsub("[\u001f\r\n]"; " ")) | join("\u001f")' <<< "$payload" 2>/dev/null || true)"
-    _fh_tool="${_fh_tool//$'\r'/}"
-    [[ "$_fh_tool" == *$'\037'* ]] || exit 0
-    IFS=$'\037' read -r tool_name tool_arg tool_resp <<< "$_fh_tool" || true
+    parsed="${parsed//$'\r'/}"
+    [[ "$parsed" == *$'\037'*$'\037'*$'\037'* ]] || exit 0
+    IFS=$'\037' read -r payload_sid agent running_helpers tool_name tool_arg tool_resp <<< "$parsed" || true
+else
+    parsed="$("$MMRY_JQ" -r '[(.session_id // "" | tostring), (.agent_id // "" | tostring),
+        ((.background_tasks // []) | if type == "array" then [.[] | select(type == "object"
+            and ((.status // "") | tostring) == "running" and (((.type // "subagent") | tostring) == "subagent"))] | length else 0 end | tostring)]
+        | map(gsub("[\u001f\r\n]"; " ")) | join("\u001f")' <<< "$payload" 2>/dev/null || true)"
+    parsed="${parsed//$'\r'/}"
+    [[ "$parsed" == *$'\037'* ]] || exit 0
+    IFS=$'\037' read -r payload_sid agent running_helpers <<< "$parsed" || true
+fi
+[[ "$running_helpers" =~ ^[0-9]+$ ]] || running_helpers=0
+if [[ "$action" == "tool" ]]; then
+    # The member's own call only: a helper's payload carries its agent_id.
+    [[ -z "$agent" ]] || exit 0
     case "$tool_name" in
         collaborationspawn_agent)
             # The name the spawn answered with; the one asked for only when there is no answer at all. An
@@ -406,6 +412,13 @@ if [[ "$action" == "tool" ]]; then
     # before the answer still leaves the member's next Stop to clear the mark.
     pending=1; _fh_write
     running=false
+    # #35032 (a), lead 439: DECIDED FROM THE CACHE. When the member-id cache names this Formation (written only
+    # after a roster read found this session's own live, non-lead entry), the clear goes at once to the detached
+    # sender, which keeps the lock, reads the cache and sends; this hook loads no client and no config and reads
+    # no roster before the fork. Without the cache, or with one for another Formation, the hook goes on as before.
+    _c_fid=""; _c_mid=""
+    [[ -f "$_fh_mid_file" ]] && { read -r _c_fid _c_mid < "$_fh_mid_file" || true; }
+    if [[ "$_c_fid" == "$fid" && "$_c_mid" =~ ^[0-9]+$ ]]; then _fh_send_later; exit 0; fi
 elif [[ "$action" == "start" ]]; then
     if _fh_has "$agent" || _fh_tried "$agent"; then exit 0; fi
     # Codex only: link this agent to its spawn's task name. Claude Code has no spawn entry to pair with.

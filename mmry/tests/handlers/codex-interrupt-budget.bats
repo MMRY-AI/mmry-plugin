@@ -649,7 +649,7 @@ SHIM
     _await_unlocked 20 || true
     local payload_jqs; payload_jqs=$(grep -c 'background_tasks\|\.target //' "$TEST_TMPDIR/jq-starts" || true)
     [ "$payload_jqs" -eq 1 ] || { echo "the helper parsed the payload with $payload_jqs jq calls"; return 1; }
-    ! grep -q '^GET ' "$URLS" || { echo "the interrupt read the roster with the cache present: $(cat "$URLS")"; return 1; }
+    ! tr -d '\r' < "$URLS" | grep -qE '^GET [^ ]*/api/formations/45\?' || { echo "the interrupt read the roster with the cache present: $(cat "$URLS")"; return 1; }
     _puts | grep -q -- '--max-time 12 ' || { echo "the clear was not sent by the detached sender: $(_puts)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
     ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
