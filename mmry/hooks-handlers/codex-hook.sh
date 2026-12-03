@@ -649,9 +649,11 @@ case "$HANDLER_NAME" in
             # before; F's Round 5 point 3). An interrupt's payload (about 600 bytes) fits in the head whole, and only
             # a payload read whole may be sent early. formation-check.sh gets the head in MMRY_HOOK_PAYLOAD_HEAD and
             # reads the rest of the same stdin; lib-hookread.sh joins them and drops the variable.
-            _mmry_ep=""
-            IFS= read -r -d '' -n 4096 -t 5 _mmry_ep || true
-            if (( ${#_mmry_ep} < 4096 )) && [[ "$_mmry_ep" == *'"collaborationinterrupt_agent"'* ]]; then
+            # Only a read that ended at the payload's end (status 1) has the whole of it: 0 is a full 4096, and over
+            # 128 is the 5 s timeout, whose head can look complete and is not (F's Round 8 point 1).
+            _mmry_ep=""; _mmry_rc=0
+            IFS= read -r -d '' -n 4096 -t 5 _mmry_ep || _mmry_rc=$?
+            if (( _mmry_rc == 1 )) && [[ "$_mmry_ep" == *'"collaborationinterrupt_agent"'* ]]; then
                 # shellcheck source=/dev/null
                 source "${HANDLER_DIR}/lib-helper-clear.sh" 2>/dev/null && mmry_helper_early_clear "$_mmry_ep" || true
             fi

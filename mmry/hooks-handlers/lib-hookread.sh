@@ -71,8 +71,9 @@ mmry_read_hook_payload() {
     # itself (for the early clear) and hands it over in MMRY_HOOK_PAYLOAD_HEAD; this shell's stdin is the same
     # stream, at the point it stopped. The head goes first, joined exactly, and leaves the environment at once, so
     # no child of this shell takes it for its own payload.
-    local head="${MMRY_HOOK_PAYLOAD_HEAD:-}"
+    local head="${_mmry_payload_head:-${MMRY_HOOK_PAYLOAD_HEAD:-}}"
     unset MMRY_HOOK_PAYLOAD_HEAD
+    _mmry_payload_head=""
 
     MMRY_HOOK_PAYLOAD=""
     MMRY_HOOK_READ_STATUS="notty"

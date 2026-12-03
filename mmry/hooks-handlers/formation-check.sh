@@ -69,6 +69,12 @@ set -euo pipefail
 # path Claude Code treats as "blocking", so the trap is the backstop for anything missed.
 trap 'exit 0' ERR
 
+# THE PAYLOAD'S HEAD, TAKEN BEFORE ANYTHING STARTS (#35032, F's Round 8 point 3). codex-hook.sh may have read the
+# first 4 KB of this hook's payload and handed it over in MMRY_HOOK_PAYLOAD_HEAD. It moves into a shell variable
+# here and leaves the environment, so no process this script starts inherits it; lib-hookread.sh reads it from there.
+_mmry_payload_head="${MMRY_HOOK_PAYLOAD_HEAD:-}"
+unset MMRY_HOOK_PAYLOAD_HEAD
+
 # The directory without a fork (#31746): `$(cd "$(dirname ...)" && pwd)` was two processes on the
 # per-prompt and per-tool-call path. Sourcing and running siblings needs a path, not an absolute one,
 # and nothing below changes directory. hook-guard.sh carries the full explanation of the idiom.
