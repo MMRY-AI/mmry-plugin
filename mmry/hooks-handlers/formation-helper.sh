@@ -189,34 +189,46 @@ _fh_unlock() {
 # removing the stamp and the folder), when the folder itself is older than the limit: its own modification
 # time, read with stat only on this slow path (GNU stat -c, then BSD stat -f). Without that, a stamp-less
 # folder was never stale, and every later deferred copy and detached sender waited 60 s and gave up, so marks
-# stopped for the session. The takeover is a RENAME to a name of this process's own, which only one waiter can
-# win; the winner checks the renamed folder's age again (a live lock re-made between the read and the rename
-# is put back), removes it, and goes back to mkdir with the rest.
+# stopped for the session.
+#
+# ONE TAKER, AND NEVER A LIVE LOCK (I's R2 and D's F7, lead 439). The takeover is serialised by a guard folder
+# keyed by the stale lock's own stamp (its 'at', or with none its folder age): <lock>.take.<stamp>, made with
+# mkdir, so for one stale lock only one waiter holds the guard. Inside it the stamp is read again, and the lock
+# is removed only if it still carries that same stamp; a lock taken and re-made meanwhile has a new stamp (or,
+# before its stamp is written, a fresh folder age) and is left alone. A rename was tried first (3b6f11d) and
+# could move a live lock away: I measured two or three holders in 13 of 20 rounds on the Mac. A guard left by
+# a taker that died is cleared once it is older than 10 seconds. The takeover answers 0 only when the lock
+# folder is gone, so the caller goes straight back to mkdir; otherwise 1, and the caller's sleep and limit
+# apply, so a lock that cannot be removed (a folder held open, a permission refusal) never spins a hook.
 _fh_mtime() {
     local m=""
     m="$(stat -c %Y "$1" 2>/dev/null)" || m=""
     [[ "$m" =~ ^[0-9]+$ ]] || m="$(stat -f %m "$1" 2>/dev/null)" || m=""
     printf '%s' "$m"
 }
-_fh_stale() { # $1 the lock folder, $2 the limit in seconds
-    local at="" now
+_fh_stamp() { # $1 the lock folder: its stamp, or with none its folder age (empty when it is gone)
+    local at=""
     [[ -f "$1/at" ]] && read -r at < "$1/at" 2>/dev/null
     [[ "$at" =~ ^[0-9]+$ ]] || at="$(_fh_mtime "$1")"
-    now="$(_fh_now_s)"
-    [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > $2 ))
+    printf '%s' "$at"
 }
-_fh_takeover() { # $1 the lock folder, $2 the limit: remove it if stale, with one winner among the waiters
-    local t="$1.stale.${BASHPID:-$}.${RANDOM}"
-    _fh_stale "$1" "$2" || return 1
-    mv "$1" "$t" 2>/dev/null || return 0   # another waiter renamed it first
-    if _fh_stale "$t" "$2"; then
-        rm -f "$t/at" 2>/dev/null; rmdir "$t" 2>/dev/null
-    elif [[ ! -e "$1" ]]; then
-        mv "$t" "$1" 2>/dev/null || { rm -f "$t/at" 2>/dev/null; rmdir "$t" 2>/dev/null; }
+_fh_takeover() { # $1 the lock folder, $2 the limit in seconds
+    local at now g ga
+    at="$(_fh_stamp "$1")"; now="$(_fh_now_s)"
+    [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > $2 )) || return 1
+    # Test only: a pause between finding the lock stale and taking it over (IB24 part 4), never set in use.
+    if [[ "${MMRY_FH_TEST_TAKEOVER_DELAY:-}" =~ ^[0-9]+$ ]]; then sleep "$MMRY_FH_TEST_TAKEOVER_DELAY"; fi
+    g="$1.take.$at"
+    if mkdir "$g" 2>/dev/null; then
+        if [[ "$(_fh_stamp "$1")" == "$at" ]]; then
+            rm -f "$1/at" 2>/dev/null; rmdir "$1" 2>/dev/null
+        fi
+        rmdir "$g" 2>/dev/null
     else
-        rm -f "$t/at" 2>/dev/null; rmdir "$t" 2>/dev/null
+        ga="$(_fh_mtime "$g")"
+        if [[ "$ga" =~ ^[0-9]+$ ]] && (( now - ga > 10 )); then rmdir "$g" 2>/dev/null; fi
     fi
-    return 0
+    [[ ! -e "$1" ]]
 }
 _fh_lock() { # $1: the seconds to wait
     local waited=0
