@@ -198,8 +198,24 @@ if [[ "$action" == "send" ]]; then
     # The Stop's own send (MMRY_FH_SEND_FIRST) takes the lock at once or not at all: a live holder is another
     # sender or a hook already on this session's helpers, and the idle check after it must not wait on it.
     if [[ -n "${MMRY_FH_SEND_FIRST:-}" ]]; then _fh_lock 0 || exit 0; else _fh_lock 60 || exit 0; fi
+elif [[ "$action" == "tool" && "${tool_kind:-}" == "spawn" ]]; then
+    # A spawn writes only its name link (the names file, below): it takes no lock, so a sender holding the
+    # lock never makes the spawn's hook outrun its 15-second registration (Seat D's F3, 21 s measured).
+    :
+elif [[ -n "${MMRY_FH_DEFERRED:-}" ]]; then
+    # The deferred copy of a hook's action (below): no hook clock is waiting on it.
+    _fh_lock 60 || exit 0
 else
-    _fh_lock 20 || true
+    # A HOOK NEVER WAITS ON THE LOCK PAST ITS OWN TIME (Seat D's F3, lead 439). A start, stop, interrupt or
+    # Stop reconcile waits at most 3 seconds; if the lock is still held (a detached sender's roster read and
+    # clear can take up to 17), the same action is handed, with its payload, to a detached copy of this handler
+    # that waits for the lock with no hook clock on it (MMRY_FH_DEFERRED) and does exactly what this would
+    # have done, at full limits. The hook returns at once, inside its registration, and nothing is lost.
+    if ! _fh_lock 3; then
+        ( printf '%s' "$payload" | env -u MMRY_FH_BUDGET_SECS -u MMRY_FH_DEADLINE_SOD MMRY_FH_DEFERRED=1 \
+            bash "${HANDLER_DIR}/formation-helper.sh" "$action" >/dev/null 2>&1 & ) </dev/null >/dev/null 2>&1
+        exit 0
+    fi
 fi
 
 known=()      # running helpers
