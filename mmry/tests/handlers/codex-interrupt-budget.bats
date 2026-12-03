@@ -55,6 +55,8 @@
 #        sources formation-helper.sh), never by starting a new bash for formation-helper.sh tool
 #   IB21 the spawn's name link waits for the names-file lock (no read-modify-write while another holds it)
 #   IB22 a spawn and its SubagentStart fired at once always link (six pairs)
+#   IB23 with the member-id cache the interrupt decides from one payload jq and hands the clear to the detached
+#        sender (no roster read, no config load before the fork)
 #   IB13 a live holder of the helpers lock: nothing in the Stop waits on it ahead of the idle check, and the
 #        idle check still starts within 30 s of the Stop (waiting on the lock would take up to 60)
 #
@@ -625,4 +627,30 @@ SHIM
         grep -qx "task:${a}:race_$i" <(_names_file) || { echo "pair $i lost its link: [$(_names_file)]"; return 1; }
     done
     ! grep -qE '^(spawn|await):' <(_names_file) || { echo "entries left waiting: [$(_names_file)]"; return 1; }
+}
+
+@test "IB23: with the member-id cache, the interrupt decides from one payload jq and hands the clear to the detached sender: no roster read, no config load before the fork" {
+    # Red if: the interrupt parses its payload with more than one jq, reads the roster, or clears inside the
+    # hook after a config load. R1 run 4 (9aac7fc): that preamble cost 4.4 to 6.1 s before the send on a loaded
+    # Windows host (r1-35032-windows-A-r4.md). Lead 439, (a): one jq plus the member-id cache.
+    local LOGBIN="$TEST_TMPDIR/jq-bin" real_jq MIDF="${TMPDIR:-/tmp}/.mmry-helpermid-${SID}"
+    mkdir -p "$LOGBIN"; real_jq="$(command -v jq)"
+    cat > "$LOGBIN/jq" <<SHIM
+#!/bin/sh
+printf '%s\n' "\$*" | tr '\n' ' ' >> "$TEST_TMPDIR/jq-starts"; printf '\n' >> "$TEST_TMPDIR/jq-starts"
+exec "$real_jq" "\$@"
+SHIM
+    chmod +x "$LOGBIN/jq"
+    _spawned_and_started
+    grep -q '^45 505$' "$MIDF" || { echo "setup: no member-id cache: [$(cat "$MIDF" 2>/dev/null)]"; return 1; }
+    : > "$TEST_TMPDIR/jq-starts"
+    _interrupt_hook PATH="$LOGBIN:$PATH"
+    [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear reached the service: $(cat "$URLS")"; return 1; }
+    _await_unlocked 20 || true
+    local payload_jqs; payload_jqs=$(grep -c 'background_tasks\|\.target //' "$TEST_TMPDIR/jq-starts" || true)
+    [ "$payload_jqs" -eq 1 ] || { echo "the helper parsed the payload with $payload_jqs jq calls"; return 1; }
+    ! grep -q '^GET ' "$URLS" || { echo "the interrupt read the roster with the cache present: $(cat "$URLS")"; return 1; }
+    _puts | grep -q -- '--max-time 12 ' || { echo "the clear was not sent by the detached sender: $(_puts)"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
 }
