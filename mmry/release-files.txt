@@ -109,6 +109,7 @@ tests/e2e/install-uninstall.bats
 tests/e2e/setup-join.bats
 tests/e2e/setup-unreachable.bats
 tests/e2e/setup_suite.bash
+tests/fixtures/codex-interrupt-34678/CODEX_VERSION
 tests/fixtures/codex-interrupt-34678/followup-post.json
 tests/fixtures/codex-interrupt-34678/helper-bash-post.json
 tests/fixtures/codex-interrupt-34678/interrupt-post.json
@@ -254,6 +255,7 @@ tests/structural/codex-docs-and-eol.bats
 tests/structural/codex-formation-delivery.bats
 tests/structural/codex-formation-instructions.bats
 tests/structural/codex-formation-lead-docs.bats
+tests/structural/codex-hook-contract.bats
 tests/structural/codex-late-handoff-isolation.bats
 tests/structural/codex-manifest.bats
 tests/structural/codex-mcp.bats
@@ -327,6 +329,10 @@ tests/structural/teardown-tmp.bats
 tests/structural/test-file-size.bats
 tests/structural/test-isolation.bats
 tests/structural/trimmed-tool-list.bats
+tests/tools/codex-hook-contract/README.md
+tests/tools/codex-hook-contract/check.sh
+tests/tools/codex-hook-contract/contract.json
+tests/tools/codex-hook-contract/probe.sh
 tests/unit/account-key-no-collision.bats
 tests/unit/auth-header.bats
 tests/unit/client-caller-options.bats
