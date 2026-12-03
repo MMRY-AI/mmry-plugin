@@ -1172,3 +1172,56 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "big_one" | .tool_response = "{\"task_name\":\"/root/big_one\"}" | .padding = ("a" * 50000)')" MMRY_HOOK_READ_TIMEOUT=10
     grep -qx 'spawn:big_one' <(_names_file) || { echo "the large spawn payload did not reach the helper whole: [$(_names_file)]"; return 1; }
 }
+
+# The hook command from codex-hooks.json, run on a payload fed by $1 (a function writing it to stdin), VAR=value...
+_hook_cmd() { "$JQ" -r '.hooks.PostToolUse[]?.hooks[]?.command | select(type == "string")' "$PLUGIN_ROOT/hooks/codex-hooks.json" | tr -d '\r' | head -1; }
+
+@test "IB40: a head cut short by the read's timeout is never taken as the whole payload: no early clear" {
+    # Red if: codex-hook.sh sends early from a head its read stopped by the 5 s timeout, not at the payload's end
+    # (F's Round 8 point 1). The interrupt payload arrives in two parts 7 s apart; the first part alone holds the
+    # session, the tool and the target, so a cut head looks complete.
+    _spawned_and_started
+    local p cmd cut
+    p="$(_fixture interrupt-post | tr -d '\r')"
+    cut="${p%%\"tool_response\"*}"
+    [[ "$cut" != "$p" ]] || { echo "setup: no tool_response in the fixture"; return 1; }
+    cmd="$(_hook_cmd)"
+    export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"; : > "$FAKE_ARGV_LOG"; _reset_log
+    { printf '%s' "$cut"; sleep 7; printf '%s' "${p#"$cut"}"; } | env CODEX_HOME="$CODEX_DIR" sh -c "$cmd" >/dev/null 2>&1 || true
+    _await_unlocked 30 || true
+    ! _clear_argv | grep -q -- ' --data-binary {' || { echo "an early clear went out from a head cut by the timeout: $(_clear_argv)"; return 1; }
+    [[ ! -f "$(_early_file)" ]] || ! IFS= read -r _x < "$(_early_file).code" || [[ "$_x" == 000 ]] || { echo "an early record was sent from a cut head"; return 1; }
+}
+
+@test "IB41: a payload with a multibyte character across the 4 KB head boundary reaches the helper byte for byte, under the C locale" {
+    # Red if: the head and the rest, joined, are not the payload's exact bytes when a UTF-8 character is split at
+    # byte 4096 (LC_ALL=C makes read count bytes, F's Round 8 point 2), so the helper cannot parse it. Two payloads
+    # one byte apart, padded with 3-byte characters, so one of them splits a character at the boundary.
+    _spawned_and_started
+    local shift name
+    for shift in "" "x"; do
+        name="mb_${#shift}"
+        _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c --arg n "$name" --arg s "$shift" '.tool_input.task_name = $n | .tool_response = ("{\"task_name\":\"/root/" + $n + "\"}") | .pad0 = $s | .padding = ("€" * 3000)')" LC_ALL=C MMRY_HOOK_READ_TIMEOUT=10
+        grep -qx "spawn:${name}" <(_names_file) || { echo "the payload split at a multibyte character did not reach the helper whole (${name}): [$(_names_file)]"; return 1; }
+    done
+}
+
+@test "IB42: the head is in no child's environment: formation-check.sh takes it before it starts anything" {
+    # Red if: any process formation-check.sh starts (jq first of all) inherits the head, or the variable that
+    # names it, and could take it for its own payload (F's Round 8 point 3). A jq first on PATH records what it
+    # inherited.
+    local LOGBIN="$TEST_TMPDIR/envjq-bin" real_jq
+    mkdir -p "$LOGBIN"; real_jq="$(command -v jq)"
+    cat > "$LOGBIN/jq" <<SHIM
+#!/bin/sh
+printf '%s|%s\n' "\${MMRY_HOOK_PAYLOAD_HEAD-unset}" "\${MMRY_HOOK_PAYLOAD_HEAD_FD-unset}" | cut -c1-40 >> "$TEST_TMPDIR/jq-env"
+exec "$real_jq" "\$@"
+SHIM
+    chmod +x "$LOGBIN/jq"
+    _spawned_and_started
+    : > "$TEST_TMPDIR/jq-env"
+    _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "env_check" | .tool_response = "{\"task_name\":\"/root/env_check\"}"')" PATH="$LOGBIN:$PATH"
+    [ -s "$TEST_TMPDIR/jq-env" ] || { echo "setup: no jq ran in the hook"; return 1; }
+    ! grep -qv '^unset|unset$' "$TEST_TMPDIR/jq-env" || { echo "a jq the hook started inherited the head or its variable: $(sort -u "$TEST_TMPDIR/jq-env")"; return 1; }
+    grep -qx 'spawn:env_check' <(_names_file) || { echo "setup: the spawn did not link: [$(_names_file)]"; return 1; }
+}
