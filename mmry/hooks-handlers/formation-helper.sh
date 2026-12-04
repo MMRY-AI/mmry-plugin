@@ -173,9 +173,10 @@ set_file="${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
 # THE SESSION'S HELPERS LOCK (#35032, lead 439, 2026-12-02). Every read, change and service call on the helpers
 # file below is made while holding it, so the detached sender (send, below) and a hook that starts or stops a
 # helper never interleave: a helper that starts after a clear is queued is listed before the sender re-reads the
-# file, and the sender then sends nothing. A directory, made with mkdir (atomic on every platform the plugin
-# runs on, no flock on stock macOS or Git for Windows), holding the second it was taken; one older than 90
-# seconds is a holder that died and is taken over. The sender waits up to 60 seconds for it; every other action
+# file, and the sender then sends nothing. A directory whose stamp file 'at', created with bash noclobber (O_EXCL,
+# no flock on stock macOS or Git for Windows), is the lock and holds the second it was taken (_fh_try_take: mkdir
+# alone is not atomic under the Rust coreutils Ubuntu ships); one older than 90 seconds is a holder that died
+# and is taken over. The sender waits up to 60 seconds for it; every other action
 # up to 20, and then goes on without it rather than lose the event.
 lock_dir="${set_file}.lock"
 _fh_locked=""
@@ -193,15 +194,16 @@ _fh_unlock() {
 # folder was never stale, and every later deferred copy and detached sender waited 60 s and gave up, so marks
 # stopped for the session.
 #
-# ONE TAKER, AND NEVER A LIVE LOCK (I's R2 and D's F7, lead 439). The takeover is serialised by a guard folder
-# keyed by the stale lock's own stamp (its 'at', or with none its folder age): <lock>.take.<stamp>, made with
-# mkdir, so for one stale lock only one waiter holds the guard. Inside it the stamp is read again, and the lock
-# is removed only if it still carries that same stamp; a lock taken and re-made meanwhile has a new stamp (or,
-# before its stamp is written, a fresh folder age) and is left alone. A rename was tried first (3b6f11d) and
-# could move a live lock away: I measured two or three holders in 13 of 20 rounds on the Mac. A guard left by
-# a taker that died is cleared once it is older than 10 seconds. The takeover answers 0 only when the lock
-# folder is gone, so the caller goes straight back to mkdir; otherwise 1, and the caller's sleep and limit
-# apply, so a lock that cannot be removed (a folder held open, a permission refusal) never spins a hook.
+# ONE TAKER, AND NEVER A LIVE LOCK (I's R2 and D's F7, lead 439). The takeover is serialised by a guard file
+# keyed by the stale lock's own stamp (its 'at', or with none its folder age): <lock>.take.<stamp>, created with
+# noclobber, so for one stale lock only one waiter holds the guard. Inside it the stamp file is read again, and
+# the lock is removed only if that file still carries the same stamp; a lock taken meanwhile has a new stamp
+# and is left alone, and a stamp-less folder is never removed here, because it holds nobody: the next
+# _fh_try_take stamps it. A rename was tried first (3b6f11d) and could move a live lock away: I measured two or
+# three holders in 13 of 20 rounds on the Mac. A guard left by a taker that died is cleared once it is older
+# than 10 seconds. The takeover answers 0 only when the lock folder is gone, so the caller goes straight back to
+# _fh_try_take; otherwise 1, and the caller's sleep and limit apply, so a lock that cannot be removed or stamped
+# (a folder held open, a permission refusal) never spins a hook.
 _fh_mtime() {
     local m=""
     m="$(stat -c %Y "$1" 2>/dev/null)" || m=""
@@ -215,32 +217,48 @@ _fh_stamp() { # $1 the lock folder: its stamp, or with none its folder age (empt
     printf '%s' "$at"
 }
 _fh_takeover() { # $1 the lock folder, $2 the limit in seconds
-    local at now g ga
+    local at now g ga cur
     at="$(_fh_stamp "$1")"; now="$(_fh_now_s)"
     [[ "$at" =~ ^[0-9]+$ && "$now" =~ ^[0-9]+$ ]] && (( now - at > $2 )) || return 1
     # Test only: a pause between finding the lock stale and taking it over (IB24 part 4), never set in use.
     if [[ "${MMRY_FH_TEST_TAKEOVER_DELAY:-}" =~ ^[0-9]+$ ]]; then sleep "$MMRY_FH_TEST_TAKEOVER_DELAY"; fi
+    # The guard is a file made with noclobber (O_EXCL in bash itself), never a mkdir: see _fh_try_take.
     g="$1.take.$at"
-    if mkdir "$g" 2>/dev/null; then
-        if [[ "$(_fh_stamp "$1")" == "$at" ]]; then
+    if ( set -C; : > "$g" ) 2>/dev/null; then
+        # Only a stamp that is still in the lock's file is removed. A stamp-less folder holds nobody (the stamp is
+        # the lock, _fh_try_take), so it is left for the next taker to stamp, and a fresh stamp written into it
+        # meanwhile is never removed.
+        cur=""
+        [[ -f "$1/at" ]] && read -r cur < "$1/at" 2>/dev/null
+        if [[ -n "$cur" && "$cur" == "$at" ]]; then
             rm -f "$1/at" 2>/dev/null; rmdir "$1" 2>/dev/null
         fi
-        rmdir "$g" 2>/dev/null
+        rm -f "$g" 2>/dev/null
     else
         ga="$(_fh_mtime "$g")"
-        if [[ "$ga" =~ ^[0-9]+$ ]] && (( now - ga > 10 )); then rmdir "$g" 2>/dev/null; fi
+        if [[ "$ga" =~ ^[0-9]+$ ]] && (( now - ga > 10 )); then rm -f "$g" 2>/dev/null; fi
     fi
     [[ ! -e "$1" ]]
 }
+# TAKE A LOCK (#35032 IB27): make the folder, or find it, then create its stamp file with noclobber. Whoever creates
+# the stamp holds the lock, whatever mkdir answered. The Rust coreutils that Ubuntu now ships has a mkdir that
+# reports success to two processes for one folder (390 of 400 two-process trials on the CI runner, uutils 0.10.0),
+# so a folder mkdir says it made is no proof of holding it; bash's own O_EXCL create let two through in 0 of 400.
+_fh_try_take() { # $1 the lock folder
+    local now
+    mkdir "$1" 2>/dev/null
+    [[ -d "$1" ]] || return 1
+    now="$(_fh_now_s)"
+    ( set -C; printf '%s\n' "$now" > "$1/at" ) 2>/dev/null
+}
 _fh_lock() { # $1: the seconds to wait
     local waited=0
-    while ! mkdir "$lock_dir" 2>/dev/null; do
+    while ! _fh_try_take "$lock_dir"; do
         _fh_takeover "$lock_dir" 90 && continue
         (( waited < $1 )) || return 1
         sleep 1; waited=$(( waited + 1 ))
     done
     _fh_locked=1
-    printf '%s\n' "$(_fh_now_s)" > "${lock_dir}/at" 2>/dev/null || true
     trap '_fh_unlock' EXIT
     return 0
 }
@@ -504,13 +522,12 @@ names_lock="${names_file}.lock"
 _fh_nlocked=""
 _fh_nlock() {
     local tries=0
-    while ! mkdir "$names_lock" 2>/dev/null; do
+    while ! _fh_try_take "$names_lock"; do
         _fh_takeover "$names_lock" 10 && continue
         (( tries < 25 )) || return 1
         sleep 0.2 2>/dev/null || sleep 1; tries=$(( tries + 1 ))
     done
     _fh_nlocked=1
-    printf '%s\n' "$(_fh_now_s)" > "${names_lock}/at" 2>/dev/null || true
     return 0
 }
 _fh_nunlock() {

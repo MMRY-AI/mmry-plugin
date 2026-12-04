@@ -47,21 +47,23 @@ _with_lock() {
 }
 
 @test "LT1: the names lock is held: a second taker with a mkdir that always answers 0 does not get it (#35032)" {
-    _with_lock '_fh_nlock || exit 9; echo held > "'"$W"'/first"; sleep 4; _fh_nunlock' &
+    # The first taker removes its marker before it releases, so a second taker that gets the lock while the marker
+    # is still there held it at the same time; one that gets it after the release (its wait is 5 s) is correct.
+    _with_lock '_fh_nlock || exit 9; echo held > "'"$W"'/first"; sleep 4; rm -f "'"$W"'/first"; _fh_nunlock' &
     local first=$!
     local i; for (( i = 0; i < 50; i++ )); do [[ -f "$W/first" ]] && break; sleep 0.1; done
     [[ -f "$W/first" ]] || { echo "the first taker never got the free lock"; return 1; }
-    run _with_lock 'if _fh_nlock; then echo SECOND-HOLDER; _fh_nunlock; else echo refused; fi'
+    run _with_lock 'if _fh_nlock; then [[ -f "'"$W"'/first" ]] && echo SECOND-HOLDER; _fh_nunlock; else echo refused; fi'
     wait "$first"
     [[ "$output" != *SECOND-HOLDER* ]] || { echo "a second taker held the names lock while the first held it"; return 1; }
 }
 
 @test "LT2: the helpers lock is held: a second taker with a mkdir that always answers 0 does not get it (#35032)" {
-    _with_lock '_fh_lock 1 || exit 9; echo held > "'"$W"'/first"; sleep 4; _fh_unlock' &
+    _with_lock '_fh_lock 1 || exit 9; echo held > "'"$W"'/first"; sleep 4; rm -f "'"$W"'/first"; _fh_unlock' &
     local first=$!
     local i; for (( i = 0; i < 50; i++ )); do [[ -f "$W/first" ]] && break; sleep 0.1; done
     [[ -f "$W/first" ]] || { echo "the first taker never got the free lock"; return 1; }
-    run _with_lock 'if _fh_lock 1; then echo SECOND-HOLDER; _fh_unlock; else echo refused; fi'
+    run _with_lock 'if _fh_lock 1; then [[ -f "'"$W"'/first" ]] && echo SECOND-HOLDER; _fh_unlock; else echo refused; fi'
     wait "$first"
     [[ "$output" != *SECOND-HOLDER* ]] || { echo "a second taker held the helpers lock while the first held it"; return 1; }
 }
