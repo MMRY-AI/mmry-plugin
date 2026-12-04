@@ -107,6 +107,26 @@ FIXED_402=$'Credits exhausted. Your MMRY AI subscription has run out of API cred
     [[ "$output" == "$(printf 'A%.0s' $(seq 1 300))..." ]] || { echo "length ${#output}"; return 1; }
 }
 
+# ---- #32093: a failed renewal's own reason (journey: learn why MMRY stopped answering, Claude Code) ----
+load '../helpers/renewal-reasons-32093'
+
+@test "32093 client: a 402 carrying a failed renewal's reason prints it whole, word for word, for every reason" {
+    export MMRY_HTTP_CODE="402"
+    local reason
+    for reason in "${RENEWAL_REASONS_32093[@]}"; do
+        export MMRY_RESPONSE="$(renewal_402_body_32093 "$reason")"
+        run _mmry_print_error "search"
+        [[ "$output" == "$reason" ]] || { echo "expected: $reason"; echo "got:      $output"; return 1; }
+    done
+}
+
+@test "32093 client: no failed renewal reason is longer than the 300 characters printed, so none loses its next step" {
+    local reason
+    for reason in "${RENEWAL_REASONS_32093[@]}"; do
+        [[ "${#reason}" -le 300 ]] || { echo "${#reason} characters: $reason"; return 1; }
+    done
+}
+
 @test "format-error: other statuses keep the generic message with the server response" {
     export MMRY_HTTP_CODE="500"
     export MMRY_RESPONSE="server down"
