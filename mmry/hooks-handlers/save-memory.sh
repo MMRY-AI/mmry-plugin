@@ -179,12 +179,22 @@ if [[ -n "$DATABASE_NAME" || -n "$ENTRY_FIELDS" || -n "$ENTRY_NAME" ]]; then
     fi
 fi
 
-# If legacy arguments were used, build context from them
-if [[ -z "$CONTEXT" && -n "$TOPIC" && -n "$CONTENT" ]]; then
-    CONTEXT="Memory to save — Topic: ${TOPIC}. Content: ${CONTENT}."
-    [[ -n "$TIER" ]] && CONTEXT="${CONTEXT} Suggested tier: ${TIER}."
-    [[ -n "$CATEGORY" ]] && CONTEXT="${CONTEXT} Suggested category: ${CATEGORY}."
-    [[ -n "$SCOPE" ]] && CONTEXT="${CONTEXT} Scope: ${SCOPE}."
+# THE TEXT SENT IS THE MEMORY ITSELF (#35252, Eric's feedback #90; lead 439's decision). A manual save's body is
+# exactly the text sent (the service never edits a body, DD-46), so nothing is wrapped around it and nothing given
+# is dropped: --content when given, and with --context as well, --content, a blank line, then --context. --context
+# alone is sent unchanged. The old scaffold ("Memory to save - Topic: ... Suggested tier: ...") was stored word for
+# word, and with --context given --content was dropped while the save still reported success.
+if [[ -n "$CONTENT" ]] && [[ -n "$CONTEXT" || -n "$TOPIC" ]]; then
+    if [[ -n "$CONTEXT" ]]; then
+        CONTEXT="${CONTENT}"$'\n\n'"${CONTEXT}"
+    else
+        CONTEXT="$CONTENT"
+    fi
+fi
+# This route cannot keep a given topic: MMRY AI chooses each memory's topic itself (a backlog follow-up adds a
+# topic field to the route). Said once, on stderr, so the assistant does not report the topic it passed.
+if [[ -n "$TOPIC" && -n "$CONTEXT" ]]; then
+    echo "MMRY AI chooses the topic for this memory, so the --topic given is not used." >&2
 fi
 
 if [[ -z "$CONTEXT" ]]; then
