@@ -48,7 +48,7 @@ worker() {
 }
 bad=0; tin=0; tfo=0
 for r in $(seq 1 "$ROUNDS"); do
-  rm -rf "$W"; mkdir -p "$W"; L="$W/.mmry-helpernames-race.lock"; mkdir "$L"
+  rm -rf "${W:?}"; mkdir -p "$W"; L="$W/.mmry-helpernames-race.lock"; mkdir "$L"
   [[ "$KIND" == "stamped" ]] && echo $(( $(date +%s) - 30 )) > "$L/at"
   age 30 "$L"
   pids=""
@@ -64,5 +64,5 @@ for r in $(seq 1 "$ROUNDS"); do
   { [[ "$over" -le 1 ]] && [[ "$left" -eq 0 ]]; } || bad=$((bad+1))
 done
 echo "SUMMARY $KIND N=$N rounds=$ROUNDS: FAILING rounds (overlap or leftovers)=$bad, holders=$tin, failopen=$tfo"
-rm -rf "$BASE"
+rm -rf "${BASE:?}"
 [[ $bad -eq 0 ]]
