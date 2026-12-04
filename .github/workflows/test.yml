@@ -16,6 +16,8 @@ jobs:
       - name: Environment
         run: |
           bash --version | head -1; uname -a; nproc; df -T "${TMPDIR:-/tmp}" | tail -1; stat --version | head -1
+      - name: Does mkdir report success twice?
+        run: bash mmry/tests/helpers/mkdir-race-probe-E.sh 400
       - name: Probe noat (20 rounds, N=8)
         run: bash mmry/tests/helpers/lock-race-probe-E.sh mmry/hooks-handlers/formation-helper.sh 8 20 noat 0.3 2>&1 | head -c 900000
       - name: Probe stamped (20 rounds, N=8)
