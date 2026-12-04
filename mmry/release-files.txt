@@ -135,6 +135,7 @@ tests/handlers/codex-hook-trust.bats
 tests/handlers/codex-hook.bats
 tests/handlers/codex-idle-signal-34678.bats
 tests/handlers/codex-interrupt-budget.bats
+tests/handlers/codex-interrupt-sender.bats
 tests/handlers/codex-missing-tools.bats
 tests/handlers/codex-qa-delta.bats
 tests/handlers/codex-self-update.bats
@@ -204,6 +205,7 @@ tests/handlers/tmp-selfcheck.bats
 tests/handlers/userpromptsubmit-foundation.bats
 tests/handlers/visibility.bats
 tests/helpers/codex-hook-group.ps1
+tests/helpers/codex-interrupt-budget.bash
 tests/helpers/codex-per-message.bash
 tests/helpers/count-processes.ps1
 tests/helpers/formation-waiting-helpers.sh
