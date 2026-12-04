@@ -1001,7 +1001,13 @@ _first_put_after() {
 }
 # The interrupt with formation-check.sh slowed by FAKE_CHECK_START_DELAY seconds, as a loaded host starts it.
 _slow_check_interrupt() { # $1 the delay, then VAR=value ...
-    local d="$1"; shift
+    local d="$1" i; shift
+    # The start before it must be finished: its lock released and its intent gone. A start still running is a
+    # doubt the early path rightly refuses; under load its process can outlive its hook (IB35 in r12b).
+    for (( i = 0; i < 30; i++ )); do
+        [[ ! -d "${HELPERS}.lock" && ! -e "${TMPDIR:-/tmp}/.mmry-helperstarting-${SID}" ]] && break
+        sleep 1
+    done
     T0=$(date +%s)
     _codex_event PostToolUse "$(_fixture interrupt-post)" PATH="$SLOWBIN:$PATH" FAKE_CHECK_START_DELAY="$d" "$@"
 }
