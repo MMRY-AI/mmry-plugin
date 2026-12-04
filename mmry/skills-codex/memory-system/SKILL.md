@@ -170,6 +170,7 @@ When the customer says a remembered fact is wrong, or a decision has changed, ca
 with the corrected version as `content` and `supersedes` set to the id of the wrong one, for
 example `supersedes 42`. MMRY AI saves it and retires the old memory, so only the new one is
 recalled from then on. Correct a memory this way rather than retiring it and saving a new one.
+To move a memory to another topic or scope, retire it and save it again.
 
 Read the result, because it says whether the replacement happened:
 
