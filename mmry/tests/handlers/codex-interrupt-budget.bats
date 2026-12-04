@@ -1040,6 +1040,10 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
         local after; after="$(_first_put_after "$T0")"
         (( after >= 4 )) || { echo "$why: a clear started ${after} s after the hook, before formation-check.sh ran: $(_puts)"; return 1; }
         [[ "$why" == lock-held ]] && _release_lock
+        # The interrupt's own path (or its deferred copy) records the helper as notkept when it is done; wait for
+        # that, so it cannot land after this case's cleanup (under the regression's load it did, and the next
+        # case's start found the helper already tried).
+        local j; for (( j = 0; j < 60; j++ )); do grep -qx "notkept:${AGENT_A}" <(_file) && break; sleep 1; done
         _await_unlocked 30 || true
         # Start the next case from a clean session.
         rm -f "$HELPERS" "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" "${TMPDIR:-/tmp}/.mmry-helpermid-${SID}"
@@ -1103,8 +1107,8 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     _spawned_and_started
     export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"; : > "$FAKE_ARGV_LOG"
     ( unset MMRY_API_KEY MMRY_AUTH_METHOD MMRY_API_URL
-      _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_PUT_DELAY=8 )
-    for (( i = 0; i < 60; i++ )); do
+      _codex_event PostToolUse "$(_fixture interrupt-post)" FAKE_PUT_DELAY=15 )
+    for (( i = 0; i < 120; i++ )); do
         [[ -f "$SVC/mark" ]] || break
         if _clear_argv | grep -q -- ' --data-binary {'; then
             scans=$(( scans + 1 ))
