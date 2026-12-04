@@ -197,7 +197,7 @@ unless they ask.
 Call `memory_retire` with the memory's id. Deactivate; never delete. The historical record is the
 point.
 
-## Coordination groups (formations)
+## Formations
 
 > **Use this plugin's `formation_join` and `formation_leave` tools (server `mmry_plugin`),
 > not the `mmry_formation_*` connector tools, for anything that JOINS or LEAVES a group.**

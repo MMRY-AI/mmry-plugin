@@ -1,6 +1,6 @@
 {
   "name": "mmry",
-  "description": "Persistent memory for OpenAI Codex. Your memories load automatically at session start, your Foundation memories are re-stated every turn, and messages from a coordination group reach you as you work.",
+  "description": "Persistent memory for OpenAI Codex. Your memories load automatically at session start, your Foundation memories are re-stated every turn, and in a Formation, messages from the other members reach you as you work.",
   "keywords": ["memory", "context", "persistence", "coordination"],
   "hooks": "./hooks/codex-hooks.json",
   "skills": "./skills-codex/",
