@@ -210,6 +210,7 @@ tests/helpers/foundation-set.bash
 tests/helpers/isolate-home.bash
 tests/helpers/live-foundation.bash
 tests/helpers/live-journey.bash
+tests/helpers/lock-race-35032.sh
 tests/helpers/mock-config.bash
 tests/helpers/mock-curl.sh
 tests/helpers/permission-rule-match.jq
