@@ -6,6 +6,12 @@ set -u
 HELPER="${1:?}"; N="${2:-8}"; ROUNDS="${3:-20}"; KIND="${4:-noat}"; HOLD="${5:-0.3}"
 BASE="$(mktemp -d "${TMPDIR:-/tmp}/probe35032.XXXXXX")"; F="$BASE/fns.sh"; W="$BASE/w"
 {
+  # CLOCK=builtin also extracts the shared clock _fh_epoch_v from lib-helper-clear.sh, so _fh_now_s reads the
+  # printf builtin as the shipped helper does; CLOCK=date (default) leaves it out and _fh_now_s falls back to date.
+  if [[ "${CLOCK:-date}" == builtin ]]; then
+    s=$(grep -n '^_fh_epoch_v()' "$(dirname "$HELPER")/lib-helper-clear.sh" | cut -d: -f1)
+    sed -n "${s},/^}/p" "$(dirname "$HELPER")/lib-helper-clear.sh"
+  fi
   grep '^_fh_now_s()' "$HELPER"
   s=$(grep -n '^_fh_mtime()' "$HELPER" | cut -d: -f1); e=$(grep -n '^_fh_lock()' "$HELPER" | cut -d: -f1); sed -n "${s},$((e-1))p" "$HELPER"
   s=$(grep -n '^names_lock=' "$HELPER" | cut -d: -f1); e=$(grep -n '^_fh_nunlock()' "$HELPER" | cut -d: -f1); sed -n "${s},$((e+3))p" "$HELPER"
@@ -24,7 +30,7 @@ innl && /^    _fh_nlocked=1$/ {print "    ev MKDIR-OK"; print; next}
 innu && /rm -f "\$\{names_lock\}\/at"/ {print "    ev UNLOCK"; print; next}
 {print}' "$F" > "$F.t" && mv "$F.t" "$F"
 bash -n "$F" || { echo "instrumented functions do not parse"; cat "$F"; exit 2; }
-echo "instrumentation points: $(grep -c '^ *ev ' "$F") (expect 7)"
+echo "clock: ${CLOCK:-date}; _fh_epoch_v extracted: $(grep -c "^_fh_epoch_v()" "$F"); instrumentation points: $(grep -c "^ *ev " "$F") (expect 7)"
 us() { local n; n=$(date +%s%N 2>/dev/null); if [[ "$n" =~ ^[0-9]{16,}$ ]]; then echo "${n:0:16}"; else python3 -c 'import time; print(int(time.time()*1e6))'; fi; }
 age() { local e=$(( $(date +%s) - $1 )); touch -d "@$e" "$2" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$2"; }
 worker() {

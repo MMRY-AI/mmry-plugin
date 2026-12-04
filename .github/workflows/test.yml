@@ -20,6 +20,10 @@ jobs:
         run: bash mmry/tests/helpers/lock-race-probe-E.sh mmry/hooks-handlers/formation-helper.sh 8 20 noat 0.3 2>&1 | head -c 900000
       - name: Probe stamped (20 rounds, N=8)
         run: bash mmry/tests/helpers/lock-race-probe-E.sh mmry/hooks-handlers/formation-helper.sh 8 20 stamped 0.3 2>&1 | head -c 900000
+      - name: Probe noat with the shipped builtin clock (20 rounds, N=8)
+        run: CLOCK=builtin bash mmry/tests/helpers/lock-race-probe-E.sh mmry/hooks-handlers/formation-helper.sh 8 20 noat 0.3 2>&1 | head -c 900000
+      - name: Probe stamped with the shipped builtin clock (20 rounds, N=8)
+        run: CLOCK=builtin bash mmry/tests/helpers/lock-race-probe-E.sh mmry/hooks-handlers/formation-helper.sh 8 20 stamped 0.3 2>&1 | head -c 900000
       - name: IB27 as the suite runs it
         if: always()
         run: |
