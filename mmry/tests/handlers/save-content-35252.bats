@@ -10,6 +10,7 @@
 #   SC3 --context alone: the text sent is exactly the context (control)
 #   SC4 --topic given: the script says MMRY AI chooses the topic, on stderr, and the save still succeeds
 #   SC5 control for SC4: no --topic, no topic line
+#   SC6 a correction save (--supersedes) keeps the replaced memory's topic, so no topic line (CMO 446)
 
 load '../helpers/test-helper'
 load '../helpers/mock-config'
@@ -59,7 +60,7 @@ _sent_context() {
     run --separate-stderr bash "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" \
         --topic "Pump maintenance" --content "The pump needs a new seal every 400 hours of running."
     [ "$status" -eq 0 ]
-    [[ "$stderr" == *"chooses the topic"* ]] || { echo "stderr: [$stderr]"; return 1; }
+    [[ "$stderr" == *"MMRY AI chooses the topic for this memory, so the --topic you gave was not used."* ]] || { echo "stderr: [$stderr]"; return 1; }
     [[ "$output" != *"chooses the topic"* ]]
 }
 
@@ -67,4 +68,13 @@ _sent_context() {
     run --separate-stderr bash "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" --context "We chose the blue pump."
     [ "$status" -eq 0 ]
     [[ "$stderr" != *"chooses the topic"* ]]
+}
+
+@test "SC6: a correction save (--supersedes) with --topic: no topic line, since the replaced memory's topic is kept (#35252, CMO 446)" {
+    export MOCK_CURL_HTTP_CODE="202"
+    export MOCK_CURL_RESPONSE='{"message":"Stored 1 memory under Operational tier. It replaces memory 42, which is no longer active.","stored":1,"supersede":{"memoryId":42,"applied":true,"reason":"replaced"}}'
+    run --separate-stderr bash "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" \
+        --topic "Pump maintenance" --content "The pump needs a new seal every 400 hours of running." --supersedes 42
+    [ "$status" -eq 0 ]
+    [[ "$stderr" != *"chooses the topic"* ]] || { echo "stderr: [$stderr]"; return 1; }
 }
