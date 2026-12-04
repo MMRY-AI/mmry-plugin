@@ -15,7 +15,7 @@
 # mmry-lib: sets no shell options
 #
 # The line above is read by structural/file-integrity.bats (#33033). This file only defines functions and is
-# sourced by codex-hook.sh inside its `set +e` stretch, so a `set -euo pipefail` here would turn strict mode back on
+# sourced by codex-hook.sh inside its `set +e` stretch, so a strict-mode line here (set -e plus -u and pipefail) would turn it back on
 # in that hook. Each function reports failure by its return status and is correct with or without strict mode;
 # CLK-05 in handlers/clock-bash32-35032.bats proves a caller's options are as they were after sourcing it.
 
