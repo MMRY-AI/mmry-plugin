@@ -35,7 +35,15 @@ _is_windows() {
 _stamp_ago() {
     local t; mmry_test_epoch_v t
     t=$(( t - $1 ))
-    local h m s; printf -v h '%(%H)T' "$t"; printf -v m '%(%M)T' "$t"; printf -v s '%(%S)T' "$t"
+    local h m s hms
+    # The printf builtin formats a time on bash 4.2 and later; bash 3.2 (macOS) has no %(...)T, so date there:
+    # BSD date takes the seconds with -r, GNU date with -d @ (#35032).
+    if (( BASH_VERSINFO[0] > 4 || ( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2 ) )); then
+        printf -v h '%(%H)T' "$t"; printf -v m '%(%M)T' "$t"; printf -v s '%(%S)T' "$t"
+    else
+        hms="$(date -r "$t" +%H:%M:%S 2>/dev/null || date -d "@$t" +%H:%M:%S)"
+        h="${hms%%:*}"; m="${hms#*:}"; m="${m%%:*}"; s="${hms##*:}"
+    fi
     printf '%d:%s:%s.50' "$((10#$h))" "$m" "$s"
 }
 
