@@ -365,7 +365,7 @@ EOF
     _slow_curl "/api/memories/startup" 60
     _codex_start 9
     local now t
-    printf -v now '%(%s)T' -1
+    mmry_test_epoch_v now
     printf -v t '%(%H:%M:%S)T' $(( now - 15 ))
     export MMRY_CODEX_FIRST_PROMPT_BUDGET=25 MMRY_CODEX_FIRST_PROMPT_CEILING=25 MMRY_CODEX_HOOK_STARTED="${t#0}.50"
     _codex_prompt 9
@@ -413,7 +413,7 @@ EOF
     _slow_curl "/api/memories/startup" 45
     _codex_start 22
     local now t ago=180
-    printf -v now '%(%s)T' -1
+    mmry_test_epoch_v now
     printf -v t '%(%H:%M:%S)T' $(( now - ago ))
     export MMRY_CODEX_HOOK_STARTED="${t#0}.50"
     _codex_prompt 22
@@ -648,7 +648,7 @@ EOF
     # not after about 25 s. printf's clock is bash 4.2+; the stock macOS bash never runs the .cmd.
     printf -v _probe '%(%H)T' -1 2>/dev/null || skip "bash $BASH_VERSION has no printf clock; codex-hook.cmd runs only on Windows, under Git's bash 5"
     local now t
-    printf -v now '%(%s)T' -1
+    mmry_test_epoch_v now
     printf -v t '%(%H:%M:%S)T' $(( now - 15 ))
     export MMRY_CODEX_START_BUDGET=25
     LAUNCH_STAMP="${t#0}.50"

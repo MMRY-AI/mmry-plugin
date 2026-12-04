@@ -33,7 +33,7 @@ _is_windows() {
 
 # A %TIME%-shaped stamp N seconds ago, the way cmd writes it ("H:MM:SS.cc", the hour unpadded).
 _stamp_ago() {
-    local t; printf -v t '%(%s)T' -1
+    local t; mmry_test_epoch_v t
     t=$(( t - $1 ))
     local h m s; printf -v h '%(%H)T' "$t"; printf -v m '%(%M)T' "$t"; printf -v s '%(%S)T' "$t"
     printf '%d:%s:%s.50' "$((10#$h))" "$m" "$s"

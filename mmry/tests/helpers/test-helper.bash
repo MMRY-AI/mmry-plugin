@@ -75,3 +75,14 @@ export MMRY_AUTH_METHOD=""
 teardown() {
     mmry_teardown_tmp "$TEST_TMPDIR"
 }
+
+# Whole seconds now, into the variable named $1: the printf builtin on bash 4.2 and later, date on bash 3.2
+# (the bash a Mac ships, which has no printf %(...)T), as the product's _fh_epoch_v reads it (#35032).
+mmry_test_epoch_v() {
+    local _mmry_te=""
+    if (( BASH_VERSINFO[0] > 4 || ( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2 ) )); then
+        printf -v _mmry_te '%(%s)T' -1 2>/dev/null || _mmry_te=""
+    fi
+    [[ "$_mmry_te" =~ ^[0-9]+$ ]] || _mmry_te="$(date +%s)"
+    printf -v "$1" '%s' "$_mmry_te"
+}

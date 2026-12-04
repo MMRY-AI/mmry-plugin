@@ -1158,7 +1158,7 @@ _slow_check_interrupt() { # [--now] $1 the delay, then VAR=value ...
     export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"
     _spawned_and_started
     _await_start_done || { echo "setup: the start did not finish"; return 1; }
-    printf -v now '%(%s)T' -1
+    mmry_test_epoch_v now
     printf '%s\n' "$now" > "$SF"
     : > "$FAKE_ARGV_LOG"; _reset_log
     _slow_check_interrupt --now 3
