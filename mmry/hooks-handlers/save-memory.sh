@@ -191,10 +191,11 @@ if [[ -n "$CONTENT" ]] && [[ -n "$CONTEXT" || -n "$TOPIC" ]]; then
         CONTEXT="$CONTENT"
     fi
 fi
-# This route cannot keep a given topic: MMRY AI chooses each memory's topic itself (a backlog follow-up adds a
-# topic field to the route). Said once, on stderr, so the assistant does not report the topic it passed.
-if [[ -n "$TOPIC" && -n "$CONTEXT" ]]; then
-    echo "MMRY AI chooses the topic for this memory, so the --topic given is not used." >&2
+# This route cannot keep a given topic on a new save: MMRY AI chooses it (a backlog follow-up adds a topic field to
+# the route). Said once, on stderr, so the assistant does not report the topic it passed. A correction save
+# (--supersedes) keeps the replaced memory's topic, so nothing is said there (CMO 446). Wording cleared by cmo-mmry.
+if [[ -n "$TOPIC" && -n "$CONTEXT" && -z "$SUPERSEDES" ]]; then
+    echo "MMRY AI chooses the topic for this memory, so the --topic you gave was not used." >&2
 fi
 
 if [[ -z "$CONTEXT" ]]; then
