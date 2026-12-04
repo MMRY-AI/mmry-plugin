@@ -13,6 +13,7 @@
 #   LT2 the helpers lock is held: a second taker with the lying mkdir does not get it
 #   LT3 eight takers at once on a free names lock with the lying mkdir: never two holders
 #   LT4 control: with the lock free, a taker gets it at once, and releasing it leaves nothing behind
+#   LT5, LT6 a holder taken over after stalling past the limit releases without removing the new holder's lock
 
 load '../helpers/test-helper'
 
@@ -88,4 +89,37 @@ _with_lock() {
     run _with_lock '_fh_nlock && echo got; _fh_nunlock; _fh_lock 1 && echo got2; _fh_unlock'
     [[ "$output" == *got*got2* ]] || { echo "a free lock was not taken: [$output]"; return 1; }
     [[ ! -e "$W/names.lock" && ! -e "$W/set.lock" ]] || { echo "a lock was left behind: $(ls -la "$W")"; return 1; }
+}
+
+# A STALLED HOLDER'S RELEASE (J's review of 6241b91, lead 439). A holder that stalls past the lock's limit is taken
+# over; its own release later must not remove the new holder's lock, or a third taker gets in. The stalled holder's
+# clock is set back past the limit (20 s for the names lock's 10, 100 s for the helpers lock's 90), so the stamp it
+# writes is stale; the second taker, in a subshell with the real clock, takes the lock over and keeps it; then the
+# stalled holder releases, and the second taker's stamp must still be in the lock.
+@test "LT5: a names-lock holder taken over after stalling does not remove the new holder's lock when it releases (#35032)" {
+    run _with_lock '
+        _fh_now_s() { echo $(( $(date +%s) - 20 )); }
+        _fh_nlock || { echo "stalled taker could not take the free lock"; exit 9; }
+        ( _fh_nlocked=""; source "'"$FNS"'"; _fh_nlock && echo SECOND-TOOK )
+        second="$(cat "$names_lock/at" 2>/dev/null)"
+        _fh_nunlock
+        now="$(cat "$names_lock/at" 2>/dev/null)"
+        echo "second=[$second] after-release=[$now]"
+        [[ -n "$second" && "$now" == "$second" ]] && echo KEPT'
+    [[ "$output" == *SECOND-TOOK* ]] || { echo "setup: the second taker did not take the stale lock over: $output"; return 1; }
+    [[ "$output" == *KEPT* ]] || { echo "the stalled holder's release removed the new holder's lock: $output"; return 1; }
+}
+
+@test "LT6: a helpers-lock holder taken over after stalling does not remove the new holder's lock when it releases (#35032)" {
+    run _with_lock '
+        _fh_now_s() { echo $(( $(date +%s) - 100 )); }
+        _fh_lock 1 || { echo "stalled taker could not take the free lock"; exit 9; }
+        ( _fh_locked=""; source "'"$FNS"'"; _fh_lock 1 && { trap - EXIT; echo SECOND-TOOK; } )
+        second="$(cat "$lock_dir/at" 2>/dev/null)"
+        _fh_unlock
+        now="$(cat "$lock_dir/at" 2>/dev/null)"
+        echo "second=[$second] after-release=[$now]"
+        [[ -n "$second" && "$now" == "$second" ]] && echo KEPT'
+    [[ "$output" == *SECOND-TOOK* ]] || { echo "setup: the second taker did not take the stale lock over: $output"; return 1; }
+    [[ "$output" == *KEPT* ]] || { echo "the stalled holder's release removed the new holder's lock: $output"; return 1; }
 }
