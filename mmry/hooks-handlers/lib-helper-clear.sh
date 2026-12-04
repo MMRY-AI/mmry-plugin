@@ -11,6 +11,33 @@
 # ever taken here), is refused, and the caller falls back to the client's route, whose jq reader is exact.
 #
 # THE KEY NEVER REACHES AN ARGUMENT LIST: the header goes to curl on its stdin as a config ("-K -").
+#
+# mmry-lib: sets no shell options
+#
+# The line above is read by structural/file-integrity.bats (#33033). This file only defines functions and is
+# sourced by codex-hook.sh inside its `set +e` stretch, so a strict-mode line here (set -e plus -u and pipefail) would turn it back on
+# in that hook. Each function reports failure by its return status and is correct with or without strict mode;
+# CLK-05 in handlers/clock-bash32-35032.bats proves a caller's options are as they were after sourcing it.
+
+# Whether the Claude Code config file may be read as a fallback: never on Codex, which must not take the other
+# product's account (#31245 TC6). The same test as mmry-client.sh and lib-foundation-key.sh, defined only when the
+# caller has not already defined it.
+declare -F _mmry_claude_config_fallback_ok >/dev/null 2>&1 || _mmry_claude_config_fallback_ok() {
+    [[ "${MMRY_HOST:-}" != "codex" ]]
+}
+
+# The clock in whole seconds into _fh_epoch, or 1 when it cannot be read. The builtin where bash has one (4.2 and
+# later, as stop-check.sh reads it); bash 3.2, the bash a Mac ships, has no printf %(...)T, so date there, and
+# also whenever the builtin gives no number (#35032, the 1.39.1 Mac blocker). The one clock read for this file and
+# formation-helper.sh, which sources it.
+_fh_epoch_v() {
+    _fh_epoch=""
+    if (( BASH_VERSINFO[0] > 4 || ( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2 ) )); then
+        printf -v _fh_epoch '%(%s)T' -1 2>/dev/null || _fh_epoch=""   #35032-clock
+    fi
+    [[ "$_fh_epoch" =~ ^[0-9]+$ ]] || _fh_epoch="$(date +%s 2>/dev/null)"
+    [[ "$_fh_epoch" =~ ^[0-9]+$ ]]
+}
 
 # The API address into _fh_base and the key into _fh_key, or 1 when they cannot be read exactly.
 _fh_creds_v() {
@@ -22,7 +49,8 @@ _fh_creds_v() {
     # The file mmry_load_config would read, in its order. The environment wins over it, field by field.
     if [[ -n "${MMRY_CONFIG_FILE:-}" && -f "$MMRY_CONFIG_FILE" ]]; then f="$MMRY_CONFIG_FILE"
     elif [[ -n "${CLAUDE_PLUGIN_ROOT:-}" && -f "${CLAUDE_PLUGIN_ROOT}/mmry-config.json" ]]; then f="${CLAUDE_PLUGIN_ROOT}/mmry-config.json"
-    elif [[ "${MMRY_HOST:-}" != "codex" && -f "${HOME}/.claude/mmry-config.json" ]]; then f="${HOME}/.claude/mmry-config.json"
+    elif _mmry_claude_config_fallback_ok && [[ -n "${HOME:-}" && -f "${HOME}/.claude/mmry-config.json" ]]; then
+        f="${HOME}/.claude/mmry-config.json"
     fi
     if [[ -n "$f" ]]; then
         IFS= read -r -d '' s < "$f" || true
@@ -164,8 +192,8 @@ mmry_helper_early_clear() {
         [[ -n "$rest" ]] || return 1
     fi
     command -v curl >/dev/null 2>&1 || return 1
-    printf -v now '%(%s)T' -1 2>/dev/null || return 1
-    [[ "$now" =~ ^[0-9]+$ ]] || return 1
+    _fh_epoch_v || return 1
+    now="$_fh_epoch"
     _fh_creds_v || return 1
     _fh_session_header_v
     url="${_fh_base}/api/formations/${fid}/members/${c_mid}/helper"

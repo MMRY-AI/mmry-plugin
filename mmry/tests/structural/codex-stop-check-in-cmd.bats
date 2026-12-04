@@ -41,14 +41,14 @@ _r5_bash() {
 }
 # A marker stamped $2 seconds ago in $1, with its time and the launcher's record, as stop-check leaves it.
 _r5_marker() {
-    local d="$1" e s; printf -v e '%(%s)T' -1; s="$(_sod_now)"
+    local d="$1" e s; mmry_test_epoch_v e; s="$(_sod_now)"
     printf '%s\n' "$(( e - $2 ))" > "$d/.mmry-stop-checked.at"
     : > "$d/.mmry-stop-checked"
     printf '%05d %s' "$(( s - $2 ))" "$R5_DATE" > "$d/.mmry-stop-checked.cmd"
 }
 # The state stop-check reads, written into $1 for case $2. Times are relative to now.
 _r5_state() {
-    local d="$1" e s; printf -v e '%(%s)T' -1; s="$(_sod_now)"
+    local d="$1" e s; mmry_test_epoch_v e; s="$(_sod_now)"
     rm -f "$d/.mmry-stop-checked" "$d/.mmry-stop-checked.at" "$d/.mmry-stop-checked.cmd" "$d/.mmry-stop-count" "$d/.mmry-last-save" "$d"/.mmry-renewal-turn-*
     case "$2" in
         fresh) ;;
@@ -164,7 +164,7 @@ _r5_setup() {
     [[ -s "$R5_A/$R5_CLOCK" ]] || R5_FAILS="${R5_FAILS} [no clock: stop-check's launch left none]"
     # A clock cmd must not trust: another day's, one ahead of now, one that is not digits, a short or
     # too large epoch.
-    local s e; s="$(_sod_now)"; printf -v e '%(%s)T' -1
+    local s e; s="$(_sod_now)"; mmry_test_epoch_v e
     local -a clocks=(
         "another day's clock|$(printf '%05d %s %s' "$s" "$e" "Mon 01/01/2001")"
         "a clock 10 minutes ahead|$(printf '%05d %s %s' "$(( s + 600 ))" "$(( e + 600 ))" "$R5_DATE")"
@@ -235,7 +235,7 @@ _r5_fire() {
     (( s > 200 && s < 86400 - 200 )) || skip "too near midnight"
     rm -f "$f"
     _r5_fire MMRY_CODEX_HOOK_SECS="$(( s - 3 ))" MMRY_CODEX_HOOK_DATE="Wed 11/18/2026"
-    out="$(_r5_cat "$f")"; printf -v e '%(%s)T' -1
+    out="$(_r5_cat "$f")"; mmry_test_epoch_v e
     echo "clock: [$out] at epoch $e, seconds of the day $(_sod_now)" >&3
     [[ "$out" =~ ^([0-9]{5})\ ([0-9]{10})\ Wed\ 11/18/2026$ ]] || { echo "clock: [$out]"; return 1; }
     local cs="${BASH_REMATCH[1]}" ce="${BASH_REMATCH[2]}"

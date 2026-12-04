@@ -126,6 +126,7 @@ tests/fixtures/hold-fake-curl.sh
 tests/fixtures/self-update-2.15.2.sh
 tests/fixtures/session-init-2.15.2.sh
 tests/handlers/agent-name.bats
+tests/handlers/clock-bash32-35032.bats
 tests/handlers/codex-entry-batch.bats
 tests/handlers/codex-formation-lead.bats
 tests/handlers/codex-foundation-parts.bats
@@ -134,6 +135,7 @@ tests/handlers/codex-hook-trust.bats
 tests/handlers/codex-hook.bats
 tests/handlers/codex-idle-signal-34678.bats
 tests/handlers/codex-interrupt-budget.bats
+tests/handlers/codex-interrupt-sender.bats
 tests/handlers/codex-missing-tools.bats
 tests/handlers/codex-qa-delta.bats
 tests/handlers/codex-self-update.bats
@@ -178,6 +180,7 @@ tests/handlers/foundation-private-files.bats
 tests/handlers/foundation-renewal-turn.bats
 tests/handlers/foundation-status.bats
 tests/handlers/list-groups.bats
+tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
 tests/handlers/mcp-server.bats
 tests/handlers/plan-accepted.bats
@@ -185,6 +188,7 @@ tests/handlers/precompact-check.bats
 tests/handlers/qa-killers.bats
 tests/handlers/rate-limit-retry-34828.bats
 tests/handlers/rate-limit-session-34828.bats
+tests/handlers/save-content-35252.bats
 tests/handlers/save-entry-fields-file.bats
 tests/handlers/save-memory.bats
 tests/handlers/save-supersede.bats
@@ -203,6 +207,7 @@ tests/handlers/tmp-selfcheck.bats
 tests/handlers/userpromptsubmit-foundation.bats
 tests/handlers/visibility.bats
 tests/helpers/codex-hook-group.ps1
+tests/helpers/codex-interrupt-budget.bash
 tests/helpers/codex-per-message.bash
 tests/helpers/count-processes.ps1
 tests/helpers/formation-waiting-helpers.sh
