@@ -43,7 +43,8 @@
 #        the Stop, the clear arrives after, and the member's next message shows the offer
 #   CI11 exactly ONE Codex Stop registration runs both steps; no other Stop entry runs the reconcile
 #   CI12 the reconcile inside it stays inside what is left of the registration: too little left for a
-#        roster read and a clear sends nothing and leaves clear:pending; no time for the 409 retry skips it
+#        roster read and a clear starts none on the hook's clock: the detached subshell (#35032) sends it after
+#        the idle check, at its own 12 s limit; no time for the 409 retry skips it
 
 load '../helpers/test-helper'
 
@@ -398,13 +399,21 @@ _line_of_clear() { tr -d '\r' < "$URLS" | grep -n -E '^PUT [^ ]*/api/formations/
     cmd="$(_registered Stop formation-check)"
     [[ "$cmd" == *helper-reconcile* ]] || { echo "the Codex Stop handler does not run the reconcile: ${cmd}"; return 1; }
     # 1. A registration with 12 seconds (MMRY_CODEX_STOP_SECS, the test's clock): after the idle check
-    #    and the 4-second reserve, under the 17 a roster read (5) and a clear (12) need. No clear is
-    #    started, and clear:pending is left so the member's next Stop clears the mark.
+    #    and the 4-second reserve, under the 17 a roster read (5) and a clear (12) need. The hook starts no
+    #    clear on its own clock; #35032 (lead 439, option B): the detached subshell sends it after the idle
+    #    check, at its own full limit (12 s), so it lands at this turn end and clear:pending is dropped.
     _member; _helper_marked; : > "$URLS"
     MMRY_CODEX_STOP_SECS=12 FAKE_ROSTER="$(_own_roster)" FAKE_BODY='[]' _codex_hook Stop formation-check "$(_fixture main-stop)"
     [ "$(_idle_checks)" -eq 1 ] || { echo "the idle check did not run: $(cat "$URLS")"; return 1; }
-    [[ -z "$(_line_of_clear)" ]] || { echo "a clear was started with too little time: $(cat "$URLS")"; return 1; }
-    grep -qx 'clear:pending' "$helpers" || { echo "no clear:pending left: $(cat "$helpers" 2>/dev/null)"; return 1; }
+    local i
+    for (( i = 0; i < 40; i++ )); do [[ -n "$(_line_of_clear)" ]] && break; sleep 1; done
+    for (( i = 0; i < 20; i++ )); do [[ -d "${helpers}.lock" ]] || break; sleep 1; done
+    [[ -n "$(_line_of_clear)" ]] || { echo "the detached subshell never sent the clear: $(cat "$URLS")"; return 1; }
+    local idle_line; idle_line="$(tr -d '\r' < "$URLS" | grep -n -E '^GET [^ ]*/transmissions\?[^ ]*idle=1' | head -1 | cut -d: -f1)"
+    (( $(_line_of_clear) > idle_line )) || { echo "the clear came before the idle check: $(cat "$URLS")"; return 1; }
+    tr -d '\r' < "$URLS" | grep -E '^PUT [^ ]*/members/505/helper ' | head -1 | grep -q -- '--max-time 12' \
+        || { echo "the clear was not the detached subshell's (12 s limit): $(cat "$URLS")"; return 1; }
+    ! grep -qx 'clear:pending' "$helpers" 2>/dev/null || { echo "clear:pending outlived the clear: $(cat "$helpers")"; return 1; }
     # 2. Time for one clear but not its 409 retry (the reconcile itself handed 20 seconds): one PUT.
     _helper_marked; : > "$URLS"
     MMRY_FH_BUDGET_SECS=20 FAKE_PUT_CODE=409 FAKE_ROSTER="$(_own_roster)" \

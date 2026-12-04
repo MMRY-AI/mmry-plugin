@@ -55,6 +55,7 @@ hooks-handlers/lib-formation-prompts.sh
 hooks-handlers/lib-formation-roles.sh
 hooks-handlers/lib-foundation-key.sh
 hooks-handlers/lib-foundation-switch.sh
+hooks-handlers/lib-helper-clear.sh
 hooks-handlers/lib-hookread.sh
 hooks-handlers/lib-host.sh
 hooks-handlers/lib-jq.sh
@@ -132,6 +133,7 @@ tests/handlers/codex-helper-interrupt.bats
 tests/handlers/codex-hook-trust.bats
 tests/handlers/codex-hook.bats
 tests/handlers/codex-idle-signal-34678.bats
+tests/handlers/codex-interrupt-budget.bats
 tests/handlers/codex-missing-tools.bats
 tests/handlers/codex-qa-delta.bats
 tests/handlers/codex-self-update.bats
@@ -208,6 +210,7 @@ tests/helpers/foundation-set.bash
 tests/helpers/isolate-home.bash
 tests/helpers/live-foundation.bash
 tests/helpers/live-journey.bash
+tests/helpers/lock-race-35032.sh
 tests/helpers/mock-config.bash
 tests/helpers/mock-curl.sh
 tests/helpers/permission-rule-match.jq

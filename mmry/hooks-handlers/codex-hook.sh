@@ -537,10 +537,23 @@ fi
 #     left of the registration's 35 seconds after the launch, the idle check and a 4-second reserve.
 #     formation-helper.sh starts nothing it cannot finish in that (MMRY_CODEX_STOP_SECS, the registration's
 #     seconds, is the tests' clock).
+# Any session with a helpers file and a member-id cache (#35032, the early clear): a glob and two file tests, no process.
+_mmry_early_any_helpers() {
+    local _f
+    for _f in "${TMPDIR:-/tmp}"/.mmry-helpers-*; do
+        [[ -f "$_f" ]] || continue
+        [[ -f "${TMPDIR:-/tmp}/.mmry-helpermid-${_f##*/.mmry-helpers-}" ]] && return 0
+    done
+    return 1
+}
 _mmry_codex_stop_pair() {
     local _p="" _f _has="" _secs _left _launch=0 _now="" _t0 _t0s
     local _re_n='^[0-9]+$' _re_t='^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$'
     IFS= read -r -d '' -t 5 _p || true
+    # #35032 (lead 439, option B): THE ORDER STAYS #34906'S. The idle check runs first, while the mark is still
+    # set, so it can offer the member a queued piece on its strength; the reconcile below sends any pending clear
+    # after it. When the reconcile has too little of the 35 seconds left, formation-helper.sh hands the clear to
+    # its detached subshell, outside this hook's clock, so it is still sent at this turn end and never lost.
     bash "$TARGET" <<_MMRY_STOP_PAYLOAD_
 $_p
 _MMRY_STOP_PAYLOAD_
@@ -628,6 +641,23 @@ case "$HANDLER_NAME" in
     *)
         if [[ "$HANDLER_NAME" == formation-check && "${1:-}" == --then-helper-reconcile ]]; then
             _mmry_codex_stop_pair
+        elif [[ "$HANDLER_NAME" == formation-check && ! -t 0 && -f "${HANDLER_DIR}/lib-helper-clear.sh" ]] \
+             && _mmry_early_any_helpers; then
+            # THE EARLY CLEAR (#35032, lead 439; lib-helper-clear.sh). A session with helpers on record: read the
+            # payload's HEAD here, at most 4096 characters (bash's read goes byte by byte, about 2.8 s for a 500 KB
+            # tool payload on a loaded Windows host, so the whole of it is read once, by formation-check.sh, as
+            # before; F's Round 5 point 3). An interrupt's payload (about 600 bytes) fits in the head whole, and only
+            # a payload read whole may be sent early. formation-check.sh gets the head in MMRY_HOOK_PAYLOAD_HEAD and
+            # reads the rest of the same stdin; lib-hookread.sh joins them and drops the variable.
+            # Only a read that ended at the payload's end (status 1) has the whole of it: 0 is a full 4096, and over
+            # 128 is the 5 s timeout, whose head can look complete and is not (F's Round 8 point 1).
+            _mmry_ep=""; _mmry_rc=0
+            IFS= read -r -d '' -n 4096 -t 5 _mmry_ep || _mmry_rc=$?
+            if (( _mmry_rc == 1 )) && [[ "$_mmry_ep" == *'"collaborationinterrupt_agent"'* ]]; then
+                # shellcheck source=/dev/null
+                source "${HANDLER_DIR}/lib-helper-clear.sh" 2>/dev/null && mmry_helper_early_clear "$_mmry_ep" || true
+            fi
+            MMRY_HOOK_PAYLOAD_HEAD="$_mmry_ep" bash "$TARGET" "$@"
         else
             bash "$TARGET" "$@"
         fi
