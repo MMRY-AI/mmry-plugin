@@ -83,3 +83,38 @@ _epoch_reads() {
     [ "$status" -eq 0 ]
     [[ "$output" == "formation-helper.sh:"* ]]
 }
+
+# CLK-05 and CLK-06 (#35032 CI fixes, Seat F 560): lib-helper-clear.sh declares that it sets no shell options
+# (file-integrity.bats, #33033), because codex-hook.sh sources it inside a `set +e` stretch; and its fallback read
+# of the Claude Code config file is behind _mmry_claude_config_fallback_ok, false on Codex (#31245 TC6).
+
+@test "CLK-05: sourcing lib-helper-clear.sh leaves the caller's shell options as they were, strict or not (#35032)" {
+    run bash -c '
+        set +e +u +o pipefail
+        before="$-|$(set -o | grep -E "^(errexit|nounset|pipefail)[[:space:]]")"
+        source "$1" || exit 2
+        after="$-|$(set -o | grep -E "^(errexit|nounset|pipefail)[[:space:]]")"
+        [[ "$before" == "$after" ]] || { echo "loose changed: [$before] -> [$after]"; exit 3; }
+        set -euo pipefail
+        before="$-|$(set -o | grep -E "^(errexit|nounset|pipefail)[[:space:]]")"
+        source "$1" || exit 4
+        after="$-|$(set -o | grep -E "^(errexit|nounset|pipefail)[[:space:]]")"
+        [[ "$before" == "$after" ]] || { echo "strict changed: [$before] -> [$after]"; exit 5; }
+        echo ok' _ "$LIB"
+    [ "$status" -eq 0 ]
+    [ "$output" = "ok" ]
+}
+
+@test "CLK-06: the address and key are read from ~/.claude/mmry-config.json on Claude Code and never on Codex (#35032)" {
+    local h="${BATS_TEST_TMPDIR}/home"
+    mkdir -p "$h/.claude"
+    printf '%s' '{"apiUrl":"https://example.invalid","apiKey":"k123"}' > "$h/.claude/mmry-config.json"
+    run env -u MMRY_API_KEY -u MMRY_API_URL -u MMRY_AUTH_METHOD -u MMRY_CONFIG_FILE -u CLAUDE_PLUGIN_ROOT \
+        HOME="$h" MMRY_HOST=claude-code bash -c 'source "$1" || exit 2; _fh_creds_v || exit 3; echo "$_fh_base"' _ "$LIB"
+    [ "$status" -eq 0 ]
+    [ "$output" = "https://example.invalid" ]
+    run env -u MMRY_API_KEY -u MMRY_API_URL -u MMRY_AUTH_METHOD -u MMRY_CONFIG_FILE -u CLAUDE_PLUGIN_ROOT \
+        HOME="$h" MMRY_HOST=codex bash -c 'source "$1" || exit 2; _fh_creds_v && echo "read: $_fh_base"; echo refused' _ "$LIB"
+    [ "$status" -eq 0 ]
+    [ "$output" = "refused" ]
+}
