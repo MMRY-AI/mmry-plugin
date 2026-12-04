@@ -179,7 +179,9 @@ set_file="${TMPDIR:-/tmp}/.mmry-helpers-${sid}"
 # up to 20, and then goes on without it rather than lose the event.
 lock_dir="${set_file}.lock"
 _fh_locked=""
-_fh_now_s() { local n=""; printf -v n '%(%s)T' -1 2>/dev/null || n="$(date +%s 2>/dev/null)"; printf '%s' "$n"; }
+# Whole seconds, from the shared clock in lib-helper-clear.sh (#35032: bash 3.2 has no printf %(...)T); date when
+# that library is not loaded.
+_fh_now_s() { if _fh_epoch_v 2>/dev/null; then printf '%s' "$_fh_epoch"; else date +%s 2>/dev/null; fi; }
 _fh_unlock() {
     [[ -n "$_fh_locked" ]] || return 0
     rm -f "${lock_dir}/at" 2>/dev/null; rmdir "$lock_dir" 2>/dev/null; _fh_locked=""
@@ -355,7 +357,7 @@ _fh_early_done() {
     # is answered or stale, and leaves one still on the wire for another helper alone.
     if [[ "$e_agent" != "${agent:-}" ]]; then
         code=""; IFS= read -r code < "$cf" || true
-        printf -v now '%(%s)T' -1 2>/dev/null || now=""
+        now=""; _fh_epoch_v 2>/dev/null && now="$_fh_epoch"
         if [[ -n "$code" || ! "$e_at" =~ ^[0-9]+$ || ! "$now" =~ ^[0-9]+$ ]] || (( now - e_at > 15 )); then
             rm -f "$_fh_early_file" "$cf" 2>/dev/null || true
         fi
@@ -365,7 +367,7 @@ _fh_early_done() {
         for (( i = 0; i < 40; i++ )); do
             code=""; IFS= read -r code < "$cf" || true
             [[ -z "$code" ]] || break
-            printf -v now '%(%s)T' -1 2>/dev/null || now=""
+            now=""; _fh_epoch_v 2>/dev/null && now="$_fh_epoch"
             [[ "$now" =~ ^[0-9]+$ ]] && (( now - e_at <= 15 )) || break
             sleep 0.5 2>/dev/null || sleep 1
         done
@@ -397,7 +399,8 @@ _fh_early_wait() {
             fi
             return 0
         fi
-        printf -v now '%(%s)T' -1 2>/dev/null || return 0
+        _fh_epoch_v 2>/dev/null || return 0
+        now="$_fh_epoch"
         [[ "$now" =~ ^[0-9]+$ ]] && (( now - e_at <= 15 )) || return 0
         if [[ -z "${MMRY_FH_DEFERRED:-}" ]]; then
             ( printf '%s' "$payload" | env -u MMRY_FH_BUDGET_SECS -u MMRY_FH_DEADLINE_SOD MMRY_FH_DEFERRED=1 \
@@ -599,7 +602,7 @@ elif [[ "$action" == "start" ]]; then
     # and is not sent (lib-helper-clear.sh, _fh_early_quiet). Removed when this process ends; a deferred copy
     # writes its own.
     _fh_start_intent="${TMPDIR:-/tmp}/.mmry-helperstarting-${sid}"
-    _fh_si_now=""; printf -v _fh_si_now '%(%s)T' -1 2>/dev/null || _fh_si_now=""
+    _fh_si_now=""; _fh_epoch_v 2>/dev/null && _fh_si_now="$_fh_epoch"
     if [[ "$_fh_si_now" =~ ^[0-9]+$ ]]; then
         ( umask 077; printf '%s\n' "$_fh_si_now" > "$_fh_start_intent" ) 2>/dev/null || true
         trap '_fh_unlock; rm -f "$_fh_start_intent" 2>/dev/null' EXIT

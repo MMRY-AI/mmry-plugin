@@ -12,6 +12,19 @@
 #
 # THE KEY NEVER REACHES AN ARGUMENT LIST: the header goes to curl on its stdin as a config ("-K -").
 
+# The clock in whole seconds into _fh_epoch, or 1 when it cannot be read. The builtin where bash has one (4.2 and
+# later, as stop-check.sh reads it); bash 3.2, the bash a Mac ships, has no printf %(...)T, so date there, and
+# also whenever the builtin gives no number (#35032, the 1.39.1 Mac blocker). The one clock read for this file and
+# formation-helper.sh, which sources it.
+_fh_epoch_v() {
+    _fh_epoch=""
+    if (( BASH_VERSINFO[0] > 4 || ( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2 ) )); then
+        printf -v _fh_epoch '%(%s)T' -1 2>/dev/null || _fh_epoch=""   #35032-clock
+    fi
+    [[ "$_fh_epoch" =~ ^[0-9]+$ ]] || _fh_epoch="$(date +%s 2>/dev/null)"
+    [[ "$_fh_epoch" =~ ^[0-9]+$ ]]
+}
+
 # The API address into _fh_base and the key into _fh_key, or 1 when they cannot be read exactly.
 _fh_creds_v() {
     _fh_key=""; _fh_base=""
@@ -164,8 +177,8 @@ mmry_helper_early_clear() {
         [[ -n "$rest" ]] || return 1
     fi
     command -v curl >/dev/null 2>&1 || return 1
-    printf -v now '%(%s)T' -1 2>/dev/null || return 1
-    [[ "$now" =~ ^[0-9]+$ ]] || return 1
+    _fh_epoch_v || return 1
+    now="$_fh_epoch"
     _fh_creds_v || return 1
     _fh_session_header_v
     url="${_fh_base}/api/formations/${fid}/members/${c_mid}/helper"
