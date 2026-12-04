@@ -185,7 +185,7 @@ _fh_locked=""
 _fh_now_s() { if _fh_epoch_v 2>/dev/null; then printf '%s' "$_fh_epoch"; else date +%s 2>/dev/null; fi; }
 _fh_unlock() {
     [[ -n "$_fh_locked" ]] || return 0
-    rm -f "${lock_dir}/at" 2>/dev/null; rmdir "$lock_dir" 2>/dev/null; _fh_locked=""
+    _fh_release "$lock_dir" "$_fh_locked"; _fh_locked=""
 }
 # A STALE LOCK, AND ONE TAKER (#35032: D's F5, I's R2, lead 439). A lock is stale when its stamp is older than
 # the limit, or, when it has no readable stamp (its holder was cut off between mkdir and the stamp, or between
@@ -244,12 +244,26 @@ _fh_takeover() { # $1 the lock folder, $2 the limit in seconds
 # the stamp holds the lock, whatever mkdir answered. The Rust coreutils that Ubuntu now ships has a mkdir that
 # reports success to two processes for one folder (390 of 400 two-process trials on the CI runner, uutils 0.10.0),
 # so a folder mkdir says it made is no proof of holding it; bash's own O_EXCL create let two through in 0 of 400.
+# On success the stamp it wrote is in _fh_took, which the holder keeps to release with.
 _fh_try_take() { # $1 the lock folder
     local now
+    _fh_took=""
     mkdir "$1" 2>/dev/null
     [[ -d "$1" ]] || return 1
     now="$(_fh_now_s)"
-    ( set -C; printf '%s\n' "$now" > "$1/at" ) 2>/dev/null
+    [[ "$now" =~ ^[0-9]+$ ]] || return 1
+    ( set -C; printf '%s\n' "$now" > "$1/at" ) 2>/dev/null || return 1
+    _fh_took="$now"
+}
+# RELEASE ONLY ONE'S OWN LOCK (J's review of 6241b91, lead 439). A holder that stalled past the limit was taken over,
+# and the lock is now another's; its release must leave that alone. So the stamp file and the folder are removed
+# only while 'at' still reads the stamp this holder wrote ($2), the compare _fh_takeover makes.
+_fh_release() { # $1 the lock folder, $2 the stamp this holder wrote
+    local cur=""
+    [[ -f "$1/at" ]] && read -r cur < "$1/at" 2>/dev/null
+    [[ -n "$2" && "$cur" == "$2" ]] || return 0
+    rm -f "$1/at" 2>/dev/null; rmdir "$1" 2>/dev/null
+    return 0
 }
 _fh_lock() { # $1: the seconds to wait
     local waited=0
@@ -258,7 +272,7 @@ _fh_lock() { # $1: the seconds to wait
         (( waited < $1 )) || return 1
         sleep 1; waited=$(( waited + 1 ))
     done
-    _fh_locked=1
+    _fh_locked="$_fh_took"   # the stamp this holder wrote, kept to release with (_fh_release)
     trap '_fh_unlock' EXIT
     return 0
 }
@@ -527,12 +541,12 @@ _fh_nlock() {
         (( tries < 25 )) || return 1
         sleep 0.2 2>/dev/null || sleep 1; tries=$(( tries + 1 ))
     done
-    _fh_nlocked=1
+    _fh_nlocked="$_fh_took"   # the stamp this holder wrote, kept to release with (_fh_release)
     return 0
 }
 _fh_nunlock() {
     [[ -n "$_fh_nlocked" ]] || return 0
-    rm -f "${names_lock}/at" 2>/dev/null; rmdir "$names_lock" 2>/dev/null; _fh_nlocked=""
+    _fh_release "$names_lock" "$_fh_nlocked"; _fh_nlocked=""
 }
 _fh_names_read() {
     names=()
