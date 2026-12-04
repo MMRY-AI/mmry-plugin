@@ -26,6 +26,14 @@ jobs:
         run: CLOCK=builtin bash mmry/tests/helpers/lock-race-probe-E.sh mmry/hooks-handlers/formation-helper.sh 8 20 noat 0.3 2>&1 | head -c 900000
       - name: Probe stamped with the shipped builtin clock (20 rounds, N=8)
         run: CLOCK=builtin bash mmry/tests/helpers/lock-race-probe-E.sh mmry/hooks-handlers/formation-helper.sh 8 20 stamped 0.3 2>&1 | head -c 900000
+      - name: Lock tests on the fixed helper (LT1 to LT4)
+        if: always()
+        run: cd mmry && ./tests/libs/bats-core/bin/bats tests/handlers/lock-take-35032.bats
+      - name: Seat I race on the fixed helper, noat and stamped
+        if: always()
+        run: |
+          bash mmry/tests/helpers/lock-race-35032.sh mmry/hooks-handlers/formation-helper.sh 8 20 noat
+          bash mmry/tests/helpers/lock-race-35032.sh mmry/hooks-handlers/formation-helper.sh 8 20 stamped
       - name: IB27 as the suite runs it
         if: always()
         run: |
