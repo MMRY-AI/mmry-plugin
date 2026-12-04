@@ -180,6 +180,7 @@ tests/handlers/foundation-private-files.bats
 tests/handlers/foundation-renewal-turn.bats
 tests/handlers/foundation-status.bats
 tests/handlers/list-groups.bats
+tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
 tests/handlers/mcp-server.bats
 tests/handlers/plan-accepted.bats
