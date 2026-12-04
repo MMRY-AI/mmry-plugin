@@ -16,6 +16,9 @@ RENEWAL_CARDLESS_TRIAL_32093="Your credits are used up, and this free trial has 
 # renewal retry sentence for a renewal stopped before any payment was asked for.
 RENEWAL_PROCESSING_32093="Your credits are used up, and your renewal payment is still being processed. Your credits will be added once it goes through, so please try again later. If they are still missing after that, email info@mmryai.com."
 RENEWAL_RETRY_32093="Your credits are used up, and your plan could not be renewed just now. Nothing was charged. Please try again in a few minutes."
+# Fix round 3d (cmo-mmry 446, 2026-12-03): an earlier renewal payment was declined and its
+# invoice is still open, so no new renewal starts beside it (OpenRenewalDeclinedMessage).
+RENEWAL_OPEN_DECLINED_32093="Your credits are used up, and your last renewal payment did not go through, so nothing was charged. An account administrator can update the card at mmryai.com/account, and you can try again in about a day."
 
 # What develop's API said for a bank confirmation before #32093, kept to show the cases red against it.
 RENEWAL_OLD_WORDING_32093="Your credits are used up and the renewal payment did not go through. An account administrator can update the card at mmryai.com/account."
@@ -27,6 +30,7 @@ RENEWAL_REASONS_32093=(
     "$RENEWAL_CARDLESS_TRIAL_32093"
     "$RENEWAL_PROCESSING_32093"
     "$RENEWAL_RETRY_32093"
+    "$RENEWAL_OPEN_DECLINED_32093"
 )
 
 # The body the API answers a refused request with. MMRY_32093_SERVER_SAYS, when set, stands in
