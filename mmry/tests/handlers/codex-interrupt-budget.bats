@@ -1000,14 +1000,24 @@ _first_put_after() {
     [[ -n "$at" ]] && echo $(( at - $1 )) || echo 99
 }
 # The interrupt with formation-check.sh slowed by FAKE_CHECK_START_DELAY seconds, as a loaded host starts it.
-_slow_check_interrupt() { # $1 the delay, then VAR=value ...
-    local d="$1" i; shift
-    # The start before it must be finished: its lock released and its intent gone. A start still running is a
-    # doubt the early path rightly refuses; under load its process can outlive its hook (IB35 in r12b).
+# The start before an interrupt must be finished: its lock released and its intent gone. A start still running is
+# a doubt the early path rightly refuses; under load its process can outlive its hook (IB35 in r12b).
+_await_start_done() {
+    local i
     for (( i = 0; i < 30; i++ )); do
-        [[ ! -d "${HELPERS}.lock" && ! -e "${TMPDIR:-/tmp}/.mmry-helperstarting-${SID}" ]] && break
+        [[ ! -d "${HELPERS}.lock" && ! -e "${TMPDIR:-/tmp}/.mmry-helperstarting-${SID}" ]] && return 0
         sleep 1
     done
+    return 1
+}
+# --now first: no wait. A test that plants a held lock or a start intent itself (IB33, IB38) waits for the start
+# with _await_start_done BEFORE it plants them, so the wait cannot sit on what the test planted (F's Round 11) and
+# the start's own exit cannot remove a planted intent.
+_slow_check_interrupt() { # [--now] $1 the delay, then VAR=value ...
+    local wait=1 d
+    if [[ "${1:-}" == --now ]]; then wait=""; shift; fi
+    d="$1"; shift
+    [[ -z "$wait" ]] || _await_start_done || true
     T0=$(date +%s)
     _codex_event PostToolUse "$(_fixture interrupt-post)" PATH="$SLOWBIN:$PATH" FAKE_CHECK_START_DELAY="$d" "$@"
 }
@@ -1031,6 +1041,7 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     local why
     for why in second-helper spawn-in-flight await-in-flight lock-held no-cache other-formation; do
         _spawned_and_started
+        _await_start_done || { echo "$why: setup: the start did not finish"; return 1; }
         case "$why" in
             second-helper) printf '%s\n' "$AGENT_B" >> "$HELPERS" ;;
             spawn-in-flight) printf 'spawn:later_one\n' >> "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" ;;
@@ -1041,7 +1052,7 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
         esac
         rm -f "$(_early_file)" "$(_early_file).code"
         _reset_log
-        _slow_check_interrupt 4
+        _slow_check_interrupt --now 4
         [[ ! -f "$(_early_file)" ]] || { echo "$why: an early clear was recorded"; return 1; }
         local after; after="$(_first_put_after "$T0")"
         (( after >= 4 )) || { echo "$why: a clear started ${after} s after the hook, before formation-check.sh ran: $(_puts)"; return 1; }
@@ -1146,10 +1157,11 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     local SF="${TMPDIR:-/tmp}/.mmry-helperstarting-${SID}" now
     export FAKE_ARGV_LOG="$TEST_TMPDIR/argv"
     _spawned_and_started
+    _await_start_done || { echo "setup: the start did not finish"; return 1; }
     printf -v now '%(%s)T' -1
     printf '%s\n' "$now" > "$SF"
     : > "$FAKE_ARGV_LOG"; _reset_log
-    _slow_check_interrupt 3
+    _slow_check_interrupt --now 3
     [ "$(_await_clears 40 1)" -eq 1 ] || { echo "the normal path did not send: $(cat "$URLS")"; return 1; }
     _await_unlocked 30 || true
     ! _clear_argv | grep -q -- ' --data-binary {' || { echo "an early clear went out during a start: $(_clear_argv)"; return 1; }
@@ -1157,9 +1169,10 @@ _slow_check_interrupt() { # $1 the delay, then VAR=value ...
     # A stale intent (a start that died 100 s ago) does not hold the early clear back.
     rm -f "$HELPERS" "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}"
     _spawned_and_started
+    _await_start_done || { echo "setup: the second start did not finish"; return 1; }
     printf '%s\n' "$(( now - 100 ))" > "$SF"
     : > "$FAKE_ARGV_LOG"; _reset_log
-    _slow_check_interrupt 3
+    _slow_check_interrupt --now 3
     [ "$(_await_clears 40 1)" -eq 1 ] || { echo "no clear with a stale intent: $(cat "$URLS")"; return 1; }
     _await_unlocked 30 || true
     _clear_argv | grep -q -- ' --data-binary {' || { echo "a stale intent held the early clear back: $(_clear_argv)"; return 1; }
