@@ -188,6 +188,66 @@ _quiet() { [[ "$status" -eq 0 && -z "$OUT" && -z "$ERR" ]]; }
     _reminded || { echo "new work behind an escaped path was not seen: $status [$OUT]"; return 1; }
 }
 
+# ---- requirement 2 on older Claude Code: the channel follows the client version ----------------------
+# Measured 2026-12-06 (plans/MMRY/v1.40/35312/measurement-35312-N.md, older versions): Claude Code
+# 2.0.77 to 2.1.162 accept Stop additionalContext and DROP it, so the assistant never sees the reminder;
+# 2.1.163 (2026-06-04) is the first that delivers it. Every transcript line carries "version", so the
+# hook reads the client's version there and keeps the #30642 delivery (stderr, exit 2) below 2.1.163.
+
+# The session's client is version $1 (a transcript line in Claude Code's shape).
+_client() {
+    printf '{"type":"user","version":"%s","message":{"role":"user","content":"hi"}}\n' "$1" >> "$TRANSCRIPT"
+}
+_reminded_old() {
+    [[ "$status" -eq 2 && -z "$OUT" && "$ERR" == 'Save what is new since the last memory'* ]]
+}
+
+@test "35312 R2: on Claude Code older than 2.1.163 the reminder keeps stderr and exit 2, which those versions deliver" {
+    local v
+    for v in 2.1.162 2.1.100 2.0.77 1.0.128; do
+        rm -f "$TEST_TMPDIR"/.mmry-stop-* "$TEST_TMPDIR/.mmry-last-save"
+        printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' > "$TRANSCRIPT"
+        _client "$v"
+        _fire false
+        _reminded_old || { echo "$v: status $status, stdout [$OUT], stderr [$ERR]"; return 1; }
+    done
+}
+
+@test "35312 R2: on Claude Code 2.1.163 and later the reminder is Stop additionalContext" {
+    local v
+    for v in 2.1.163 2.1.200 2.1.337 2.2.0 3.0.1; do
+        rm -f "$TEST_TMPDIR"/.mmry-stop-* "$TEST_TMPDIR/.mmry-last-save"
+        printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' > "$TRANSCRIPT"
+        _client "$v"
+        _fire false
+        _reminded || { echo "$v: status $status, stdout [$OUT], stderr [$ERR]"; return 1; }
+    done
+}
+
+@test "35312 R2: the client version is the LAST one in the transcript (a session that updated mid-way)" {
+    _client 2.1.100; _client 2.1.337
+    _fire false; _reminded || { echo "an updated session got the old channel: $status [$OUT] [$ERR]"; return 1; }
+    rm -f "$TEST_TMPDIR"/.mmry-stop-*
+    _client 2.1.162
+    _fire false; _reminded_old || { echo "last version 2.1.162 got the new channel: $status [$OUT] [$ERR]"; return 1; }
+}
+
+@test "35312 R2: an unreadable or odd version, or no transcript, uses Stop additionalContext (the current client's channel)" {
+    _client "abc"
+    _fire false; _reminded || { echo "odd version: $status [$OUT] [$ERR]"; return 1; }
+    rm -f "$TEST_TMPDIR"/.mmry-stop-* "$TRANSCRIPT"
+    _fire false; _reminded || { echo "no transcript: $status [$OUT] [$ERR]"; return 1; }
+}
+
+@test "35312 R2/R3: on an old client a skip still waits for new work, and the turn after work is reminded the old way" {
+    _client 2.1.100
+    _fire false; _reminded_old || return 1
+    _fire true;  _quiet || { echo "the reminder's own turn spoke: $status [$OUT] [$ERR]"; return 1; }
+    _fire false; _quiet || { echo "no new work, but reminded: $status [$OUT] [$ERR]"; return 1; }
+    _tool Edit
+    _fire false; _reminded_old || { echo "new work on an old client: $status [$OUT] [$ERR]"; return 1; }
+}
+
 # ---- Codex is unchanged ----------------------------------------------------------------------------
 
 @test "35312: Codex still answers on UserPromptSubmit with its own additionalContext, and keeps no skip record" {
