@@ -311,6 +311,7 @@ tests/structural/formation-roster-progress-shown.bats
 tests/structural/formation-roster.bats
 tests/structural/formation-save-outcome.bats
 tests/structural/formation-say.bats
+tests/structural/formation-since-id.bats
 tests/structural/formation-stale-membership.bats
 tests/structural/formation-tool-marker.bats
 tests/structural/foundation-isolation.bats
