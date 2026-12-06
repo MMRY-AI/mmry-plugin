@@ -164,6 +164,16 @@ _quiet() { [[ "$status" -eq 0 && -z "$OUT" && -z "$ERR" ]]; }
     _fire false; _reminded || { echo "no transcript, and the reminder was dropped: $status [$OUT]"; return 1; }
 }
 
+@test "35312 R3: a transcript that shrank after the skip (rewritten or compacted) still gets the reminder" {
+    # The skip records where the transcript ended. If the file is now shorter, the bytes after that point
+    # no longer exist and new work cannot be seen there, so the hook reminds rather than stay quiet.
+    _tool Edit; _tool Bash; _tool Write
+    _fire false; _reminded || return 1
+    _fire true;  _quiet || return 1
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"compacted"}}' > "$TRANSCRIPT"
+    _fire false; _reminded || { echo "a shrunk transcript silenced the reminder: $status [$OUT] [$ERR]"; return 1; }
+}
+
 @test "35312 R3: another session's skip does not silence this session" {
     _fire false; _reminded || return 1
     _fire true;  _quiet || return 1

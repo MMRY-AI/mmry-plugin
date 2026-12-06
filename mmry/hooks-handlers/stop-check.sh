@@ -9,11 +9,11 @@
 #   ever calling save-memory.sh. Net effect: multi-hour sessions produced zero memories.
 #
 #   This version:
-#     1. Delivers the directive on STDERR and keeps exit 2 (#30642). On exit 2 Claude Code
-#        feeds the hook's stderr to the model and ignores stdout JSON, so the directive now
-#        reaches the model instead of surfacing only as "Blocked by hook". Keeping exit 2
-#        preserves the block (no exit-code change). systemMessage was user-only and never
-#        reached the model.
+#     1. Delivers the directive so it reaches the model. #30642 used STDERR with exit 2; since
+#        #35312, Claude Code 2.1.163 and later get it as Stop additionalContext on stdout with
+#        exit 0 (shown as "Stop hook says", not as an error), and older clients keep stderr with
+#        exit 2. See CLAUDE CODE: A REMINDER, NOT AN ERROR near the end. systemMessage was
+#        user-only and never reached the model.
 #     2. The directive is a single imperative line with an explicit skip clause, so the model
 #        acts rather than replying "Acknowledged".
 #     3. Track last successful save via ${TMPDIR}/.mmry-last-save (written by
@@ -440,16 +440,11 @@ else
 fi
 DIRECTIVE="Save what is new since the last memory: identify decisions, findings, and corrections from this segment of the session, then ${_mmry_save_how}. If nothing new is worth keeping, skip and proceed.${last_save_clause}${escalation_clause}${compaction_clause}"
 
-# #30642: deliver the directive on stderr and keep exit 2. On exit 2 (which blocks the stop)
-# Claude Code discards stdout entirely and feeds the hook's STDERR to the model, so we emit
-# ONLY to stderr - no JSON. Emitting the directive as JSON would force backslash escaping that
-# leaks into the model-visible text; stderr-only keeps it clean. exit 2 preserves the block;
-# moving to exit 0 would risk changing it. The user-only systemMessage is dropped.
 # HOW THIS REACHES THE MODEL, PER HOST (#31245, 2026-09-20).
 #
-# Claude Code: unchanged. stderr plus exit 2, the #30642 contract. On exit 2 Claude Code discards
-# stdout and feeds stderr to the model, so we emit ONLY to stderr; emitting JSON there would force
-# escaping that leaks into the model-visible text.
+# Claude Code: Stop additionalContext with exit 0 since #35312, or stderr with exit 2 (the #30642
+# contract) on clients older than 2.1.163; see CLAUDE CODE: A REMINDER, NOT AN ERROR below. The JSON
+# escaping is parameter expansion and the parsed text the model reads is clean (tested).
 #
 # Codex: additionalContext on stdout with exit 0, registered on UserPromptSubmit rather than Stop.
 # Measured against real sessions: exit 2 is reported Failed on EVERY Codex event and delivers
