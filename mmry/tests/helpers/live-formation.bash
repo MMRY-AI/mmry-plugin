@@ -13,10 +13,9 @@
 #   MMRY_INTEGRATION_API_KEY   a throwaway test account's key (never production). The account needs
 #                              the Formation upgrade, or every Formation route answers 403.
 #
-# WITHOUT THEM THE SPEC SKIPS, with the reason, and contacts nothing. That is the lead's instruction
-# for these two files (31318 brief, 2026-12-05) and it differs from the J-011 specs, which fail.
-# A SKIP IS NOT A PASS. The run that proves the journey sets MMRY_LIVE_REQUIRED=1, and a missing
-# address or key then FAILS with the reason instead of skipping.
+# WITHOUT THEM THE SPEC FAILS, with the reason, and contacts nothing. A journey spec never skips,
+# as the J-011 specs never skip (release lead 439, 2026-12-05): a run without its environment is a
+# failed run, never a quiet one.
 #
 # ONE ACCOUNT, TWO WINDOWS. The lead and the member are two sessions of the same person, which is
 # how one person runs a Formation across several windows. The lead's side is arranged with direct
@@ -25,8 +24,8 @@
 # NEVER A CREDENTIAL IN OUTPUT. The key is written only to the private config file the member's
 # window reads, and to curl's header inside live_api. No helper echoes it.
 
-# lf_gate - decides whether this run can go ahead. Prints nothing. Returns 0 to run, and otherwise
-# writes the reason to "$BATS_FILE_TMPDIR/skip-reason" (or fails when MMRY_LIVE_REQUIRED=1).
+# lf_gate - decides whether this run can go ahead. Returns 0 to run, and otherwise
+# prints the reason to stderr and returns 1, so setup_file fails and every test fails with it.
 lf_gate() {
     local reason=""
     if [[ -z "${MMRY_LIVE_API_URL:-}" ]]; then
@@ -35,25 +34,14 @@ lf_gate() {
         reason="MMRY_INTEGRATION_API_KEY is not set: this spec needs a throwaway test account's key (never production)"
     fi
     if [[ -n "$reason" ]]; then
-        if [[ "${MMRY_LIVE_REQUIRED:-}" == "1" ]]; then
-            echo "$reason" >&2
-            return 1
-        fi
-        printf '%s' "$reason" > "$BATS_FILE_TMPDIR/skip-reason"
-        return 2
+        echo "$reason" >&2
+        return 1
     fi
     # An address that is not Integration or loopback is refused outright, never skipped: pointing
     # this at production is a mistake to stop, not a run to wave through.
     live_service_url || return 1
     live_resolve_jq || return 1
     return 0
-}
-
-# lf_skip_unless_live - first line of every test.
-lf_skip_unless_live() {
-    if [[ -f "$BATS_FILE_TMPDIR/skip-reason" ]]; then
-        skip "$(cat "$BATS_FILE_TMPDIR/skip-reason")"
-    fi
 }
 
 # lf_nonce - unique per run, so a message from an earlier run can never satisfy this one.

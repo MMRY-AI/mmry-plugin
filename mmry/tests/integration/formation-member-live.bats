@@ -30,11 +30,11 @@
 #
 # WHAT THIS FILE DOES NOT PROVE. It runs the handler, not the hook command hooks/hooks.json registers; hooks-registered-delivery.bats covers the registration.
 #
-# Run:   MMRY_LIVE_REQUIRED=1 MMRY_LIVE_API_URL=https://integration.mmryai.com MMRY_INTEGRATION_API_KEY=... \
+# Run:   MMRY_LIVE_API_URL=https://integration.mmryai.com MMRY_INTEGRATION_API_KEY=... \
 #          mmry/tests/libs/bats-core/bin/bats mmry/tests/integration/formation-member-live.bats
-# Without MMRY_LIVE_API_URL and MMRY_INTEGRATION_API_KEY every test SKIPS with the reason and nothing
-# is contacted (helpers/live-formation.bash). A skip is not a pass: the proving run sets
-# MMRY_LIVE_REQUIRED=1. Everything runs in a private HOME and TMPDIR.
+# Without MMRY_LIVE_API_URL and MMRY_INTEGRATION_API_KEY every test FAILS with the reason and nothing
+# is contacted (helpers/live-formation.bash); a journey spec never skips. Everything runs in a
+# private HOME and TMPDIR.
 
 load '../libs/bats-support/load'
 load '../libs/bats-assert/load'
@@ -59,7 +59,6 @@ setup_file() {
     export LIVE_SPEC_NAME="formation-member-live.bats"
     local gate=0
     lf_gate || gate=$?
-    [[ "$gate" -eq 2 ]] && return 0      # skipping: nothing is contacted
     [[ "$gate" -eq 0 ]] || return 1
     export LIVE_JQ LIVE_URL
 
@@ -124,7 +123,6 @@ setup_file() {
 }
 
 teardown_file() {
-    [[ -f "$BATS_FILE_TMPDIR/skip-reason" ]] && return 0
     [[ -d "$BATS_FILE_TMPDIR/state" ]] || return 0
     live_resolve_jq >/dev/null 2>&1 || true
     live_service_url >/dev/null 2>&1 || return 0
@@ -138,7 +136,6 @@ teardown_file() {
 _s() { printf '%s' "$BATS_FILE_TMPDIR/state"; }
 
 @test "J-019 claude-code: the member joins through the plugin and is on the roster" {
-    lf_skip_unless_live
     run cat "$(_s)/join.out"
     assert_output --partial "Joined formation $(cat "$(_s)/formation-id")"
     [[ -f "$(_s)/member-id" ]] || { echo "the lead's roster shows no member entry after the join"; cat "$(_s)/join.err"; return 1; }
@@ -147,7 +144,6 @@ _s() { printf '%s' "$BATS_FILE_TMPDIR/state"; }
 }
 
 @test "J-019 claude-code: a session of the same key that never joined is handed nothing (the check can fail)" {
-    lf_skip_unless_live
     # THE CONTROL. This window signs in with the same key and asks about the same Formation, but its
     # session is not on the roster, so the service serves it nothing. If this test saw the message,
     # the test below would prove nothing about the member.
@@ -156,7 +152,6 @@ _s() { printf '%s' "$BATS_FILE_TMPDIR/state"; }
 }
 
 @test "J-019 claude-code: a message directed to the member reaches its session through the key-authenticated check" {
-    lf_skip_unless_live
     local directed; directed="$(cat "$(_s)/nonce-directed")"
     # On Claude Code a message found after a tool call is handed over on stderr with exit 2.
     run cat "$(_s)/check1.status"
@@ -166,13 +161,11 @@ _s() { printf '%s' "$BATS_FILE_TMPDIR/state"; }
 }
 
 @test "J-019 claude-code: the same message is not delivered a second time" {
-    lf_skip_unless_live
     run cat "$(_s)/check2.out"
     refute_output --partial "$(cat "$(_s)/nonce-directed")"
 }
 
 @test "J-019 claude-code: the member sends a message to the lead through the plugin, and the lead receives it" {
-    lf_skip_unless_live
     local reply lead_id member_id
     reply="$(cat "$(_s)/nonce-reply")"; lead_id="$(cat "$(_s)/lead-member-id")"; member_id="$(cat "$(_s)/member-id")"
     run cat "$(_s)/say.status"
@@ -186,7 +179,6 @@ _s() { printf '%s' "$BATS_FILE_TMPDIR/state"; }
 }
 
 @test "J-019 claude-code: the member's key naming a session nobody registered is served an empty list" {
-    lf_skip_unless_live
     # The key rule (DD-230) seen from the plugin's side: HTTP 200 and an empty array.
     run cat "$(_s)/unregistered.code"
     assert_output "200"
