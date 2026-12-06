@@ -1132,11 +1132,11 @@ _poll_once() {
     _acquire "$_mutex_dir" 120 || return 1
     _held_mutex=1
 
-    local last_seen last_seen_id
+    local last_seen
     mmry_formation_state_read "$session_id" || true
     last_seen="$MMRY_FS_LAST_SEEN"
     # #31288: the other half of the position, empty for a file an older plugin wrote.
-    last_seen_id="$MMRY_FS_LAST_SEEN_ID"
+    local last_seen_id="$MMRY_FS_LAST_SEEN_ID"
     # Directed messages already printed and not yet reported to the service as read (#31721).
     _fc_shown_owed="$MMRY_FS_SHOWN"
     # STILL HERE (#31844). Bring the record's time up to date before anything can fail, so a member
