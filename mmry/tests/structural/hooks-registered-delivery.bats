@@ -1,6 +1,9 @@
 #!/usr/bin/env bats
 # hooks-registered-delivery.bats - the save reminders reach the assistant AS REGISTERED (#34973).
 #
+# (#35312: stop-check.sh now delivers as Stop additionalContext on stdout with exit 0; TC1 below pins
+# that the registration carries it through. plan-accepted-check.sh still uses exit 2.)
+#
 # WHY THIS FILE EXISTS. stop-check.sh and plan-accepted-check.sh deliver to the model by writing their
 # directive to stderr and exiting 2: on exit 2 Claude Code hands a Stop or PostToolUse hook's stderr to
 # the model, and on exit 0 it only records it in the session log. Their tests ran the HANDLERS directly
@@ -67,11 +70,17 @@ _fire() {
 
 # ---- the reminders reach the model --------------------------------------------------------------
 
-@test "34973 TC1: the Stop registration, run as registered, exits 2 with the save directive on stderr" {
+@test "34973 TC1: the Stop registration, run as registered, delivers the save directive (#35312: Stop additionalContext on stdout, exit 0)" {
+    # #35312 moved the Stop reminder off exit 2, which Claude Code records as a hook error ("stop hook
+    # problem"), onto Stop hookSpecificOutput.additionalContext with exit 0, which reaches the model and
+    # raises nothing (measured on 2.1.337, plans/MMRY/v1.40/35312/measurement-35312-N.md). The point of
+    # this file stands: the registered command, not only the handler, must carry it through.
     _fire Stop stop-check || return 1
-    [[ "$RC" -eq 2 ]] || { echo "registered Stop command exited $RC, not 2: the reminder stays in the log. stderr: $ERR"; return 1; }
-    [[ "$ERR" == *'Save what is new since the last memory'* ]] || { echo "no directive on stderr: $ERR"; return 1; }
-    [[ -z "$OUT" ]] || { echo "stdout is not empty: $OUT"; return 1; }
+    [[ "$RC" -eq 0 ]] || { echo "registered Stop command exited $RC, not 0. stdout: $OUT stderr: $ERR"; return 1; }
+    [[ -z "$ERR" ]] || { echo "stderr is not empty: $ERR"; return 1; }
+    jq -e '.hookSpecificOutput.hookEventName == "Stop"
+           and (.hookSpecificOutput.additionalContext | startswith("Save what is new since the last memory"))' \
+        <<<"$OUT" >/dev/null 2>&1 || { echo "the registered command's stdout is not the directive as Stop additionalContext: $OUT"; return 1; }
 }
 
 @test "34973 TC2: the ExitPlanMode registration, run as registered, exits 2 with the plan directive on stderr" {
