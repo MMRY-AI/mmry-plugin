@@ -18,7 +18,7 @@
 #
 # THE MESSAGE CHECK IS THE KEY-AUTHENTICATED POLL (GET /api/formations/{id}/transmissions with
 # X-Api-Key). #31318 decided who may use it: a key, only for a session its own person registered
-# and that is still on the roster (DD-31318). The member here is exactly that caller, so this spec
+# and that is still on the roster (DD-230). The member here is exactly that caller, so this spec
 # goes red if that rule ever refuses the plugin.
 #
 # SEEN RED WITH DELIVERY BROKEN. The delivery test fails when the member is handed nothing. Two ways
@@ -190,7 +190,7 @@ _s() { printf '%s' "$BATS_FILE_TMPDIR/state"; }
 
 @test "J-019 codex: the member's key naming a session nobody registered is served an empty list" {
     lf_skip_unless_live
-    # The key rule (DD-31318) seen from the plugin's side: HTTP 200 and an empty array.
+    # The key rule (DD-230) seen from the plugin's side: HTTP 200 and an empty array.
     run cat "$(_s)/unregistered.code"
     assert_output "200"
     run cat "$(_s)/unregistered.body"
