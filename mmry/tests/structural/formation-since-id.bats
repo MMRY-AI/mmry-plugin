@@ -37,6 +37,8 @@ teardown() {
 
 _sid_safe() { printf '%s' "$CLAUDE_SESSION_ID" | tr -c 'A-Za-z0-9._-' '_'; }
 _state_file() { printf '%s/.mmry-formation-%s' "$TMPDIR" "$(_sid_safe)"; }
+# Line N of the state file, exactly. bats' $lines drops empty lines, and line 3 is often empty.
+_line() { sed -n "${1}p" "$(_state_file)"; }
 
 # A STAND-IN FOR THE SERVICE'S READ. It serves the rows of $FAKE_MSGS (id <TAB> sentDate <TAB>
 # content, kept in (sentDate, id) order by the test) through the boundary usp_Mnemo_GetFormation
@@ -227,7 +229,7 @@ _last_url() { tail -n 1 "$URLS"; }
     bash -c 'source "$1/formation-state.sh"; mmry_formation_state_refresh "$2"' _ "$HANDLERS" "$CLAUDE_SESSION_ID"
     run cat "$(_state_file)"
     [ "${lines[1]}" = "2026-12-02T10:00:00Z" ] || return 1
-    [ "${lines[3]}" = 77 ]
+    [ "$(_line 4)" = 77 ]
 }
 
 @test "31288 TC2: a malformed id line is ignored, never sent" {
@@ -257,7 +259,7 @@ _last_url() { tail -n 1 "$URLS"; }
 
     run cat "$(_state_file)"
     [ "${lines[1]}" = "2026-12-02T10:00:02.0000000Z" ] || return 1
-    [ "${lines[3]}" = 10 ] || { printf '%s\n' "${lines[@]}"; return 1; }
+    [ "$(_line 4)" = 10 ] || { printf '%s\n' "${lines[@]}"; return 1; }
 
     _check
     run _last_url
@@ -277,7 +279,7 @@ _last_url() { tail -n 1 "$URLS"; }
 
     run cat "$(_state_file)"
     [ "${lines[1]}" = "2026-12-02T10:00:00.5Z" ] || { printf '%s\n' "${lines[@]}"; return 1; }
-    [ "${lines[3]}" = 4 ]
+    [ "$(_line 4)" = 4 ]
 }
 
 @test "31288 TC3: a batch from a service that sends no id keeps the timestamp alone" {
@@ -374,7 +376,7 @@ _same_instant_journey() {
     run cat "$(_state_file)"
     [ "${lines[0]}" = 4242 ] || return 1
     [ "${lines[1]}" = "2026-12-02T10:00:00Z" ] || return 1
-    [ "${lines[3]}" = 88 ] || { printf '%s\n' "${lines[@]}"; return 1; }
+    [ "$(_line 4)" = 88 ] || { printf '%s\n' "${lines[@]}"; return 1; }
 
     _check MMRY_FORMATION_MODE=tool
     run _last_url

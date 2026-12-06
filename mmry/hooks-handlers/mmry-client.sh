@@ -2138,17 +2138,29 @@ mmry_send_formation_transmission() {
 # Both values are encoded with the variable form, which starts no process: this runs before every
 # prompt (#31976).
 mmry_get_formation_transmissions() {
-    # Usage: mmry_get_formation_transmissions FORMATION_ID SESSION_ID [SINCE_ISO8601] [SHOWN_IDS] [TOOL_MARKER] [IDLE_MARKER]
+    # Usage: mmry_get_formation_transmissions FORMATION_ID SESSION_ID [SINCE_ISO8601] [SHOWN_IDS] [TOOL_MARKER] [IDLE_MARKER] [SINCE_ID]
     #
     # Both parameters are encoded, as its siblings on the claims endpoints already were. The
     # session id is not ours to assume the shape of, and "since" is an ISO timestamp whose colons
     # are reserved characters in a query string: an unencoded value is a request the server is
     # entitled to read differently from the one we meant to send (#31196 QA round 2).
-    local formation_id="$1" session_id="$2" since="${3:-}" shown="${4:-}" tool_marker="${5:-}" idle_marker="${6:-}"
+    #
+    # SINCE_ID (#31288) is the other half of the position: the transmissionID of the last message the
+    # session heard, from the same element as SINCE. The service orders a formation's messages by
+    # (SentDate, TransmissionID) and resumes from that pair (#31202, DD-80 in MMRY-AI/mmry), because
+    # SentDate's real granularity is about 0.30 ms and two members speaking at once share one
+    # instant: from the instant alone, the second of them was never served. It is sent only beside
+    # SINCE, since an id without its instant names no position, and only as a whole number; it is
+    # the last argument so every existing caller is unchanged. The service reads it as an int, so a
+    # value past 2147483647 is not sent: the request would be refused and the position never advance.
+    local formation_id="$1" session_id="$2" since="${3:-}" shown="${4:-}" tool_marker="${5:-}" idle_marker="${6:-}" since_id="${7:-}"
     _mmry_urlencode_v "$session_id"; local path="/api/formations/${formation_id}/transmissions?sessionId=${_MMRY_URLENC}"
     if [[ -n "$since" ]]; then
         _mmry_urlencode_v "$since"
         path="${path}&since=${_MMRY_URLENC}"
+        if [[ "$since_id" =~ ^[0-9]{1,10}$ ]] && (( 10#$since_id <= 2147483647 )); then
+            path="${path}&sinceId=${since_id}"
+        fi
     fi
     shown="${shown//[!0-9,]/}"
     if [[ -n "${shown//,/}" ]]; then

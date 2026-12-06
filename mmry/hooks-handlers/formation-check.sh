@@ -1109,7 +1109,8 @@ _release_all() {
 trap '_release_all' EXIT
 
 # ---- Poll, render, and claim ---------------------------------------------------------------
-# Sets FORMATION_BLOCK to the text to surface and FORMATION_NEWEST to the newest message in it, and
+# Sets FORMATION_BLOCK to the text to surface and FORMATION_NEWEST and FORMATION_NEWEST_ID to the
+# position the batch reached (the LAST element's sentDate and transmissionID, #31288), and
 # returns 0 when there is something to say - STILL HOLDING THE DELIVERY MUTEX. The caller writes the
 # block out and then calls _mark_shown, which records "seen" and releases the mutex.
 # Returns 1, silently, in every other circumstance: nothing pending, no jq, bad response, no lock,
@@ -1118,6 +1119,7 @@ trap '_release_all' EXIT
 _poll_once() {
     FORMATION_BLOCK=""
     FORMATION_NEWEST=""
+    FORMATION_NEWEST_ID=""
     FORMATION_DIRECTED_IDS=""
     FORMATION_WORK=""
 
@@ -1130,9 +1132,11 @@ _poll_once() {
     _acquire "$_mutex_dir" 120 || return 1
     _held_mutex=1
 
-    local last_seen
+    local last_seen last_seen_id
     mmry_formation_state_read "$session_id" || true
     last_seen="$MMRY_FS_LAST_SEEN"
+    # #31288: the other half of the position, empty for a file an older plugin wrote.
+    last_seen_id="$MMRY_FS_LAST_SEEN_ID"
     # Directed messages already printed and not yet reported to the service as read (#31721).
     _fc_shown_owed="$MMRY_FS_SHOWN"
     # STILL HERE (#31844). Bring the record's time up to date before anything can fail, so a member
@@ -1148,7 +1152,7 @@ _poll_once() {
     _fc_idle_q=""
     if [[ -n "$_fc_idle_check" && ! -e "$_fc_busy_mark" ]]; then _fc_idle_q=1; fi
 
-    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" "$_fc_idle_q" 2>/dev/null; then
+    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" "$_fc_idle_q" "$last_seen_id" 2>/dev/null; then
         # THE ACCOUNT HAS NO FORMATION UPGRADE (#34285). The client has already cleared this session's
         # membership, so this watch and every later hook ask nothing more. Say the server's sentence
         # once, through this runtime's own channel, as a block with nothing marked seen.
@@ -1157,6 +1161,7 @@ _poll_once() {
             [[ -n "$_fc_codex_stop" ]] || rm -f "${MMRY_FS_PATH:-}" 2>/dev/null || true
             FORMATION_BLOCK="$MMRY_FORMATION_UPGRADE_TEXT"
             FORMATION_NEWEST=""
+            FORMATION_NEWEST_ID=""
             return 0
         fi
         _release_mutex; return 1
@@ -1169,7 +1174,7 @@ _poll_once() {
     # that failed above keeps them, and the next one reports them instead: a report can be late, it
     # is never lost, and it is never made for something that was not printed.
     if [[ -n "$_fc_shown_owed" ]]; then
-        mmry_formation_state_seen "$last_seen" "$session_id" "" || true
+        mmry_formation_state_seen "$last_seen" "$session_id" "" "$last_seen_id" || true
         _fc_shown_owed=""
     fi
     [[ -n "${MMRY_RESPONSE:-}" ]] || { _release_mutex; return 1; }
@@ -1212,6 +1217,13 @@ _poll_once() {
     # rendered lines do, cannot shear the fields read after it. A NUL inside a value is removed,
     # which is what the command substitution that used to hold each field did to it anyway. A
     # response that is not an array, or is empty, produces no fields, and that is "nothing to say".
+    # #31288: THE POSITION IS THE LAST ELEMENT'S PAIR, never an aggregate. The service returns the
+    # batch in (SentDate, TransmissionID) order, so its last element is exactly the position reached,
+    # and the next poll resumes from (sentDate, transmissionID) of that one element. The timestamp
+    # used to be max() over the batch's sentDate strings, and an id taken the same way (max) would
+    # name a position the batch never reached: the highest id need not be the last. An element with
+    # no sentDate names no position and is passed over. The id is the twelfth field, empty when the
+    # service sends none (an older service), and then the position is the timestamp alone.
     # The fifth field (#31721) is the ids of the DIRECTED lines in this batch, comma-separated. Once
     # the batch has been printed they are owed to the service as read, and the next poll reports
     # them; see _mark_shown.
@@ -1271,7 +1283,7 @@ _poll_once() {
         # shellcheck source=/dev/null
         source "${HANDLER_DIR}/lib-waiting-actions.sh" 2>/dev/null || true
     fi
-    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work="" holdact=""
+    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work="" holdact="" newest_id=""
     {
         IFS= read -r -d '' count || true
         IFS= read -r -d '' directed_count || true
@@ -1284,6 +1296,7 @@ _poll_once() {
         IFS= read -r -d '' person || true
         IFS= read -r -d '' work || true
         IFS= read -r -d '' holdact || true
+        IFS= read -r -d '' newest_id || true
     } < <("$MMRY_JQ" -j --arg hn "${MMRY_HOLD_NOTICE_HOLD:-}" --arg ln "${MMRY_HOLD_NOTICE_LIFT:-}" --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
         def system: (.senderSessionID // null) == null and (.senderUserID // null) == null;
         def away: (.sentWhileAway // false) == true;
@@ -1341,7 +1354,7 @@ _poll_once() {
               ([.[] | select((.recipientMemberID // null) != null)] | length | tostring),
               ([.[] | select(system)] | length | tostring),
               ([.[] | select(away)] | length | tostring),
-              (([.[].sentDate // empty] | max) // "" | tostring),
+              (([.[] | select((.sentDate // null) != null)] | last // {} | .sentDate) // "" | tostring),
               ([.[] | select((.recipientMemberID // null) != null) | (.transmissionID // empty)
                     | select(type == "number") | tostring] | join(",")),
               ([ .[] | select(waitnote | not) | render ] | join("\n")),
@@ -1350,7 +1363,11 @@ _poll_once() {
               ([ .[] | select(worknote) | select((.recipientMemberID | type) == "number")
                      | (.recipientMemberID | tostring) + " " + workno ] | last // ""),
               ([ .[] | select(system and (.recipientMemberID // null) != null and (away | not)) | cbody
-                 | if $hn != "" and . == $hn then "hold" elif $ln != "" and . == $ln then "lift" else empty end ] | last // "")
+                 | if $hn != "" and . == $hn then "hold" elif $ln != "" and . == $ln then "lift" else empty end ] | last // ""),
+              (([.[] | select((.sentDate // null) != null)] | last // {} | .transmissionID // null)
+               | if type == "number" and . >= 0 and . == floor then tostring
+                 elif type == "string" and test("^[0-9]{1,10}$") then .
+                 else "" end)
             ] | map(gsub("\u0000"; "") + "\u0000") | .[]
         else empty end' <<< "$MMRY_RESPONSE" 2>/dev/null)
 
@@ -1453,6 +1470,9 @@ _poll_once() {
         fi
     fi
     FORMATION_NEWEST="$newest"
+    newest_id="${newest_id%$'\r'}"
+    [[ "$newest_id" =~ ^[0-9]{1,10}$ ]] || newest_id=""
+    FORMATION_NEWEST_ID="$newest_id"
     FORMATION_DIRECTED_IDS="${directed_ids//[!0-9,]/}"
     FORMATION_WORK="${work//[!0-9 ]/}"
     return 0
@@ -1494,7 +1514,8 @@ _mark_shown() {
                 if [[ -n "$_fc_id" ]]; then owed="${owed:+${owed},}${_fc_id}"; fi
             done
         fi
-        mmry_formation_state_seen "$FORMATION_NEWEST" "$session_id" "$owed" || true
+        # #31288: and the transmissionID beside the timestamp, both from the batch's last element.
+        mmry_formation_state_seen "$FORMATION_NEWEST" "$session_id" "$owed" "${FORMATION_NEWEST_ID:-}" || true
     fi
     # #34682: THE NUMBER OF THE WORK JUST SHOWN, recorded once the notice has been printed, so a report
     # sent after it names this work and one written before it still names the earlier work. Only a
