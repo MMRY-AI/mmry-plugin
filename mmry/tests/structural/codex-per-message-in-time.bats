@@ -621,7 +621,7 @@ LOAD_FIRING_ROUNDS=3
 
 # Stop-check inside its quiet time by its own reckoning: a marker stamped now, with its time beside it.
 _sc_quiet_marker() {
-    local now; printf -v now '%(%s)T' -1
+    local now; mmry_test_epoch_v now
     printf '%s\n' "$now" > "$TMPDIR/.mmry-stop-checked.at"
     : > "$TMPDIR/.mmry-stop-checked"
 }
