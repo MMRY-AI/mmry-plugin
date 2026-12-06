@@ -434,8 +434,9 @@ Read the exit status, because it says whether the replacement happened:
 | 1 | Nothing saved | The message says why: memory 42 does not exist, is already retired or is not one this user can see; it is a Foundation memory; a different visibility was asked for; or MMRY AI could not save it at all. Say the correction was NOT saved, and act on the reason. |
 | 3 | Saved, but memory 42 may still be active | Both may be live. Say so plainly; do not claim the old one was replaced. |
 
-The replacement keeps the old memory's tier, visibility and group: a private memory stays private,
-a group memory stays with its group, and so does its correction. So do not pass `--visibility` or
+The replacement keeps the old memory's tier, visibility, group, scope and topic: a private memory
+stays private, a group memory stays with its group, and so does its correction. A correction
+changes what a memory says, not where it is filed. So do not pass `--visibility` or
 `--permission-group-id` with `--supersedes`, unless it is the one the old memory already has; a
 different one is refused. A Foundation memory cannot be replaced by a save at all; the account owner
 changes those in the MMRY AI portal.

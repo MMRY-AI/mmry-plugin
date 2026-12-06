@@ -120,7 +120,7 @@ ONE_HIT='[{"id":42,"memoryTier":"Operational","scope":"global","topic":"Office",
     grep -q -- '--supersedes <id of the wrong one>' "$f"
     grep -q 'Where the id comes from' "$f"
     grep -q 'search-memories.sh" --ids' "$f"
-    grep -q 'visibility and group' "$f"
+    grep -q 'visibility, group, scope and topic' "$f"
 }
 
 @test "31847 req1: /mmry:save corrects with --supersedes, not a follow-up beside the old memory" {
@@ -140,7 +140,7 @@ ONE_HIT='[{"id":42,"memoryTier":"Operational","scope":"global","topic":"Office",
     grep -q 'Saved, but memory 42 may still be active' "$f"
     grep -q 'Where the id comes from' "$f"
     grep -q 'Call `memory_search` for the memory being corrected' "$f"
-    grep -q 'visibility and group' "$f"
+    grep -q 'visibility, group, scope and topic' "$f"
 }
 
 @test "31847 req2: and that rule matches the tool server's own 'may still be active' note" {
