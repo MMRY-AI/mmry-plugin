@@ -213,6 +213,7 @@ tests/helpers/count-processes.ps1
 tests/helpers/formation-waiting-helpers.sh
 tests/helpers/foundation-set.bash
 tests/helpers/isolate-home.bash
+tests/helpers/live-formation.bash
 tests/helpers/live-foundation.bash
 tests/helpers/live-journey.bash
 tests/helpers/lock-race-35032.sh
@@ -224,11 +225,13 @@ tests/helpers/teardown-tmp.bash
 tests/helpers/test-helper.bash
 tests/helpers/work-dir.bash
 tests/integration/api-health.bats
+tests/integration/codex-formation-live.bats
 tests/integration/codex-foundation-live.bats
 tests/integration/codex-hook-trust-live.bats
 tests/integration/codex-session-live.bats
 tests/integration/database-command.bats
 tests/integration/entries.bats
+tests/integration/formation-member-live.bats
 tests/integration/foundation-live.bats
 tests/integration/memory-lifecycle.bats
 tests/integration/search.bats
@@ -308,6 +311,7 @@ tests/structural/formation-roster-progress-shown.bats
 tests/structural/formation-roster.bats
 tests/structural/formation-save-outcome.bats
 tests/structural/formation-say.bats
+tests/structural/formation-since-id.bats
 tests/structural/formation-stale-membership.bats
 tests/structural/formation-tool-marker.bats
 tests/structural/foundation-isolation.bats
