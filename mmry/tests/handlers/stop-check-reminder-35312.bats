@@ -26,12 +26,13 @@ setup() {
     unset CLAUDE_CODE_SESSION_ID MMRY_HOOK_LAUNCH_SECS
 }
 
-# One Claude Code Stop for $SID, stop_hook_active $1, with the transcript path. Sets status, OUT, ERR.
+# One Claude Code Stop for $SID, stop_hook_active $1, with the transcript path, as Claude Code runs it
+# (CLAUDE_PROJECT_DIR set, the payload on stdin). Sets status, OUT, ERR.
 _fire() {
     printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"Stop","stop_hook_active":%s,"last_assistant_message":"done"}' \
         "$SID" "$TRANSCRIPT" "$1" > "$TEST_TMPDIR/stop.json"
     status=0
-    env -u MMRY_HOST CLAUDE_SESSION_ID="$SID" bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh" \
+    env -u MMRY_HOST CLAUDE_SESSION_ID="$SID" CLAUDE_PROJECT_DIR="$TEST_TMPDIR" bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh" \
         < "$TEST_TMPDIR/stop.json" > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" || status=$?
     OUT="$(cat "$TEST_TMPDIR/out")"
     ERR="$(cat "$TEST_TMPDIR/err")"
@@ -237,6 +238,17 @@ _reminded_old() {
     _fire false; _reminded || { echo "odd version: $status [$OUT] [$ERR]"; return 1; }
     rm -f "$TEST_TMPDIR"/.mmry-stop-* "$TRANSCRIPT"
     _fire false; _reminded || { echo "no transcript: $status [$OUT] [$ERR]"; return 1; }
+}
+
+@test "35312 R2: run without CLAUDE_PROJECT_DIR (not launched by Claude Code) it reads no stdin and uses Stop additionalContext" {
+    _client 2.1.100
+    local t0 t1
+    t0=$SECONDS
+    run env -u MMRY_HOST -u CLAUDE_PROJECT_DIR CLAUDE_SESSION_ID="$SID" bash -c \
+        'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>/dev/null < <(sleep 6)'
+    t1=$SECONDS
+    (( t1 - t0 < 2 )) || { echo "waited $(( t1 - t0 )) s on stdin"; return 1; }
+    [[ "$status" -eq 0 && "$output" == '{"hookSpecificOutput":{"hookEventName":"Stop"'* ]] || { echo "$status $output"; return 1; }
 }
 
 @test "35312 R2/R3: on an old client a skip still waits for new work, and the turn after work is reminded the old way" {

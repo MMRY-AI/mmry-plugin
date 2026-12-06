@@ -478,7 +478,31 @@ fi
 # conversation continues and the assistant acts on it) and is shown as "Stop hook says". So the
 # directive goes out as JSON on stdout, escaped by parameter expansion like the Codex form above. The
 # turn it causes still carries stop_hook_active true (measured), so that turn ends quietly as before.
+#
+# OLDER CLIENTS. Claude Code 2.0.77 to 2.1.162 accept Stop additionalContext and DROP it: the assistant
+# never sees the reminder (measured 2026-12-06 on nine versions; 2.1.163, 2026-06-04, is the first that
+# delivers it). Every transcript line carries the client's "version", so the last one in the transcript
+# picks the channel, and below 2.1.163 the reminder keeps the #30642 delivery, stderr with exit 2, which
+# those versions deliver (shown there as a hook error, as before). Read only here, on a Stop that is
+# about to remind. No transcript, or no readable version, means the current client's channel.
+# The payload (for the transcript path) is read only when CLAUDE_PROJECT_DIR is set: Claude Code sets it
+# for every hook, 2.0.77 included (measured), and has written the payload by then, so the read returns at
+# once. A run without it (by hand, or a test holding stdin open) never waits on stdin (34973).
 printf '%s\n' "$_MMRY_SC_NOW" > "$_MMRY_SC_REMINDED" 2>/dev/null || true
+[[ -n "${_MMRY_SC_TPATH:-}" || -z "${CLAUDE_PROJECT_DIR:-}" ]] || _mmry_sc_transcript
+_sc_cv=""
+if [[ -n "${_MMRY_SC_TPATH:-}" ]]; then
+    _sc_cv="$(tail -c 65536 "$_MMRY_SC_TPATH" 2>/dev/null \
+        | grep -oE '"version"[[:space:]]*:[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' 2>/dev/null | tail -n 1)" || _sc_cv=""
+fi
+_sc_cv_re='"([0-9]+)\.([0-9]+)\.([0-9]+)"$'
+if [[ "$_sc_cv" =~ $_sc_cv_re ]]; then
+    _sc_ma="${BASH_REMATCH[1]}"; _sc_mi="${BASH_REMATCH[2]}"; _sc_pa="${BASH_REMATCH[3]}"
+    if (( 10#$_sc_ma < 2 || (10#$_sc_ma == 2 && 10#$_sc_mi < 1) || (10#$_sc_ma == 2 && 10#$_sc_mi == 1 && 10#$_sc_pa < 163) )); then
+        printf '%s\n' "$DIRECTIVE" >&2
+        exit 2
+    fi
+fi
 _sc_escaped="${DIRECTIVE//\\/\\\\}"
 _sc_escaped="${_sc_escaped//\"/\\\"}"
 printf '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"%s"}}' "$_sc_escaped"
