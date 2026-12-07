@@ -127,6 +127,23 @@ load '../helpers/renewal-reasons-32093'
     done
 }
 
+# The pin (#32093 fix10, Codex round 10, non-blocking P): the API's EarlierPaymentTakenMessage
+# (src/Mnemo.Api/Services/EarlyRenewalService.cs, built from SupportContact, "info@mmryai.com"),
+# copied word for word, is in the sentence matrix the three cases above loop over, names the one
+# support address once, and is printed whole.
+@test "32093 client: the earlier-payment sentence is the API's EarlierPaymentTakenMessage word for word, in the matrix and printed whole" {
+    local support="info@mmryai.com"
+    local api="Your credits are used up, and a payment for an earlier renewal went through, so we have not charged you again. Please email ${support} and support will add the credits you paid for to your team's credit pool."
+    [[ "${RENEWAL_EARLIER_PAYMENT_TAKEN_32093:-}" == "$api" ]] || { echo "copy:  ${RENEWAL_EARLIER_PAYMENT_TAKEN_32093:-<not defined>}"; echo "api:   $api"; return 1; }
+    printf '%s
+' "${RENEWAL_REASONS_32093[@]}" | grep -Fxq -- "$api" || { echo "not in RENEWAL_REASONS_32093"; return 1; }
+    [[ "$(grep -o "$support" <<<"$api" | wc -l | tr -d ' ')" == "1" ]] || return 1
+    export MMRY_HTTP_CODE="402"
+    export MMRY_RESPONSE="$(renewal_402_body_32093 "$api")"
+    run _mmry_print_error "search"
+    [[ "$output" == "$api" ]] || { echo "expected: $api"; echo "got:      $output"; return 1; }
+}
+
 @test "format-error: other statuses keep the generic message with the server response" {
     export MMRY_HTTP_CODE="500"
     export MMRY_RESPONSE="server down"
