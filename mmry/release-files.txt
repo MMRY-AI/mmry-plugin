@@ -202,6 +202,7 @@ tests/handlers/session-start-macos.bats
 tests/handlers/session-start-reload.bats
 tests/handlers/session-start.bats
 tests/handlers/setup_suite.bash
+tests/handlers/stop-check-reminder-35312.bats
 tests/handlers/stop-check.bats
 tests/handlers/tmp-selfcheck.bats
 tests/handlers/userpromptsubmit-foundation.bats

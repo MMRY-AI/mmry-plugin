@@ -734,7 +734,9 @@ _sc_quiet_marker() {
     printf '00731 Wed 11/18/2026' > "$f"
     rm -f "$TMPDIR/.mmry-stop-checked" "$TMPDIR/.mmry-stop-checked.at"
     run env -u MMRY_HOST -u MMRY_CODEX_HOOK_SECS -u MMRY_CODEX_HOOK_DATE bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh" < /dev/null
-    (( status == 2 )) || { echo "Claude Code stop-check exited $status"; return 1; }
+    # #35312: Claude Code's reminder is Stop additionalContext on stdout with exit 0 (it was exit 2).
+    (( status == 0 )) && [[ "$output" == '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"Save what is new'* ]] \
+        || { echo "Claude Code stop-check: $status $output"; return 1; }
     [[ ! -s "$f" ]] || { echo "Claude Code: the record was left as [$(cat "$f")]"; return 1; }
 }
 

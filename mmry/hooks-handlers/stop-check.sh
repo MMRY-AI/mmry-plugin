@@ -9,11 +9,11 @@
 #   ever calling save-memory.sh. Net effect: multi-hour sessions produced zero memories.
 #
 #   This version:
-#     1. Delivers the directive on STDERR and keeps exit 2 (#30642). On exit 2 Claude Code
-#        feeds the hook's stderr to the model and ignores stdout JSON, so the directive now
-#        reaches the model instead of surfacing only as "Blocked by hook". Keeping exit 2
-#        preserves the block (no exit-code change). systemMessage was user-only and never
-#        reached the model.
+#     1. Delivers the directive so it reaches the model. #30642 used STDERR with exit 2; since
+#        #35312, Claude Code 2.1.163 and later get it as Stop additionalContext on stdout with
+#        exit 0 (shown as "Stop hook says", not as an error), and older clients keep stderr with
+#        exit 2. See CLAUDE CODE: A REMINDER, NOT AN ERROR near the end. systemMessage was
+#        user-only and never reached the model.
 #     2. The directive is a single imperative line with an explicit skip clause, so the model
 #        acts rather than replying "Acknowledged".
 #     3. Track last successful save via ${TMPDIR}/.mmry-last-save (written by
@@ -248,6 +248,33 @@ _mmry_sc_seen_mark() {
 }
 _mmry_sc_sid="${CLAUDE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-none}}"
 _MMRY_SC_REMINDED="${TMPDIR}/.mmry-stop-reminded-${_mmry_sc_sid//[^A-Za-z0-9._-]/_}"
+# #35312: this session's skip record, "<seconds> <transcript bytes at the skip>".
+_MMRY_SC_SKIPPED="${TMPDIR}/.mmry-stop-skipped-${_mmry_sc_sid//[^A-Za-z0-9._-]/_}"
+# Tools that look and change nothing. Anything else after a skip is new work.
+_MMRY_SC_READONLY='Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TodoWrite|TaskGet|TaskList|TaskOutput'
+# The transcript named in the payload, and its size in bytes: _MMRY_SC_TPATH, _MMRY_SC_TSIZE (both
+# empty when there is none). Claude Code on Windows sends "C:\\Users\\..." in JSON; each escaped
+# backslash becomes a slash, which Git Bash opens.
+_mmry_sc_transcript() {
+    _MMRY_SC_TPATH=""; _MMRY_SC_TSIZE=""
+    _mmry_sc_payload
+    local re='"transcript_path"[[:space:]]*:[[:space:]]*"([^"]+)"' tp=""
+    [[ "$_MMRY_SC_PAYLOAD" =~ $re ]] && tp="${BASH_REMATCH[1]}"
+    tp="${tp//\\\\//}"
+    [[ -n "$tp" && -f "$tp" ]] || return 0
+    _MMRY_SC_TPATH="$tp"
+    _MMRY_SC_TSIZE="$(wc -c < "$tp" 2>/dev/null)" || _MMRY_SC_TSIZE=""
+    _MMRY_SC_TSIZE="${_MMRY_SC_TSIZE//[[:space:]]/}"
+}
+# True when the transcript, after byte $1, holds a tool call that is not read-only.
+_mmry_sc_new_work() {
+    local names
+    names="$(tail -c "+$(( $1 + 1 ))" "$_MMRY_SC_TPATH" 2>/dev/null \
+        | grep -oE '"type"[[:space:]]*:[[:space:]]*"tool_use"[^}]*"name"[[:space:]]*:[[:space:]]*"[^"]+"' 2>/dev/null \
+        | sed -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)"$/\1/' 2>/dev/null)" || true
+    [[ -n "$names" ]] || return 1
+    grep -qvxE "$_MMRY_SC_READONLY" <<<"$names"
+}
 if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_REMINDED" ]]; then
     _mmry_sc_first "$_MMRY_SC_REMINDED"; _sc_reminded_at="$_MMRY_SC_LINE"
     rm -f -- "$_MMRY_SC_REMINDED" 2>/dev/null || true
@@ -258,8 +285,49 @@ if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_REMINDED" ]]; then
         && (( _MMRY_SC_NOW - _sc_reminded_at <= 900 )); then
         _mmry_sc_stamp || true
         [[ ! -f "$LAST_SAVE" ]] || _mmry_sc_seen_mark
+        # #35312: the reminder's own turn ended. With no save made since the reminder, the assistant
+        # decided nothing was worth keeping: record the skip, with where the transcript ends now, so the
+        # next Stop can tell whether new work was done after it (see A SKIP WAITS FOR NEW WORK below).
+        _mmry_sc_first "$LAST_SAVE" 2>/dev/null || _MMRY_SC_LINE=""
+        if ! [[ "$_MMRY_SC_LINE" =~ ^[0-9]{1,12}$ ]] || (( _MMRY_SC_LINE < _sc_reminded_at )); then
+            _mmry_sc_transcript
+            printf '%s %s\n' "$_MMRY_SC_NOW" "${_MMRY_SC_TSIZE:--}" > "$_MMRY_SC_SKIPPED" 2>/dev/null || true
+        else
+            rm -f -- "$_MMRY_SC_SKIPPED" 2>/dev/null || true
+        fi
         exit 0
     fi
+fi
+
+# A SKIP WAITS FOR NEW WORK (#35312 requirement 3). Claude Code only. After a skip (recorded above), the
+# next Stop stays quiet until new work has been done: a tool call in the transcript after the skip other
+# than a read-only one (_MMRY_SC_READONLY), or 15 minutes since the skip. "Nothing is worth keeping" was
+# the assistant's answer about the work so far; a turn that only answered a question, read files or
+# searched the web adds nothing to that answer, and reminding again taught people to ignore the reminder
+# (Eric, 2026-12-05). A save since the skip ends it here and the save-since check below silences the Stop
+# as it always has. When the hook cannot read the transcript it cannot see new work, so it reminds: the
+# reminder is never lost to a missing file. The payload is read only when a skip is on record.
+if [[ "$_mmry_sc_host" != "codex" && -f "$_MMRY_SC_SKIPPED" ]]; then
+    _sc_skip_at=""; _sc_skip_off=""
+    { read -r _sc_skip_at _sc_skip_off || true; } 2>/dev/null < "$_MMRY_SC_SKIPPED" || true
+    _sc_skip_quiet=""
+    _mmry_sc_first "$LAST_SAVE" 2>/dev/null || _MMRY_SC_LINE=""
+    _sc_skip_save="$_MMRY_SC_LINE"
+    _mmry_sc_now
+    if [[ "$_sc_skip_at" =~ ^[0-9]{1,12}$ && "$_sc_skip_off" =~ ^[0-9]{1,15}$ ]] \
+        && (( _MMRY_SC_NOW - _sc_skip_at < 900 )) \
+        && ! { [[ "$_sc_skip_save" =~ ^[0-9]{1,12}$ ]] && (( _sc_skip_save >= _sc_skip_at )); }; then
+        _mmry_sc_payload
+        _mmry_sc_transcript
+        if [[ -n "$_MMRY_SC_TPATH" && "${_MMRY_SC_TSIZE:-}" =~ ^[0-9]+$ ]] && (( _MMRY_SC_TSIZE >= _sc_skip_off )) \
+            && ! _mmry_sc_new_work "$_sc_skip_off"; then
+            _sc_skip_quiet=1
+        fi
+    fi
+    if [[ -n "$_sc_skip_quiet" ]]; then
+        exit 0
+    fi
+    rm -f -- "$_MMRY_SC_SKIPPED" 2>/dev/null || true
 fi
 
 # Debounce check. CODEX ONLY since #34973: on Claude Code the prompt comes at the end of every turn
@@ -372,16 +440,11 @@ else
 fi
 DIRECTIVE="Save what is new since the last memory: identify decisions, findings, and corrections from this segment of the session, then ${_mmry_save_how}. If nothing new is worth keeping, skip and proceed.${last_save_clause}${escalation_clause}${compaction_clause}"
 
-# #30642: deliver the directive on stderr and keep exit 2. On exit 2 (which blocks the stop)
-# Claude Code discards stdout entirely and feeds the hook's STDERR to the model, so we emit
-# ONLY to stderr - no JSON. Emitting the directive as JSON would force backslash escaping that
-# leaks into the model-visible text; stderr-only keeps it clean. exit 2 preserves the block;
-# moving to exit 0 would risk changing it. The user-only systemMessage is dropped.
 # HOW THIS REACHES THE MODEL, PER HOST (#31245, 2026-09-20).
 #
-# Claude Code: unchanged. stderr plus exit 2, the #30642 contract. On exit 2 Claude Code discards
-# stdout and feeds stderr to the model, so we emit ONLY to stderr; emitting JSON there would force
-# escaping that leaks into the model-visible text.
+# Claude Code: Stop additionalContext with exit 0 since #35312, or stderr with exit 2 (the #30642
+# contract) on clients older than 2.1.163; see CLAUDE CODE: A REMINDER, NOT AN ERROR below. The JSON
+# escaping is parameter expansion and the parsed text the model reads is clean (tested).
 #
 # Codex: additionalContext on stdout with exit 0, registered on UserPromptSubmit rather than Stop.
 # Measured against real sessions: exit 2 is reported Failed on EVERY Codex event and delivers
@@ -403,7 +466,39 @@ if [[ "$_mmry_sc_host" == "codex" ]]; then
     exit 0
 fi
 
-# The turn this exit 2 causes ends quietly: see THE TURN THE REMINDER CAUSED ENDS QUIETLY above.
+# CLAUDE CODE: A REMINDER, NOT AN ERROR (#35312). Until 35312 this was stderr with exit 2 (#30642).
+# Claude Code records a Stop that exits 2, and one that returns "decision":"block", as a hook ERROR and
+# shows "stop hook problem" to the person; measured on 2.1.337, plans/MMRY/v1.40/35312/measurement-
+# 35312-N.md. Stop hookSpecificOutput.additionalContext with exit 0 reaches the model the same way (the
+# conversation continues and the assistant acts on it) and is shown as "Stop hook says". So the
+# directive goes out as JSON on stdout, escaped by parameter expansion like the Codex form above. The
+# turn it causes still carries stop_hook_active true (measured), so that turn ends quietly as before.
+#
+# OLDER CLIENTS. Claude Code 2.0.77 to 2.1.162 accept Stop additionalContext and DROP it: the assistant
+# never sees the reminder (measured 2026-12-06 on nine versions; 2.1.163, 2026-06-04, is the first that
+# delivers it). Every transcript line carries the client's "version", so the last one in the transcript
+# picks the channel, and below 2.1.163 the reminder keeps the #30642 delivery, stderr with exit 2, which
+# those versions deliver (shown there as a hook error, as before). Read only here, on a Stop that is
+# about to remind. No transcript, or no readable version, means the current client's channel.
+# The payload (for the transcript path) is read only when CLAUDE_PROJECT_DIR is set: Claude Code sets it
+# for every hook, 2.0.77 included (measured), and has written the payload by then, so the read returns at
+# once. A run without it (by hand, or a test holding stdin open) never waits on stdin (34973).
 printf '%s\n' "$_MMRY_SC_NOW" > "$_MMRY_SC_REMINDED" 2>/dev/null || true
-printf '%s\n' "$DIRECTIVE" >&2
-exit 2
+[[ -n "${_MMRY_SC_TPATH:-}" || -z "${CLAUDE_PROJECT_DIR:-}" ]] || _mmry_sc_transcript
+_sc_cv=""
+if [[ -n "${_MMRY_SC_TPATH:-}" ]]; then
+    _sc_cv="$(tail -c 65536 "$_MMRY_SC_TPATH" 2>/dev/null \
+        | grep -oE '"version"[[:space:]]*:[[:space:]]*"[0-9]+\.[0-9]+\.[0-9]+"' 2>/dev/null | tail -n 1)" || _sc_cv=""
+fi
+_sc_cv_re='"([0-9]+)\.([0-9]+)\.([0-9]+)"$'
+if [[ "$_sc_cv" =~ $_sc_cv_re ]]; then
+    _sc_ma="${BASH_REMATCH[1]}"; _sc_mi="${BASH_REMATCH[2]}"; _sc_pa="${BASH_REMATCH[3]}"
+    if (( 10#$_sc_ma < 2 || (10#$_sc_ma == 2 && 10#$_sc_mi < 1) || (10#$_sc_ma == 2 && 10#$_sc_mi == 1 && 10#$_sc_pa < 163) )); then
+        printf '%s\n' "$DIRECTIVE" >&2
+        exit 2
+    fi
+fi
+_sc_escaped="${DIRECTIVE//\\/\\\\}"
+_sc_escaped="${_sc_escaped//\"/\\\"}"
+printf '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"%s"}}' "$_sc_escaped"
+exit 0
