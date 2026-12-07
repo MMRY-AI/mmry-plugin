@@ -19,6 +19,10 @@ RENEWAL_RETRY_32093="Your credits are used up, and your plan could not be renewe
 # Fix round 3d (cmo-mmry 446, 2026-12-03): an earlier renewal payment was declined and its
 # invoice is still open, so no new renewal starts beside it (OpenRenewalDeclinedMessage).
 RENEWAL_OPEN_DECLINED_32093="Your credits are used up, and your last renewal payment did not go through, so nothing was charged. An account administrator can update the card at mmryai.com/account, and you can try again in about a day."
+# Fix round 8b (cmo-mmry, 2026-12-06): a payment for an earlier renewal went through on a bill that
+# nothing refills, so no new renewal is charged and support adds the credits (EarlierPaymentTakenMessage,
+# built from SupportContact). Added to the matrix in fix round 10 (Codex round 10, non-blocking P).
+RENEWAL_EARLIER_PAYMENT_TAKEN_32093="Your credits are used up, and a payment for an earlier renewal went through, so we have not charged you again. Please email info@mmryai.com and support will add the credits you paid for to your team's credit pool."
 
 # What develop's API said for a bank confirmation before #32093, kept to show the cases red against it.
 RENEWAL_OLD_WORDING_32093="Your credits are used up and the renewal payment did not go through. An account administrator can update the card at mmryai.com/account."
@@ -31,6 +35,7 @@ RENEWAL_REASONS_32093=(
     "$RENEWAL_PROCESSING_32093"
     "$RENEWAL_RETRY_32093"
     "$RENEWAL_OPEN_DECLINED_32093"
+    "$RENEWAL_EARLIER_PAYMENT_TAKEN_32093"
 )
 
 # The body the API answers a refused request with. MMRY_32093_SERVER_SAYS, when set, stands in
