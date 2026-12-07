@@ -49,6 +49,11 @@
 #                               THE RED RUN. The receivers' requests have &sinceId= removed on the
 #                               way out, which is the plugin before #31288. A run that split a
 #                               same-instant pair must then fail on "heard exactly once".
+#   MMRY_LIVE_31318_REMOVE_MEMBER=1
+#                               THE 31318 RED RUN (TC5). The two J-019 specs remove the member's
+#                               roster entry, as the lead, between the directed send and the
+#                               member's check, so "a message directed to the member reaches its
+#                               session" must fail. Inert unless set.
 #
 # NEVER A CREDENTIAL IN OUTPUT. The key reaches the sessions only through the private config file a
 # customer's setup writes, inside this run's own HOME; nothing here echoes it.
