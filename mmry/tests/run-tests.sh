@@ -36,8 +36,11 @@ case "$CATEGORY" in
     # The live journey specs (#33030) are their own category. They need a second throwaway account
     # and, for Codex, a signed-in Codex CLI, which the CI integration job does not have; there
     # they would fail rather than skip, as a journey spec must. `journeys` runs them, `all` too.
-    integration) "$BATS" $(ls integration/*.bats | grep -v -e '/session-start-live\.bats$' -e '/codex-session-live\.bats$' -e '/codex-hook-trust-live\.bats$') ;;
-    journeys)    "$BATS" integration/session-start-live.bats integration/codex-session-live.bats integration/codex-hook-trust-live.bats ;;
+    # The J-019 member specs (#31318) are journeys too and never skip either: without
+    # MMRY_LIVE_API_URL and a key they fail with the reason and contact nothing.
+    # The two Formation specs (#31288) are heavy runs, booked on Integration, not run on every push.
+    integration) "$BATS" $(ls integration/*.bats | grep -v -e '/session-start-live\.bats$' -e '/codex-session-live\.bats$' -e '/codex-hook-trust-live\.bats$' -e '/formation-member-live\.bats$' -e '/codex-formation-live\.bats$') ;;
+    journeys)    "$BATS" integration/session-start-live.bats integration/codex-session-live.bats integration/codex-hook-trust-live.bats integration/formation-member-live.bats integration/codex-formation-live.bats ;;
     offline)     "$BATS" structural/ unit/ handlers/ e2e/ ;;
     all)         "$BATS" structural/ unit/ handlers/ e2e/ integration/ ;;
     *)

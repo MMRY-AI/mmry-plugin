@@ -84,6 +84,12 @@ _stop_payload() {
         "${2:-$CLAUDE_SESSION_ID}" "${3:-true}" "$1"
 }
 
+# The save prompt came back (#35312): Stop additionalContext on stdout, exit 0. It was exit 2 with the
+# directive on stderr until #35312, which Claude Code shows as a hook error.
+_sc_said() {
+    [ "$status" -eq 0 ] && [[ "$output" == '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"Save what is new since the last memory'* ]]
+}
+
 # A watch renews: the state a renewal turn starts from. An old save-prompt marker, so that without
 # #31850 the save prompt is due on the next Stop.
 _renew() {
@@ -153,7 +159,7 @@ _stop_marker_age() {
     [ ! -d "${TMPDIR}/.mmry-formation-renewed-$(_sid)" ] || return 1
     _stop_payload "Here is the status." "" false > "${BATS_TEST_TMPDIR}/stop.json"
     run bash -c "bash '${HANDLERS}/stop-check.sh' < '${BATS_TEST_TMPDIR}/stop.json'"
-    [ "$status" -eq 2 ] || { echo "the save prompt did not come back after a typed turn: ${status}"; return 1; }
+    _sc_said || { echo "the save prompt did not come back after a typed turn: ${status}"; return 1; }
     [[ "$output" == *"Save what is new since the last memory"* ]] || return 1
 }
 
@@ -166,14 +172,14 @@ _stop_marker_age() {
     [ ! -e "${TMPDIR}/.mmry-renewal-turn-$(_sid)" ] || { echo "a delivered message left the renewal-turn marker"; return 1; }
     _stop_payload "Done." > "${BATS_TEST_TMPDIR}/stop.json"
     run bash -c "bash '${HANDLERS}/stop-check.sh' < '${BATS_TEST_TMPDIR}/stop.json'"
-    [ "$status" -eq 2 ] || { echo "the save prompt was suppressed after real work: ${status}"; return 1; }
+    _sc_said || { echo "the save prompt was suppressed after real work: ${status}"; return 1; }
 }
 
 @test "scope: another session's renewal does not silence this session's save prompt" {
     _renew
     _stop_payload "Here is the change." "some-other-session" false > "${BATS_TEST_TMPDIR}/stop.json"
     run bash -c "bash '${HANDLERS}/stop-check.sh' < '${BATS_TEST_TMPDIR}/stop.json'"
-    [ "$status" -eq 2 ] || { echo "another session's marker silenced this one: ${status}"; return 1; }
+    _sc_said || { echo "another session's marker silenced this one: ${status}"; return 1; }
     [ -f "${TMPDIR}/.mmry-renewal-turn-$(_sid)" ] || { echo "another session consumed this session's marker"; return 1; }
 }
 
@@ -182,7 +188,7 @@ _stop_marker_age() {
     printf '%s\n' "$(( $(date +%s) - 1000 ))" > "${TMPDIR}/.mmry-renewal-turn-$(_sid)"
     _stop_payload "Still listening." > "${BATS_TEST_TMPDIR}/stop.json"
     run bash -c "bash '${HANDLERS}/stop-check.sh' < '${BATS_TEST_TMPDIR}/stop.json'"
-    [ "$status" -eq 2 ] || { echo "a stale marker silenced the save prompt: ${status}"; return 1; }
+    _sc_said || { echo "a stale marker silenced the save prompt: ${status}"; return 1; }
     [ ! -e "${TMPDIR}/.mmry-renewal-turn-$(_sid)" ] || { echo "the stale marker was left behind"; return 1; }
 }
 
@@ -266,7 +272,7 @@ _renewal_turn_reply() {
     touch -t 202001010000.00 "${TMPDIR}/.mmry-stop-checked"
     _stop_payload "Here is the status." "" false > "${BATS_TEST_TMPDIR}/stop.json"
     run bash -c "bash '${HANDLERS}/stop-check.sh' < '${BATS_TEST_TMPDIR}/stop.json'"
-    [ "$status" -eq 2 ] || { echo "the save prompt did not come back: ${status}"; return 1; }
+    _sc_said || { echo "the save prompt did not come back: ${status}"; return 1; }
 }
 
 # #34432 (DD-200 in MMRY-AI/mmry). A lead's renewal that carries the idle reminder is real work: the

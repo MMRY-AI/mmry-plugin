@@ -148,7 +148,10 @@ _stop() {
 }
 
 @test "save prompt: req4 - on Claude Code the directive is the one it always was" {
+    # #35312: Claude Code now receives it as Stop additionalContext (JSON on stdout); the text it reads is
+    # the parsed value, and that text is unchanged.
     local out; out="$(_stop claude || true)"
+    out="$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out")" || return 1
     [[ "$out" == *'Save what is new since the last memory: identify decisions, findings, and corrections from this segment of the session, then call "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/save-memory.sh" with --context for each. If nothing new is worth keeping, skip and proceed.'* ]] || { echo "$out"; return 1; }
     [[ "$out" != *"mmry_plugin"* ]]
 }

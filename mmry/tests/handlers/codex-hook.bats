@@ -185,7 +185,8 @@ stop_run() {
 }
 
 @test "req4: on Claude Code the save directive still names \${CLAUDE_PLUGIN_ROOT} unexpanded" {
-    run stop_run claude
+    # #35312: the directive is Stop additionalContext JSON on stdout; read the text the model gets.
+    run bash -c "$(declare -f stop_run); TEST_HOME='$TEST_HOME' PLUGIN_ROOT='$PLUGIN_ROOT' stop_run claude | jq -r '.hookSpecificOutput.additionalContext'"
     assert_output --partial '"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/save-memory.sh"'
 }
 
@@ -196,9 +197,12 @@ stop_run() {
     refute_output --partial "trimmed"
 }
 
-@test "req4: on Claude Code the Stop hook still exits 2, which is how the directive is delivered" {
+@test "req4: on Claude Code the Stop hook delivers the directive as Stop additionalContext with exit 0 (#35312, was exit 2)" {
+    # #35312: exit 2 is shown to the person as "stop hook problem"; additionalContext with exit 0 reaches
+    # the model the same way and raises nothing (plans/MMRY/v1.40/35312/measurement-35312-N.md).
     run stop_run claude
-    [[ "$status" -eq 2 ]]
+    [[ "$status" -eq 0 ]] || return 1
+    assert_output --partial '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"Save what is new'
 }
 
 @test "amended req: on Codex the save directive carries the compaction warning" {
@@ -517,7 +521,7 @@ _install_codex_only_unconfigured() {
     cp "$PLUGIN_ROOT/hooks-handlers/stop-check.sh" "$dir/"
     [[ ! -f "$dir/lib-host.sh" ]] || return 1
     rm -f "$TMPDIR/.mmry-stop-checked" "$TMPDIR/.mmry-stop-count" "$TMPDIR/.mmry-last-save"
-    run env -u MMRY_HOST HOME="$TEST_HOME" bash -c "bash '$dir/stop-check.sh' 2>&1 >/dev/null"
+    run env -u MMRY_HOST HOME="$TEST_HOME" bash -c "bash '$dir/stop-check.sh' 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext'"
     assert_output --partial '"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/save-memory.sh"'
     refute_output --partial "trimmed"
 }
@@ -528,7 +532,7 @@ _install_codex_only_unconfigured() {
     mkdir -p "$dir"
     cp "$PLUGIN_ROOT/hooks-handlers/stop-check.sh" "$PLUGIN_ROOT/hooks-handlers/lib-host.sh" "$dir/"
     rm -f "$TMPDIR/.mmry-stop-checked" "$TMPDIR/.mmry-stop-count" "$TMPDIR/.mmry-last-save"
-    run env -u MMRY_HOST HOME="$TEST_HOME" bash -c "bash '$dir/stop-check.sh' 2>&1 >/dev/null"
+    run env -u MMRY_HOST HOME="$TEST_HOME" bash -c "bash '$dir/stop-check.sh' 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext'"
     assert_output --partial '"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/save-memory.sh"'
 }
 

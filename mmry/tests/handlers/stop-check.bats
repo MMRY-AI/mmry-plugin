@@ -8,16 +8,28 @@ setup() {
     rm -f "$TEST_TMPDIR/.mmry-stop-checked"
     rm -f "$TEST_TMPDIR/.mmry-stop-count"
     rm -f "$TEST_TMPDIR/.mmry-last-save"
+    rm -f "$TEST_TMPDIR"/.mmry-stop-skipped-*
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' > "$TEST_TMPDIR/sc-transcript.jsonl"
+}
+
+# #35312: on Claude Code the reminder is Stop hookSpecificOutput.additionalContext on stdout with exit 0,
+# and nothing on stderr. Claude Code records exit 2 (the #30642 form) as a hook ERROR and shows "stop hook
+# problem"; measured on 2.1.337, plans/MMRY/v1.40/35312/measurement-35312-N.md. `run` merges the two
+# streams, so a reminder is status 0 with the JSON object as the whole output, and quiet is status 0 with
+# no output at all.
+_said() {
+    [[ "$status" -eq 0 && "$output" == '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"Save what is new since the last memory'* ]]
 }
 
 # --- Debounce and basic block contract -------------------------------------
 
-@test "stop-check: first invocation blocks (exit 2) with the directive on stderr and empty stdout (#30642)" {
-    # #30642: exit 2 keeps the stop blocked; Claude Code discards stdout on exit 2 and feeds
-    # the hook's stderr to the model, so stdout must be empty and the directive lives on stderr.
+@test "stop-check: first invocation delivers the directive as Stop additionalContext on stdout, exit 0, stderr empty (#35312, was #30642)" {
+    # #30642 delivered on stderr with exit 2, which Claude Code shows as a hook error. #35312: the same
+    # directive reaches the model as Stop additionalContext with exit 0, shown as "Stop hook says".
     run bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>/dev/null'
-    [[ "$status" -eq 2 ]] || return 1
-    [[ -z "$output" ]]
+    _said || { echo "stdout: $status $output"; return 1; }
+    run bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>&1 1>/dev/null'
+    [[ -z "$output" ]] || { echo "stderr is not empty: $output"; return 1; }
 }
 
 @test "stop-check: creates marker file" {
@@ -30,8 +42,7 @@ setup() {
     # 15-minute debounce stays on Codex only, where the prompt arrives with the customer's next message.
     touch "$TEST_TMPDIR/.mmry-stop-checked"
     run env -u MMRY_HOST bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" < /dev/null'
-    [[ "$status" -eq 2 ]] || { echo "exit $status, expected 2: $output"; return 1; }
-    [[ "$output" == *'Save what is new since the last memory'* ]]
+    _said || { echo "expected the reminder: $status $output"; return 1; }
 }
 
 @test "stop-check: on Codex a fresh marker still debounces for 15 minutes (unchanged, #34973)" {
@@ -44,9 +55,15 @@ setup() {
 # --- #34973: every turn with unsaved work, never twice for one turn ---------------------------------
 
 # A Claude Code Stop payload for session $1 with stop_hook_active $2.
+# The payload names the session's transcript (#35312), so a skip can look for new work after it.
 _sc_stop() {
-    printf '{"session_id":"%s","hook_event_name":"Stop","stop_hook_active":%s,"last_assistant_message":"done"}' "$1" "$2" \
-        > "$TEST_TMPDIR/stop.json"
+    printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"Stop","stop_hook_active":%s,"last_assistant_message":"done"}' \
+        "$1" "$TEST_TMPDIR/sc-transcript.jsonl" "$2" > "$TEST_TMPDIR/stop.json"
+}
+# The assistant did new work: a tool call that changes something, in Claude Code's transcript shape.
+_sc_work() {
+    printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_%s","name":"Edit","input":{}}]}}\n' \
+        "$RANDOM" >> "$TEST_TMPDIR/sc-transcript.jsonl"
 }
 # One Stop in session bats-34973-sc, as Claude Code sends it. Sets status and output (stderr merged).
 _sc_fire() {
@@ -56,22 +73,28 @@ _sc_fire() {
 }
 
 @test "34973 TC5: with unsaved work, two consecutive Stops each deliver the directive" {
+    # #35312 narrows "unsaved work": after the reminder's own turn ends with no save (a skip), the next
+    # Stop is reminded only once new work has been done (a tool call other than a read-only one, or 15
+    # minutes; stop-check-reminder-35312.bats). Each turn of work below does an Edit, so each is reminded,
+    # with no 15-minute silence, exactly as 34973 asks.
     _sc_fire false
-    [[ "$status" -eq 2 && "$output" == *'Save what is new since the last memory'* ]] || { echo "first Stop: $status $output"; return 1; }
+    _said || { echo "first Stop: $status $output"; return 1; }
     # The turn the reminder caused ends without a save.
     _sc_fire true
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "the reminder's own turn: $status $output"; return 1; }
     # The next turn of work: delivered again at once, no 15-minute silence.
+    _sc_work
     _sc_fire false
-    [[ "$status" -eq 2 && "$output" == *'Save what is new since the last memory'* ]] || { echo "second Stop: $status $output"; return 1; }
+    _said || { echo "second Stop: $status $output"; return 1; }
     # And again, with no reminder turn between (the person interrupted it).
+    _sc_work
     _sc_fire false
-    [[ "$status" -eq 2 ]] || { echo "third Stop: $status $output"; return 1; }
+    _said || { echo "third Stop: $status $output"; return 1; }
 }
 
 @test "34973 TC5: after a save, the next Stop is quiet; the turn after that is prompted again" {
     _sc_fire false
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     # The assistant saves during an ordinary turn (the client writes the sentinel and clears the count).
     sleep 1
     date +%s > "$TEST_TMPDIR/.mmry-last-save"
@@ -80,7 +103,7 @@ _sc_fire() {
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "the Stop after a save spoke: $status $output"; return 1; }
     sleep 1
     _sc_fire false
-    [[ "$status" -eq 2 && "$output" == *'Save what is new since the last memory'* ]] || { echo "the following turn was not prompted: $status $output"; return 1; }
+    _said || { echo "the following turn was not prompted: $status $output"; return 1; }
 }
 
 # Pin the marker to second $1, as a Stop stamped in that second leaves it: the record beside the
@@ -97,7 +120,7 @@ _sc_pin_marker() {
     # second S and, after the quiet Stop, the marker is pinned back to S, exactly what a quiet Stop
     # in second S leaves behind.
     _sc_fire false
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     local s; s="$(date +%s)"
     printf '%s\n' "$s" > "$TEST_TMPDIR/.mmry-last-save"
     : > "$TEST_TMPDIR/.mmry-stop-count"
@@ -105,12 +128,12 @@ _sc_pin_marker() {
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "the Stop after a save spoke: $status $output"; return 1; }
     _sc_pin_marker "$s"
     _sc_fire false
-    [[ "$status" -eq 2 && "$output" == *'Save what is new since the last memory'* ]] || { echo "the same-second save silenced the following turn too: $status $output"; return 1; }
+    _said || { echo "the same-second save silenced the following turn too: $status $output"; return 1; }
 }
 
 @test "34973 same second: a save in the reminder's own turn, in the second that turn ends, does not silence the next turn" {
     _sc_fire false
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     local s; s="$(date +%s)"
     printf '%s\n' "$s" > "$TEST_TMPDIR/.mmry-last-save"
     : > "$TEST_TMPDIR/.mmry-stop-count"
@@ -118,12 +141,12 @@ _sc_pin_marker() {
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "the reminder's own turn: $status $output"; return 1; }
     _sc_pin_marker "$s"
     _sc_fire false
-    [[ "$status" -eq 2 ]] || { echo "the save in the reminder's own turn silenced the next turn: $status $output"; return 1; }
+    _said || { echo "the save in the reminder's own turn silenced the next turn: $status $output"; return 1; }
 }
 
 @test "34973 same second: a save newer than the one already honoured still silences the next Stop" {
     _sc_fire false
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     local s; s="$(date +%s)"
     printf '%s\n' "$s" > "$TEST_TMPDIR/.mmry-last-save"
     _sc_fire false
@@ -144,7 +167,7 @@ _sc_pin_marker() {
 
 @test "34973: a save made in the turn the reminder caused does not silence the next turn's reminder" {
     _sc_fire false
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     sleep 1
     date +%s > "$TEST_TMPDIR/.mmry-last-save"
     : > "$TEST_TMPDIR/.mmry-stop-count"
@@ -153,12 +176,12 @@ _sc_pin_marker() {
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "the reminder's own turn: $status $output"; return 1; }
     sleep 1
     _sc_fire false
-    [[ "$status" -eq 2 ]] || { echo "the turn after the save turn was silenced: $status $output"; return 1; }
+    _said || { echo "the turn after the save turn was silenced: $status $output"; return 1; }
 }
 
 @test "34973 TC6: the turn the reminder caused (stop_hook_active true) exits 0 with no directive, so it cannot loop" {
     _sc_fire false
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     local count_before; count_before="$(cat "$TEST_TMPDIR/.mmry-stop-count")"
     _sc_fire true
     [[ "$status" -eq 0 ]] || { echo "exit $status on the reminder's own turn: $output"; return 1; }
@@ -166,8 +189,10 @@ _sc_pin_marker() {
     [[ "$(cat "$TEST_TMPDIR/.mmry-stop-count")" == "$count_before" ]] || { echo "the count moved"; return 1; }
     # Repeated continuations stay quiet only once per reminder: a second true without a new reminder
     # is a turn something else continued (a formation message), which is real work and is prompted.
+    # #35312: after the skip above it is prompted once it has done new work, as here.
+    _sc_work
     _sc_fire true
-    [[ "$status" -eq 2 ]] || { echo "a continuation the reminder did not cause was silenced: $status"; return 1; }
+    _said || { echo "a continuation the reminder did not cause was silenced: $status $output"; return 1; }
     _sc_fire true
     [[ "$status" -eq 0 && -z "$output" ]] || { echo "the turn that reminder caused prompted again: $status $output"; return 1; }
 }
@@ -176,14 +201,14 @@ _sc_pin_marker() {
     _sc_stop other-session false
     run env -u MMRY_HOST CLAUDE_SESSION_ID=other-session \
         bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" < "'"$TEST_TMPDIR"'/stop.json"'
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     _sc_fire true
-    [[ "$status" -eq 2 ]] || { echo "another session's reminder silenced this one: $status"; return 1; }
+    _said || { echo "another session's reminder silenced this one: $status"; return 1; }
 }
 
 @test "34973: a formation renewal turn stays quiet and leaves the count and marker as they were" {
     _sc_fire false
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     _sc_fire true
     local count_before marker_before
     count_before="$(cat "$TEST_TMPDIR/.mmry-stop-count")"
@@ -212,47 +237,53 @@ _sc_pin_marker() {
     # #29912 — debounce extended from 120s to 900s. Use a clearly-old marker.
     touch -t 202001010000.00 "$TEST_TMPDIR/.mmry-stop-checked"
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
-    # #30642: block is signalled by exit 2; the directive (merged stderr) is the payload.
+    _said || return 1
+    # #35312: the reminder is the Stop additionalContext object on stdout, exit 0.
     [[ "$output" == *'Save what is new since the last memory'* ]]
 }
 
 # --- #30642 delivery contract ----------------------------------------------
 
-@test "stop-check: directive is emitted on stderr, the channel the model gets on exit 2 (#30642)" {
-    # Capture stderr only (stdout to /dev/null).
-    run bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>&1 1>/dev/null'
-    [[ "$output" == *'Save what is new since the last memory'* ]] || return 1
-    [[ "$output" == *'save-memory.sh'* ]] || return 1
-    [[ "$output" == *'skip'* ]]
+@test "stop-check: the directive is in Stop additionalContext on stdout, the non-error channel (#35312, was #30642 stderr)" {
+    # Capture stdout only; the parsed additionalContext is what the model reads.
+    run bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>/dev/null'
+    local ctx
+    ctx="$(jq -r '.hookSpecificOutput.additionalContext' <<<"$output")" || return 1
+    [[ "$ctx" == *'Save what is new since the last memory'* ]] || return 1
+    [[ "$ctx" == *'save-memory.sh'* ]] || return 1
+    [[ "$ctx" == *'skip'* ]]
 }
 
-@test "stop-check: no stdout JSON on exit 2 (discarded by the harness anyway) (#30642)" {
-    # stdout only — must be empty. No decision:block, no systemMessage, no reason field.
+@test "stop-check: stdout is one Stop additionalContext object, with no decision, reason or systemMessage (#35312, was #30642)" {
+    # #30642 kept stdout empty because exit 2 discards it. #35312 delivers on stdout with exit 0, and a
+    # "decision":"block" there is recorded as a hook error just like exit 2 (measured), so none is sent.
     run bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>/dev/null'
-    [[ -z "$output" ]] || return 1
-    [[ "$output" != *'decision'* ]] || return 1
-    [[ "$output" != *'systemMessage'* ]]
+    [[ "$(jq -r 'keys | join(",")' <<<"$output")" == "hookSpecificOutput" ]] || { echo "keys: $output"; return 1; }
+    [[ "$(jq -r '.hookSpecificOutput | keys | join(",")' <<<"$output")" == "additionalContext,hookEventName" ]] || return 1
+    ! jq -e 'has("decision") or has("reason") or has("systemMessage") or has("continue")' <<<"$output" >/dev/null || return 1
+    ! jq -e '.hookSpecificOutput | has("decision") or has("reason")' <<<"$output" >/dev/null
 }
 
 @test "stop-check: does not use systemMessage (user-only) anywhere (#30642)" {
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     [[ "$output" != *'systemMessage'* ]] || return 1
     # Old status-line phrasing must be gone.
     [[ "$output" != *'Mnemo: saving important memories'* ]]
 }
 
-@test "stop-check: stderr carries no literal backslash-n escape markers (#30642 regression)" {
-    # The directive must reach the model as clean text, not with visible \n markers.
-    run bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>&1 1>/dev/null'
-    [[ "$output" != *'\n'* ]] || return 1
-    [[ "$output" != *'\"'* ]]
+@test "stop-check: the directive the model reads carries no literal backslash-n or escaped quotes (#35312, was #30642 regression)" {
+    # The JSON escaping must not leak into the text: once parsed, the directive is clean.
+    run bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>/dev/null'
+    local ctx
+    ctx="$(jq -r '.hookSpecificOutput.additionalContext' <<<"$output")" || return 1
+    [[ "$ctx" != *'\n'* ]] || return 1
+    [[ "$ctx" != *'\"'* ]]
 }
 
 @test "stop-check: directive is a single imperative with an explicit skip clause" {
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     [[ "$output" == *'Save what is new since the last memory'* ]] || return 1
     [[ "$output" == *'save-memory.sh'* ]] || return 1
     [[ "$output" == *'skip'* ]]
@@ -278,14 +309,14 @@ _sc_pin_marker() {
     # Pre-set counter to 2 so this firing becomes the 3rd.
     echo "2" > "$TEST_TMPDIR/.mmry-stop-count"
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     [[ "$output" == *'You have skipped 3 Stop firings without saving'* ]] || return 1
     [[ "$output" == *'briefly state'* ]]
 }
 
 @test "stop-check: no escalation on first firing" {
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     [[ "$output" != *'You have skipped'* ]]
 }
 
@@ -295,14 +326,14 @@ _sc_pin_marker() {
     echo "$python_or_date_ts" > "$TEST_TMPDIR/.mmry-last-save"
 
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     [[ "$output" == *'Your last save was 5 minute(s) ago'* ]] || return 1
     [[ "$output" == *'save only what is new'* ]]
 }
 
 @test "stop-check: no last-save clause when sentinel absent" {
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     [[ "$output" != *'Your last save was'* ]]
 }
 
@@ -311,7 +342,7 @@ _sc_pin_marker() {
     echo "5" > "$TEST_TMPDIR/.mmry-stop-count"
     rm -f "$TEST_TMPDIR/.mmry-stop-count"  # simulate save success reset
     run bash "$PLUGIN_ROOT/hooks-handlers/stop-check.sh"
-    [[ "$status" -eq 2 ]] || return 1
+    _said || return 1
     [[ "$output" != *'You have skipped'* ]]
 }
 
@@ -333,8 +364,8 @@ _sc_pin_marker() {
 @test "stop-check: on Claude Code a save from before the last reminder still prompts, with the last-save clause" {
     printf '%s\n' "$(( $(date +%s) - 120 ))" > "$TEST_TMPDIR/.mmry-last-save"
     touch "$TEST_TMPDIR/.mmry-stop-checked"
-    run env -u MMRY_HOST bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>&1 1>/dev/null < /dev/null'
-    [[ "$status" -eq 2 ]] || { echo "exit $status, expected 2: $output"; return 1; }
+    run env -u MMRY_HOST bash -c 'bash "'"$PLUGIN_ROOT"'/hooks-handlers/stop-check.sh" 2>/dev/null < /dev/null'
+    _said || { echo "expected the reminder: $status $output"; return 1; }
     [[ "$output" == *'Save what is new since the last memory'* ]] || return 1
     [[ "$output" == *'Your last save was 2 minute(s) ago'* ]]
 }

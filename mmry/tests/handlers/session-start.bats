@@ -112,6 +112,23 @@ setup() {
     printf '%s' "$output" | "${MMRY_JQ:-jq}" -e '.hookSpecificOutput.additionalContext' >/dev/null || { echo "not JSON: $output"; return 1; }
 }
 
+# ---- #32093: a failed renewal's own reason at session start (journey: learn why MMRY stopped answering, Claude Code) ----
+load '../helpers/renewal-reasons-32093'
+
+@test "32093 session-start: a 402 carrying a failed renewal's reason hands it to the assistant whole, word for word, for every reason" {
+    export MOCK_CURL_HTTP_CODE="402"
+    local reason
+    for reason in "${RENEWAL_REASONS_32093[@]}"; do
+        export MOCK_CURL_RESPONSE="$(renewal_402_body_32093 "$reason")"
+        run bash "$PLUGIN_ROOT/hooks-handlers/session-start.sh"
+        [[ "$status" -eq 0 ]] || return 1
+        [[ "$output" == *"\\\"${reason}\\\""* ]] || { echo "expected: $reason"; echo "$output"; return 1; }
+        [[ "$output" == *'word for word'* ]] || { echo "$output"; return 1; }
+        [[ "$output" != *'credits exhausted. Inform'* ]] || { echo "$output"; return 1; }
+        printf '%s' "$output" | "${MMRY_JQ:-jq}" -e '.hookSpecificOutput.additionalContext' >/dev/null || { echo "not JSON: $output"; return 1; }
+    done
+}
+
 @test "33716 session-start: a 402 with an empty or non-JSON body keeps today's fixed text" {
     local body
     for body in '' 'Payment Required' '{"code":"credits_exhausted"}'; do
