@@ -23,7 +23,8 @@
 #
 # SEEN RED WITH DELIVERY BROKEN. The delivery test fails when the member is handed nothing. Two ways
 # to see it, both to be run and recorded in the Integration window:
-#   a. remove the member's roster entry before step 4 (the lead removes it), or
+#   a. remove the member's roster entry before step 4 (the lead removes it): set
+#      MMRY_LIVE_31318_REMOVE_MEMBER=1 and setup makes the lead's removal call at that point, or
 #   b. run against a service whose message check refuses every key.
 # The control test in this file is the same failure by construction: a session of the same key that
 # is not on the roster runs the same check and must NOT be handed the marker.
@@ -138,6 +139,21 @@ _setup_31318() {
     _member_run "$stranger" env MMRY_FORMATION_MODE=tool bash "$H/formation-check.sh" \
         > "$S/state/stranger-check.out" 2>&1 || true
     _member_run "$stranger" bash "$H/formation-state.sh" clear "$stranger" >/dev/null 2>&1 || true
+
+    # THE RED SWITCH (#31318 TC5): test-only, and inert unless MMRY_LIVE_31318_REMOVE_MEMBER=1.
+    # When set, the lead removes the member's roster entry HERE, after the directed message was
+    # sent and before the member's check, so the delivery test must go red (way a in the header).
+    # It cannot be done by hand: every step in this function runs within seconds, and the member's
+    # roster id exists only inside this run. The answer is kept, so a test can show that the removal
+    # really happened when the switch is set, and that nothing was removed when it is not.
+    if [[ "${MMRY_LIVE_31318_REMOVE_MEMBER:-}" == "1" ]]; then
+        if [[ -f "$S/state/member-id" ]]; then
+            lf_call DELETE "/api/formations/${fid}/members/$(cat "$S/state/member-id")"
+            printf '%s' "$LF_CODE" > "$S/state/red-removal.code"
+        else
+            printf '%s' "no-member-id" > "$S/state/red-removal.code"
+        fi
+    fi
 
     # 4. The member's message check, as after a tool call. Twice: the second must bring nothing back.
     local rc=0
@@ -303,4 +319,15 @@ _s() { printf '%s' "$BATS_FILE_TMPDIR/state"; }
         grep -q '^URL .*&since=[^&]*&sinceId=[0-9][0-9]*' "$LF_STATE/polls-${r}" \
             || { echo "${r} never polled with since and sinceId together"; return 1; }
     done
+}
+
+@test "J-019 codex: the red switch removed the member only when it was set" {
+    # #31318 TC5. Set: the removal must have answered 200, or the red run proves nothing.
+    # Not set: nothing may have been removed, so an ordinary run is untouched by the switch.
+    if [[ "${MMRY_LIVE_31318_REMOVE_MEMBER:-}" == "1" ]]; then
+        run cat "$(_s)/red-removal.code"
+        assert_output "200"
+    else
+        [[ ! -e "$(_s)/red-removal.code" ]] || { echo "the red switch is not set, yet a removal was made: $(cat "$(_s)/red-removal.code")"; return 1; }
+    fi
 }
