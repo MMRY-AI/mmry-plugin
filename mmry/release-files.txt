@@ -221,6 +221,7 @@ tests/helpers/lock-race-35032.sh
 tests/helpers/mock-config.bash
 tests/helpers/mock-curl.sh
 tests/helpers/permission-rule-match.jq
+tests/helpers/renewal-reasons-32093.bash
 tests/helpers/self-update-release.bash
 tests/helpers/teardown-tmp.bash
 tests/helpers/test-helper.bash

@@ -888,3 +888,21 @@ PROGRESS_RANGE_34089="The progress limit is between 5 and 1440 minutes. Leave it
         "$(call 302 memory_retire '{"id":3}')" '{"jsonrpc":"2.0","id":303,"method":"ping"}'
     [ "$(printf '%s\n' "$output" | jq -r '.id' | tr -d '\r' | paste -sd, -)" = "300,301,302,303" ]
 }
+
+# ---- #32093 on Codex: a failed renewal's own reason (journey: learn why MMRY stopped answering, Codex) ----
+load '../helpers/renewal-reasons-32093'
+
+@test "32093 codex: memory_search, memory_load and formation_debrief show a failed renewal's reason whole, for every reason" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    local reason
+    for reason in "${RENEWAL_REASONS_32093[@]}"; do
+        export FAKE_402_BODY="$(renewal_402_body_32093 "$reason")"
+        mcp "$(call 3209 memory_search '{"query":"refund"}' '{"sessionId":"conv-A"}')" \
+            "$(call 3210 memory_load '{"working_dir":"'"$TEST_TMPDIR/proj"'"}' '{"sessionId":"conv-A"}')" \
+            "$(call 3211 formation_debrief '{"summary":"Shipped the checkout; decided UPC is the key; nothing went wrong."}' '{"sessionId":"conv-A"}')"
+        [[ "$(text_of 3209)" == *"$reason"* ]] || { echo "expected: $reason"; echo "search: $(text_of 3209)"; return 1; }
+        [[ "$(text_of 3209)" != *"Credits exhausted"* ]] || { echo "search: $(text_of 3209)"; return 1; }
+        [[ "$(text_of 3210)" == *"word for word: \"${reason}\""* ]] || { echo "expected: $reason"; echo "load: $(text_of 3210)"; return 1; }
+        [[ "$(text_of 3211)" == *"${reason} Formation 77 was not closed out."* ]] || { echo "expected: $reason"; echo "debrief: $(text_of 3211)"; return 1; }
+    done
+}
