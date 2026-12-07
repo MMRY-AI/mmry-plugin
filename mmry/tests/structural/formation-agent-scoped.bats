@@ -217,20 +217,22 @@ _reset_logs() { : > "$CURL_LOG"; : > "${CURL_LOG}.methods"; }
 @test "tc2: the parent's own PostToolUse delivers the message and marks it seen exactly once" {
     _join
 
-    # First call: shown, and marked. The record now holds the message's time as last seen and its id
-    # as owed to the service.
+    # First call: shown, and marked. The record now holds the message's time as last seen, its id as
+    # owed to the service (line 3) and, since #31288, the same message's id as the poll boundary's
+    # id half (line 4, the lead's line-4 decision; an older plugin reads lines 1 to 3 only).
     _run_check PostToolUse parent
     [ "$status" -eq 2 ] || { echo "parent PostToolUse: exit ${status}, expected 2: ${output}"; return 1; }
     [[ "$output" == *"Directed: please rebase onto develop"* ]] || { echo "not delivered: ${output}"; return 1; }
     [ "$(grep -c 'please rebase' <<< "$output")" -eq 1 ] || { echo "shown more than once in one call: ${output}"; return 1; }
-    [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901' ] || { echo "not marked seen as expected: [$(_state)]"; return 1; }
+    [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901\n901' ] || { echo "not marked seen as expected: [$(_state)]"; return 1; }
 
     # Second call: nothing new to show, and the owed id is reported to the service exactly once.
+    # Line 3 is then empty but stays, because line 4 (the boundary id, #31288) follows it.
     : > "$CURL_LOG"
     _run_check PostToolUse parent
     [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "the parent was shown it again: ${status} ${output}"; return 1; }
     [ "$(grep -c 'shownIds=901' "$CURL_LOG")" -eq 1 ] || { echo "read report not sent once: $(cat "$CURL_LOG")"; return 1; }
-    [ "$(_state)" = $'4242\n2026-10-21T12:00:00' ] || { echo "owed id not cleared: [$(_state)]"; return 1; }
+    [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n\n901' ] || { echo "owed id not cleared: [$(_state)]"; return 1; }
 
     # Third call: the report is not repeated.
     : > "$CURL_LOG"
@@ -250,7 +252,7 @@ _reset_logs() { : > "$CURL_LOG"; : > "${CURL_LOG}.methods"; }
     _run_check PostToolUse parent
     [ "$status" -eq 2 ] || { echo "the lead did not get the message the agent left: ${status} ${output}"; return 1; }
     [[ "$output" == *"Directed: please rebase onto develop"* ]] || return 1
-    [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901' ]
+    [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901\n901' ]
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -275,7 +277,7 @@ _reset_logs() { : > "$CURL_LOG"; : > "${CURL_LOG}.methods"; }
             if [ "$expect" -eq 0 ]; then
                 [[ "$output" == *"\"hookEventName\": \"${event}\""* ]] || { echo "${who} ${event}: wrong contract: ${output}"; return 1; }
             fi
-            [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901' ] || { echo "${who} ${event}: not marked seen: [$(_state)]"; return 1; }
+            [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901\n901' ] || { echo "${who} ${event}: not marked seen: [$(_state)]"; return 1; }
         done
     done
 }
@@ -286,5 +288,5 @@ _reset_logs() { : > "$CURL_LOG"; : > "${CURL_LOG}.methods"; }
     [ "$status" -eq 0 ]
     [[ "$output" == *'"hookEventName":"PostToolUse"'* ]] || { echo "wrong contract: ${output}"; return 1; }
     [[ "$output" == *"please rebase onto develop"* ]] || return 1
-    [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901' ]
+    [ "$(_state)" = $'4242\n2026-10-21T12:00:00\n901\n901' ]
 }

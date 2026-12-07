@@ -170,6 +170,7 @@ When the customer says a remembered fact is wrong, or a decision has changed, ca
 with the corrected version as `content` and `supersedes` set to the id of the wrong one, for
 example `supersedes 42`. MMRY AI saves it and retires the old memory, so only the new one is
 recalled from then on. Correct a memory this way rather than retiring it and saving a new one.
+To move a memory to another topic or scope, retire it and save it again.
 
 Read the result, because it says whether the replacement happened:
 
@@ -179,8 +180,9 @@ Read the result, because it says whether the replacement happened:
 | An error | Nothing saved | The message says why: memory 42 does not exist, is already retired or is not one this customer can see; it is a Foundation memory; a different visibility was asked for; or MMRY AI could not save it at all. Say the correction was NOT saved, and act on the reason. |
 | Ends "Saved, but the memory it was meant to replace may still be active" | Saved, but memory 42 may still be active | Both may be live. Say so plainly; do not claim the old one was replaced. |
 
-The replacement keeps the old memory's tier, visibility and group: a private memory stays private,
-a group memory stays with its group, and so does its correction. So do not pass `visibility` or
+The replacement keeps the old memory's tier, visibility, group, scope and topic: a private memory
+stays private, a group memory stays with its group, and so does its correction. A correction
+changes what a memory says, not where it is filed. So do not pass `visibility` or
 `permission_group_id` with `supersedes`, unless it is the one the old memory already has; a
 different one is refused. A Foundation memory cannot be replaced by a save at all; the account owner
 changes those in the MMRY AI portal.
@@ -197,7 +199,7 @@ unless they ask.
 Call `memory_retire` with the memory's id. Deactivate; never delete. The historical record is the
 point.
 
-## Coordination groups (formations)
+## Formations
 
 > **Use this plugin's `formation_join` and `formation_leave` tools (server `mmry_plugin`),
 > not the `mmry_formation_*` connector tools, for anything that JOINS or LEAVES a group.**

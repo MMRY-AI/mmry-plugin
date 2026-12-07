@@ -15,6 +15,7 @@
 #   formation-state.sh set <formationId> [sessionId]   record the formation for this session
 #   formation-state.sh get [sessionId]                 print "formationId lastSeenIso" or nothing
 #   formation-state.sh seen <iso8601> [sessionId]      record the newest message already surfaced
+#                                                      (a timestamp alone; see LINE 4 below)
 #   formation-state.sh clear [sessionId]               forget it (on leaving or standing down)
 #   formation-state.sh work [sessionId]                print "formationId memberId workNo" or nothing (#34682)
 #
@@ -70,6 +71,23 @@ _MMRY_STATE_DIR="${BASH_SOURCE[0]%/*}"
 #   MMRY_FS_SHOWN      line 3, comma-separated ids of DIRECTED messages already printed and not yet
 #                      reported to the service as read (#31721). Usually absent. The next poll
 #                      carries them, and they are cleared once the service has answered it.
+#   MMRY_FS_LAST_SEEN_ID  line 4, the transmissionID of the message line 2 was read from (#31288).
+#                      Absent in a file an older plugin wrote, and empty unless line 2 is set.
+#
+# LINE 4, THE OTHER HALF OF THE POSITION (#31288). The service orders a formation's messages by
+# (SentDate, TransmissionID) and resumes a poll from that PAIR (#31202, DD-80 in MMRY-AI/mmry).
+# SentDate's real granularity is about 0.30 ms, so two members speaking at once share one instant,
+# and a session that resumed from the instant alone was never served the second of them. Both
+# halves come from the same element, the LAST of the batch shown (formation-check.sh).
+#
+# It is a fourth line, not a change to line 2 or line 3, so that every reader of the file keeps its
+# meaning: an older plugin's check, running from the stable copy while a newer one is installed,
+# reads lines 1 to 3 exactly as before and never sends "since=<instant> <id>". When line 4 is
+# written, line 3 is written too, empty if nothing is owed. A file with no line 4 (two lines, or
+# three with the shown ids) is a timestamp-only position and polls with since= alone, as before,
+# until the first batch replaces it. An older writer drops line 4 when it rewrites the file, which
+# leaves a timestamp-only position, never a wrong one: an id is kept only beside the instant it was
+# read with (mmry_formation_state_seen).
 # ---------------------------------------------------------------------------------------------
 
 # The session id with every byte outside A-Za-z0-9._- replaced by "_", exactly as
@@ -104,15 +122,19 @@ mmry_formation_state_read() {
     MMRY_FS_FORMATION=""
     MMRY_FS_LAST_SEEN=""
     MMRY_FS_SHOWN=""
+    MMRY_FS_LAST_SEEN_ID=""
     mmry_formation_state_path "${1:-}"
     [[ -f "$MMRY_FS_PATH" ]] || return 1
     { IFS= read -r MMRY_FS_FORMATION || true; IFS= read -r MMRY_FS_LAST_SEEN || true
-      IFS= read -r MMRY_FS_SHOWN || true; } \
+      IFS= read -r MMRY_FS_SHOWN || true; IFS= read -r MMRY_FS_LAST_SEEN_ID || true; } \
         < "$MMRY_FS_PATH" 2>/dev/null || true
     # Only digits and commas are ids; a stray CR from a file written across a line-ending boundary
     # is not part of one.
     MMRY_FS_SHOWN="${MMRY_FS_SHOWN//[!0-9,]/}"
-    [[ -n "$MMRY_FS_FORMATION" ]] || { MMRY_FS_LAST_SEEN=""; MMRY_FS_SHOWN=""; return 1; }
+    # #31288: one whole number or nothing. Anything else on line 4 is not an id and is not sent.
+    MMRY_FS_LAST_SEEN_ID="${MMRY_FS_LAST_SEEN_ID%$'\r'}"
+    [[ "$MMRY_FS_LAST_SEEN_ID" =~ ^[0-9]{1,10}$ && -n "$MMRY_FS_LAST_SEEN" ]] || MMRY_FS_LAST_SEEN_ID=""
+    [[ -n "$MMRY_FS_FORMATION" ]] || { MMRY_FS_LAST_SEEN=""; MMRY_FS_SHOWN=""; MMRY_FS_LAST_SEEN_ID=""; return 1; }
     return 0
 }
 
@@ -121,16 +143,30 @@ mmry_formation_state_read() {
 # The optional third argument (#31721) REPLACES the list of directed ids printed and not yet
 # reported to the service. When it is not passed at all, the list already on file is kept, so a
 # caller that only knows about "seen" - the `seen` command below - cannot erase reports still owed.
+#
+# The optional fourth argument (#31288) is the transmissionID that goes with the timestamp: line 4.
+# When it is not passed at all, the id on file is kept ONLY if the timestamp written is the one
+# already there (the refresh every check makes, the owed-list clear). A new timestamp with no id is
+# a timestamp-only position: pairing it with the old id would name a position never reached.
 mmry_formation_state_seen() {
-    local iso="${1:-}" fid="" seen_line="" shown="" keep_shown=1
+    local iso="${1:-}" fid="" seen_line="" shown="" old_shown="" id="" old_id="" keep_shown=1 keep_id=1
     if (( $# >= 3 )); then keep_shown=0; shown="${3:-}"; fi
+    if (( $# >= 4 )); then keep_id=0; id="${4:-}"; fi
     mmry_formation_state_path "${2:-}"
     [[ -f "$MMRY_FS_PATH" ]] || return 0
     { IFS= read -r fid || true; IFS= read -r seen_line || true
-      if (( keep_shown )); then IFS= read -r shown || true; fi; } < "$MMRY_FS_PATH" 2>/dev/null || true
+      IFS= read -r old_shown || true; IFS= read -r old_id || true; } < "$MMRY_FS_PATH" 2>/dev/null || true
     [[ -n "$fid" ]] || return 0
+    if (( keep_shown )); then shown="$old_shown"; fi
+    if (( keep_id )) && [[ -n "$iso" && "${iso%$'\r'}" == "${seen_line%$'\r'}" ]]; then
+        id="${old_id%$'\r'}"
+    fi
     shown="${shown//[!0-9,]/}"
-    if [[ -n "${shown//,/}" ]]; then
+    [[ -n "${shown//,/}" ]] || shown=""
+    [[ -n "$iso" && "$id" =~ ^[0-9]{1,10}$ ]] || id=""
+    if [[ -n "$id" ]]; then
+        { printf '%s\n' "$fid"; printf '%s\n' "$iso"; printf '%s\n' "$shown"; printf '%s\n' "$id"; } > "$MMRY_FS_PATH" 2>/dev/null || true
+    elif [[ -n "$shown" ]]; then
         { printf '%s\n' "$fid"; printf '%s\n' "$iso"; printf '%s\n' "$shown"; } > "$MMRY_FS_PATH" 2>/dev/null || true
     else
         { printf '%s\n' "$fid"; printf '%s\n' "$iso"; } > "$MMRY_FS_PATH" 2>/dev/null || true
@@ -387,7 +423,9 @@ mmry_formation_sweep() {
 # leaving removes the file, so a rejoin used to poll from the start and show the formation's whole
 # history again. So `keep`, run by leave BEFORE the record is cleared, copies the formation id and
 # the last-seen position to a second file, and `resume`, run by join AFTER the record is written,
-# puts the position back when the join is of the SAME formation. The second file is removed by the
+# puts the position back when the join is of the SAME formation. The position is the timestamp and,
+# since #31288, the transmissionID beside it, as a third line of the kept file; a file kept by an
+# older plugin has two lines and resumes as a timestamp alone. The second file is removed by the
 # first join after it whatever formation that is: a position belongs to one formation and is of no
 # use to another, and one that is never used again is one small file named by this session.
 #
@@ -406,21 +444,26 @@ mmry_formation_state_keep() {
     mmry_formation_state_read "${1:-}" || return 0
     [[ -n "$MMRY_FS_LAST_SEEN" ]] || return 0
     mmry_formation_away_path "${1:-}"
-    { printf '%s\n' "$MMRY_FS_FORMATION"; printf '%s\n' "$MMRY_FS_LAST_SEEN"; } > "$MMRY_FS_AWAY_PATH" 2>/dev/null || true
+    { printf '%s\n' "$MMRY_FS_FORMATION"; printf '%s\n' "$MMRY_FS_LAST_SEEN"
+      [[ -z "$MMRY_FS_LAST_SEEN_ID" ]] || printf '%s\n' "$MMRY_FS_LAST_SEEN_ID"; } > "$MMRY_FS_AWAY_PATH" 2>/dev/null || true
     return 0
 }
 
 # Restore the kept position if it is for formation $1; drop the kept file either way.
 mmry_formation_state_resume() {
-    local fid="${1:-}" kept_fid="" kept_seen=""
+    local fid="${1:-}" kept_fid="" kept_seen="" kept_id=""
     mmry_formation_away_path "${2:-}"
     [[ -f "$MMRY_FS_AWAY_PATH" ]] || return 0
-    { IFS= read -r kept_fid || true; IFS= read -r kept_seen || true; } < "$MMRY_FS_AWAY_PATH" 2>/dev/null || true
+    { IFS= read -r kept_fid || true; IFS= read -r kept_seen || true; IFS= read -r kept_id || true; } \
+        < "$MMRY_FS_AWAY_PATH" 2>/dev/null || true
     rm -f "$MMRY_FS_AWAY_PATH" 2>/dev/null || true
     kept_fid="${kept_fid%$'\r'}"
     kept_seen="${kept_seen%$'\r'}"
+    kept_id="${kept_id%$'\r'}"
     [[ -n "$fid" && "$kept_fid" == "$fid" && -n "$kept_seen" ]] || return 0
-    mmry_formation_state_seen "$kept_seen" "${2:-}" || true
+    # The record join has just written: keep whatever it holds on line 3, and put the pair back.
+    mmry_formation_state_read "${2:-}" || true
+    mmry_formation_state_seen "$kept_seen" "${2:-}" "$MMRY_FS_SHOWN" "$kept_id" || true
     return 0
 }
 

@@ -35,13 +35,14 @@
 #   IH7  the interrupted helper resumed by a followup is not marked again, and its later SubagentStop sends nothing
 #   IH8  SubagentStart before the spawn's PostToolUse (the two hooks race): the interrupt still finds the helper
 #   IH9  the interrupt's clear stays inside what is left of the 15-second PostToolUse registration (a simulated
-#        clock): too little left sends nothing and leaves clear:pending, and the member's next Stop clears it
+#        clock): too little left hands the clear to the detached sender (#35032), which sends it once
 # #35033 (the branches 34678's review found unwatched; each seen red under a one-line break of its branch):
 #   IH0  now proves the route by behaviour: the registered entry hands a spawn to formation-helper.sh tool
 #   IH10 a clear refused (400): one PUT, clear:pending, the next Stop clears
 #   IH11 a clear answered 409: retried only when both calls fit (26 s no, 27 s yes), pending either way
 #   IH12 a clear answered 5xx; IH13 a clear with no answer at all: pending, the next Stop clears
-#   IH14 the time boundary: 5 s left starts nothing and leaves pending; 6 s left is a 3 s read and a 3 s clear
+#   IH14 the time boundary: 5 s left starts nothing in the hook and hands the clear to the detached sender (#35032);
+#        6 s left is a 3 s read and a 3 s clear
 #   IH15 a spawn with no answer is linked by the name asked for; an answer with no task name links nothing
 #   IH16 a stopped helper's names are forgotten (interrupt, SubagentStop, a start that never met its spawn)
 #   IH17 Claude Code's own PostToolUse entry with the same tool names changes nothing (the MMRY_HOST guard)
@@ -72,9 +73,11 @@ for arg in "$@"; do
     prev="$arg"
 done
 printf '%s %s --max-time %s\n' "$method" "$url" "$maxt" >> "$FAKE_URL_LOG"
-if [[ -n "${FAKE_BODY_LOG:-}" && "$data" == @* && -f "${data#@}" ]]; then
-    { tr -d '\r\n' < "${data#@}"; printf '\n'; } >> "$FAKE_BODY_LOG"
-fi
+# The body: from a file (@path), or given as the argument itself (#35032: the early clear passes its body that
+# way, it holds no secret).
+body=""
+if [[ "$data" == @* && -f "${data#@}" ]]; then body="$(tr -d '\r\n' < "${data#@}")"; elif [[ -n "$data" ]]; then body="$data"; fi
+if [[ -n "${FAKE_BODY_LOG:-}" && -n "$body" ]]; then printf '%s\n' "$body" >> "$FAKE_BODY_LOG"; fi
 resp='{}'
 case "$method $url" in
     "GET "*/transmissions/sent*) resp='{"formationId":45,"member":true,"messages":[]}' ;;
@@ -87,9 +90,9 @@ code=200
 # #35033: "fail" is a request that never got an answer (curl exits non-zero, as on a timeout); nothing changes.
 [[ "$code" == "fail" ]] && exit 28
 # The mark changes only when the service accepted the call (2xx); a refused or busy call changes nothing.
-if [[ -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$code" == 2?? && "$data" == @* && -f "${data#@}" ]]; then
-    if grep -q '"running":true' "${data#@}"; then : > "$FAKE_STATE/mark"; fi
-    if grep -q '"running":false' "${data#@}"; then rm -f "$FAKE_STATE/mark"; fi
+if [[ -n "${FAKE_STATE:-}" && "$method $url" == "PUT "*/helper && "$code" == 2?? && -n "$body" ]]; then
+    if [[ "$body" == *'"running":true'* ]]; then : > "$FAKE_STATE/mark"; fi
+    if [[ "$body" == *'"running":false'* ]]; then rm -f "$FAKE_STATE/mark"; fi
 fi
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
 printf '%s' "$code"
@@ -159,6 +162,14 @@ _n_puts() { _puts | grep -c . || true; }
 _running() { tr -d '\r' < "$HELPERS" 2>/dev/null | grep -E '^[A-Za-z0-9._-]{1,128}$' || true; }
 _file() { tr -d '\r' < "$HELPERS" 2>/dev/null || true; }
 _reset_log() { : > "$URLS"; : > "$BODIES"; }
+# #35032: on a loaded host the interrupt's hook can hand its clear to the detached sender, which lands just after
+# the hook returns. Poll with a deadline (never a fixed sleep) until the mark is gone and no sender holds the
+# session's helpers lock; _settle_lock waits only for the lock (cases where the mark must stay).
+_settle() { local i; for (( i = 0; i < 40; i++ )); do [[ -f "$SVC/mark" || -d "${HELPERS}.lock" ]] || return 0; sleep 1; done; return 0; }
+_settle_lock() { local i; for (( i = 0; i < 40; i++ )); do [[ -d "${HELPERS}.lock" ]] || return 0; sleep 1; done; return 0; }
+# A clear that does not go through leaves the mark, so wait for the clear's request itself (up to 40 s), then
+# for the lock to be free.
+_settle_put() { local i; for (( i = 0; i < 40; i++ )); do (( $(_n_puts) >= 1 )) && break; sleep 1; done; _settle_lock; }
 
 # The member spawns "tick_loop" and Codex starts it: the mark is set and the helpers file lists AGENT_A.
 _spawned_and_started() {
@@ -201,6 +212,7 @@ _spawned_and_started() {
     # the mark stays set, and a take that must be refused goes through.
     _spawned_and_started
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_n_puts): $(cat "$URLS")"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
@@ -212,6 +224,7 @@ _spawned_and_started() {
 @test "IH1b: the interrupt naming the helper as /root/tick_loop clears it the same way" {
     _spawned_and_started
     _codex_event PostToolUse "$(_interrupt /root/tick_loop)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_n_puts): $(cat "$URLS")"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
@@ -221,6 +234,7 @@ _spawned_and_started() {
 @test "IH1c: the interrupt naming the helper by its bare agent id clears it the same way" {
     _spawned_and_started
     _codex_event PostToolUse "$(_interrupt "$AGENT_A")"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_n_puts): $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
@@ -235,11 +249,13 @@ _spawned_and_started() {
     [ "$(_running | grep -c .)" -eq 2 ] || { echo "setup: two helpers not listed: [$(_file)]"; return 1; }
     _reset_log
     _codex_event PostToolUse "$(_interrupt tick_loop)"
+    _settle_lock
     [[ "$(_running)" == "$AGENT_B" ]] || { echo "expected only build_docs's agent left: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 0 ] || { echo "a PUT while a helper still runs: $(_puts)"; return 1; }
     [[ -f "$SVC/mark" ]] || { echo "the mark was cleared while build_docs runs"; return 1; }
     # Then build_docs is interrupted too: now the mark is cleared.
     _codex_event PostToolUse "$(_interrupt build_docs)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "build_docs still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs after the last interrupt: $(_puts)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
@@ -308,6 +324,7 @@ _spawned_and_started() {
     # interrupt. Clearing at the interrupt errs toward refusal (Requirement 4); a resumed helper is not re-marked.
     _spawned_and_started
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     [[ ! -f "$SVC/mark" ]] || { echo "the interrupt did not clear the mark"; return 1; }
     _reset_log
     _codex_event PostToolUse "$(_fixture followup-post)"
@@ -318,6 +335,7 @@ _spawned_and_started() {
         echo "the resumed helper's tool call read the roster: $(cat "$URLS")"; return 1; }
     _codex_event SubagentStop "$(_fixture subagent-stop)"
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_lock
     [ "$(_n_puts)" -eq 0 ] || { echo "a PUT after the helper was already cleared: $(_puts)"; return 1; }
     [[ -z "$(_running)" ]] || { echo "listed again: [$(_file)]"; return 1; }
 }
@@ -328,39 +346,44 @@ _spawned_and_started() {
     [[ "$(_running)" == "$AGENT_A" && -f "$SVC/mark" ]] || { echo "setup: [$(_file)]"; return 1; }
     _reset_log
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(_puts)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
 }
 
-@test "IH9: the interrupt's clear stays inside the 15-second PostToolUse registration (a simulated clock); too little left leaves clear:pending for the next Stop" {
+@test "IH9: the interrupt's clear stays inside the 15-second PostToolUse registration (a simulated clock); too little left hands it to the detached sender, which clears once (#35032)" {
     # Red if: the interrupt is handed no budget, or ignores it, and starts a roster read and a 12-second
     # clear the registration cannot hold; or a clear it could not start is lost instead of left pending.
     # 1. With the registration's 15 seconds, the roster read and the clear the interrupt starts are limited
     #    to what is left after the 4-second reserve (15 - 4 = 11 at most, less what the check before took).
     _spawned_and_started
-    _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; _codex_event PostToolUse "$(_fixture interrupt-post)"
     local total
     total="$(tr -d '\r' < "$URLS" | grep -E '^(GET [^ ]*/api/formations/45\?|PUT [^ ]*/helper )' \
         | sed -n 's/.*--max-time \([0-9]*\)$/\1/p' | awk '{s+=$1} END {print s+0}')"
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs: $(cat "$URLS")"; return 1; }
     (( total + 4 <= 15 )) || { echo "the roster read and the clear may take ${total}s of the 15: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the mark was not cleared"; return 1; }
-    # 2. A registration with 6 seconds (MMRY_CODEX_TOOL_SECS, the test's clock): no clear is started, the
-    #    helper leaves the file, and clear:pending is left.
+    # 2. A registration with 6 seconds (MMRY_CODEX_TOOL_SECS, the test's clock): the hook starts no clear of its
+    #    own, the helper leaves the file, and the detached sender (#35032) sends the clear once after the hook.
     _reset_log
     _codex_event PostToolUse "$(_fixture spawn-post)"
     _codex_event SubagentStart "$(_fixture subagent-start | "$JQ" -c --arg a "$AGENT_B" '.agent_id = $a')"
     [[ -f "$SVC/mark" ]] || { echo "setup: no mark"; return 1; }
     _reset_log
     MMRY_CODEX_TOOL_SECS=6 _codex_event PostToolUse "$(_fixture interrupt-post)"
-    [ "$(_n_puts)" -eq 0 ] || { echo "a clear was started with too little time: $(cat "$URLS")"; return 1; }
     [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
-    grep -qx 'clear:pending' <(_file) || { echo "no clear:pending left: [$(_file)]"; return 1; }
-    # 3. The member's next Stop clears it.
-    _codex_event Stop "$(_fixture main-stop)"
-    [ "$(_n_puts)" -eq 1 ] || { echo "the Stop did not clear: $(cat "$URLS")"; return 1; }
+    local i
+    for (( i = 0; i < 40; i++ )); do [[ -f "$SVC/mark" ]] || break; sleep 1; done
+    for (( i = 0; i < 20; i++ )); do [[ -d "${HELPERS}.lock" ]] || break; sleep 1; done
+    [ "$(_n_puts)" -eq 1 ] || { echo "the sender did not clear exactly once: $(cat "$URLS")"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "clear:pending was not dropped: [$(_file)]"; return 1; }
+    # 3. The member's next Stop sends nothing more: the clear already went.
+    _reset_log
+    _codex_event Stop "$(_fixture main-stop)"
+    [ "$(_n_puts)" -eq 0 ] || { echo "the Stop sent a second clear: $(cat "$URLS")"; return 1; }
 }
 
 # ---- #35033: the branches 34678's tests left unwatched ------------------------------------------------
@@ -376,9 +399,14 @@ _spawn_and_start() { # $1 name, $2 agent id
 # formation-helper.sh tool run on its own with a chosen budget (MMRY_FH_BUDGET_SECS, the seconds formation-check.sh
 # hands it), so the handler's own edges are pinned apart from how the check computes the budget.
 _helper_tool() { # $1 budget seconds, $2 payload
+    _drop_mid   # the hook's own route: without the member-id cache (#35032 (a))
     # MMRY_FH_DEADLINE_SOD (#35032, Seat A) unset: the budget is taken exactly as given.
     printf '%s' "$2" | env -u MMRY_FH_DEADLINE_SOD CODEX_HOME="$CODEX_DIR" MMRY_HOST=codex MMRY_FH_BUDGET_SECS="$1" bash "$HH/formation-helper.sh" tool >/dev/null 2>&1 || true
 }
+# #35032 (a), lead 439: with the member-id cache the interrupt's clear goes to the detached sender (IB17 to IB19,
+# IB23). IH9 to IH14 pin the hook's own route, the one a session without the cache (or with one for another
+# Formation) still takes, so they drop the cache before the interrupt.
+_drop_mid() { rm -f "${TMPDIR:-/tmp}/.mmry-helpermid-${SID}"; }
 _names() { [[ -f "$NAMES" ]] || return 0; tr -d '\r' < "$NAMES"; }
 _max_times() { # the --max-time of each GET roster read and each helper PUT, in order
     tr -d '\r' < "$URLS" | grep -E '^(GET [^ ]*/api/formations/45\?|PUT [^ ]*/helper )' | sed -n 's/^\([A-Z]*\) .*--max-time \([0-9]*\)$/\1 \2/p' | tr '\n' ' '
@@ -404,7 +432,8 @@ _pending_then_stop_clears() { # $1 what to report, $2 the interrupted agent (def
     # Red if: a refused clear is taken as done (no clear:pending, so the mark would outlive the helper), or is
     # sent again.
     _spawned_and_started
-    FAKE_PUT_CODE=400 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; FAKE_PUT_CODE=400 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a refused clear: $(_puts)"; return 1; }
     grep -q '"running":false' "$BODIES" || { echo "no running false: $(cat "$BODIES")"; return 1; }
     _pending_then_stop_clears "400"
@@ -430,8 +459,17 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     # left pending when it never went through.
     # 1. Inside the 15-second registration (at most 11 s left): no time for a second clear, so one PUT.
     _spawned_and_started
-    FAKE_PUT_CODE=409 _codex_event PostToolUse "$(_fixture interrupt-post)"
-    [ "$(_n_puts)" -eq 1 ] || { echo "409 with the registration's time: helper PUTs: $(_puts)"; return 1; }
+    _drop_mid; FAKE_PUT_CODE=409 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_put
+    # #35032: on a loaded host the hook may hand the clear to the detached sender, which is not bound by the
+    # registration and so may send the 409 once more. The hook itself never retries: one PUT, or two only when
+    # both carry the sender's own 12-second limit (the hook's clear is at most 11 - 3 = 8).
+    local np; np="$(_n_puts)"
+    if [ "$np" -eq 2 ]; then
+        [[ "$(_max_times)" == *"PUT 12 PUT 12 " ]] || { echo "409 with the registration's time: the hook retried: [$(_max_times)] $(_puts)"; return 1; }
+    else
+        [ "$np" -eq 1 ] || { echo "409 with the registration's time: helper PUTs: $(_puts)"; return 1; }
+    fi
     _pending_then_stop_clears "409, no time to retry"
     # 2. The retry boundary, on the handler itself: 26 s is one second short of a 3-second read and two
     #    12-second clears (27), so one PUT; 27 s fits both, so the 409 is sent once more.
@@ -454,7 +492,8 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
 
 @test "IH12: the interrupt's clear answered 5xx: one PUT, clear:pending left, and the next Stop clears" {
     _spawned_and_started
-    FAKE_PUT_CODE=503 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; FAKE_PUT_CODE=503 _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a 503 clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "503"
     _no_retry_with_time 503
@@ -464,22 +503,25 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     # Red if: a clear whose answer never came is taken as done. It may or may not have reached the service, so
     # only a later running false makes sure.
     _spawned_and_started
-    FAKE_PUT_CODE=fail _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _drop_mid; FAKE_PUT_CODE=fail _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle_put
     [ "$(_n_puts)" -eq 1 ] || { echo "helper PUTs on a failed clear: $(_puts)"; return 1; }
     _pending_then_stop_clears "no answer"
     _no_retry_with_time fail
 }
 
-@test "IH14: the time boundary on both sides: 5 s left starts nothing and leaves clear:pending; 6 s left starts a 3-second read and a 3-second clear" {
+@test "IH14: the time boundary on both sides: 5 s left starts nothing in the hook and the detached sender clears (#35032); 6 s left starts a 3-second read and a 3-second clear" {
     # Red if: the clear is started with less than a 3-second read and 3 seconds for the clear, or is refused
     # when exactly that is left, or the clear's limit is not what is left after the read.
     _spawned_and_started
     _helper_tool 5 "$(_fixture interrupt-post)"
-    [[ ! -s "$URLS" ]] || { echo "5 s left: a request was started: $(cat "$URLS")"; return 1; }
     [[ -z "$(_running)" ]] || { echo "5 s left: the interrupted helper is still listed: [$(_file)]"; return 1; }
-    grep -qx 'clear:pending' <(_file) || { echo "5 s left: no clear:pending left: [$(_file)]"; return 1; }
-    [[ -f "$SVC/mark" ]] || { echo "5 s left: the mark changed with no request"; return 1; }
-    # The other side, on a fresh helper (the first one's pending clear is sent by this clear too).
+    # #35032: nothing is started with 5 s; the detached sender, outside the hook's clock, sends the clear once.
+    _settle
+    [ "$(_n_puts)" -eq 1 ] || { echo "5 s left: the sender did not clear exactly once: $(cat "$URLS")"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "5 s left: the service still holds the mark"; return 1; }
+    ! grep -qx 'clear:pending' <(_file) || { echo "5 s left: clear:pending was not dropped: [$(_file)]"; return 1; }
+    # The other side, on a fresh helper.
     _spawn_and_start other_a "$AGENT_B"
     _reset_log
     _helper_tool 6 "$(_fixture interrupt-post | "$JQ" -c '.tool_input.target = "other_a"')"
@@ -499,6 +541,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     grep -qx "task:${AGENT_A}:tick_loop" <(_names) || { echo "no answer: no link after the start: [$(_names)]"; return 1; }
     _reset_log
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     [ "$(_n_puts)" -eq 1 ] || { echo "no answer: the interrupt did not clear: $(_puts)"; return 1; }
     [[ ! -f "$SVC/mark" ]] || { echo "no answer: the service still holds the mark"; return 1; }
     # 2. An answer without a task name (object or plain text): nothing is recorded, the start waits alone,
@@ -513,6 +556,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
         [[ -f "$SVC/mark" ]] || { echo "answer [${resp}]: setup: the start did not set the mark"; return 1; }
         _reset_log
         _codex_event PostToolUse "$(_fixture interrupt-post)"
+        _settle_lock
         [ "$(_n_puts)" -eq 0 ] || { echo "answer [${resp}]: the interrupt cleared a helper it cannot name: $(_puts)"; return 1; }
         [[ "$(_running)" == "$AGENT_A" ]] || { echo "answer [${resp}]: the helper left the list: [$(_file)]"; return 1; }
     done
@@ -525,6 +569,7 @@ _no_retry_with_time() { # $1 the clear's answer (a code, or fail)
     _spawned_and_started
     grep -qx "task:${AGENT_A}:tick_loop" <(_names) || { echo "setup: no link: [$(_names)]"; return 1; }
     _codex_event PostToolUse "$(_fixture interrupt-post)"
+    _settle
     ! grep -q "${AGENT_A}" <(_names) || { echo "after the interrupt the link stayed: [$(_names)]"; return 1; }
     # 2. SubagentStop forgets the link.
     rm -f "$HELPERS" "$NAMES"

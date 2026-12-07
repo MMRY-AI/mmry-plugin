@@ -69,6 +69,12 @@ set -euo pipefail
 # path Claude Code treats as "blocking", so the trap is the backstop for anything missed.
 trap 'exit 0' ERR
 
+# THE PAYLOAD'S HEAD, TAKEN BEFORE ANYTHING STARTS (#35032, F's Round 8 point 3). codex-hook.sh may have read the
+# first 4 KB of this hook's payload and handed it over in MMRY_HOOK_PAYLOAD_HEAD. It moves into a shell variable
+# here and leaves the environment, so no process this script starts inherits it; lib-hookread.sh reads it from there.
+_mmry_payload_head="${MMRY_HOOK_PAYLOAD_HEAD:-}"
+unset MMRY_HOOK_PAYLOAD_HEAD
+
 # The directory without a fork (#31746): `$(cd "$(dirname ...)" && pwd)` was two processes on the
 # per-prompt and per-tool-call path. Sourcing and running siblings needs a path, not an absolute one,
 # and nothing below changes directory. hook-guard.sh carries the full explanation of the idiom.
@@ -521,7 +527,32 @@ if [[ "${MMRY_HOST:-}" == "codex" && "$hook_event" == "PostToolUse" && -n "$sess
     fi
     _fc_tl=$(( _fc_ts - 4 - SECONDS - _fc_tl ))
     (( _fc_tl >= 0 )) || _fc_tl=0
-    MMRY_FH_BUDGET_SECS="$_fc_tl" bash "${HANDLER_DIR}/formation-helper.sh" tool <<< "${payload:-}" >/dev/null 2>&1 || true
+    # #35032: AND THE DEADLINE ITSELF, so the child's own start is counted. On a loaded Windows host the child's
+    # start (bash, its library, jq) took 6.5 to 9.6 seconds, and a budget in seconds is counted again from the
+    # child's own start. The deadline is this second of the day plus the budget, by printf's clock (bash 4.2+,
+    # no process started); the child takes what is left of it. Without that clock (stock macOS bash 3.2) it is
+    # unset, and the child uses the budget as before.
+    _fc_dl=""
+    printf -v _fc_now '%(%H:%M:%S)T' -1 2>/dev/null || _fc_now=""
+    if [[ "$_fc_now" =~ ^([0-9]{1,2}):([0-9]{2}):([0-9]{2})$ ]]; then
+        _fc_dl=$(( 10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]} + _fc_tl ))
+    fi
+    # #35032 (lead 439): IN THIS SHELL, NOT A NEW BASH. On a loaded Windows host starting bash for the helper took
+    # 2.4 to 6.1 s and the helper's own start 3.5 to 9.6 s more, which kept the interrupt's clear past 10 s of
+    # this hook's first line (r1-35032-windows-A-r3.md). So the helper is sourced in a forked subshell of this
+    # shell: a fork, no exec, with this shell's verified jq. Its exits end only the subshell, its EXIT trap
+    # (the helpers lock) runs when the subshell ends, and its detached send still outlives the hook. Always,
+    # for the spawn and the interrupt alike: one path, and the spawn's link is quicker too. The subshell runs
+    # as a job and is waited for, so set -e keeps its meaning inside the helper (a ( ) || true list would
+    # switch it off) and its status never reaches this shell's ERR trap. Only a deferred copy (another holds
+    # the helpers lock) still starts its own bash, detached, as before.
+    (
+        export MMRY_FH_BUDGET_SECS="$_fc_tl" MMRY_FH_DEADLINE_SOD="$_fc_dl"
+        set -- tool
+        # shellcheck source=/dev/null
+        source "${HANDLER_DIR}/formation-helper.sh"
+    ) <<< "${payload:-}" >/dev/null 2>&1 &
+    wait "$!" 2>/dev/null || true
 fi
 # Nothing proved the jq above (no payload, or one that did not parse): prove it the old way now.
 if [[ -n "$_fc_jq_unproved" ]]; then
@@ -1078,7 +1109,8 @@ _release_all() {
 trap '_release_all' EXIT
 
 # ---- Poll, render, and claim ---------------------------------------------------------------
-# Sets FORMATION_BLOCK to the text to surface and FORMATION_NEWEST to the newest message in it, and
+# Sets FORMATION_BLOCK to the text to surface and FORMATION_NEWEST and FORMATION_NEWEST_ID to the
+# position the batch reached (the LAST element's sentDate and transmissionID, #31288), and
 # returns 0 when there is something to say - STILL HOLDING THE DELIVERY MUTEX. The caller writes the
 # block out and then calls _mark_shown, which records "seen" and releases the mutex.
 # Returns 1, silently, in every other circumstance: nothing pending, no jq, bad response, no lock,
@@ -1087,6 +1119,7 @@ trap '_release_all' EXIT
 _poll_once() {
     FORMATION_BLOCK=""
     FORMATION_NEWEST=""
+    FORMATION_NEWEST_ID=""
     FORMATION_DIRECTED_IDS=""
     FORMATION_WORK=""
 
@@ -1102,6 +1135,8 @@ _poll_once() {
     local last_seen
     mmry_formation_state_read "$session_id" || true
     last_seen="$MMRY_FS_LAST_SEEN"
+    # #31288: the other half of the position, empty for a file an older plugin wrote.
+    local last_seen_id="$MMRY_FS_LAST_SEEN_ID"
     # Directed messages already printed and not yet reported to the service as read (#31721).
     _fc_shown_owed="$MMRY_FS_SHOWN"
     # STILL HERE (#31844). Bring the record's time up to date before anything can fail, so a member
@@ -1117,7 +1152,7 @@ _poll_once() {
     _fc_idle_q=""
     if [[ -n "$_fc_idle_check" && ! -e "$_fc_busy_mark" ]]; then _fc_idle_q=1; fi
 
-    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" "$_fc_idle_q" 2>/dev/null; then
+    if ! mmry_get_formation_transmissions "$formation_id" "$session_id" "$last_seen" "$_fc_shown_owed" "$_fc_tool_marker" "$_fc_idle_q" "$last_seen_id" 2>/dev/null; then
         # THE ACCOUNT HAS NO FORMATION UPGRADE (#34285). The client has already cleared this session's
         # membership, so this watch and every later hook ask nothing more. Say the server's sentence
         # once, through this runtime's own channel, as a block with nothing marked seen.
@@ -1126,6 +1161,7 @@ _poll_once() {
             [[ -n "$_fc_codex_stop" ]] || rm -f "${MMRY_FS_PATH:-}" 2>/dev/null || true
             FORMATION_BLOCK="$MMRY_FORMATION_UPGRADE_TEXT"
             FORMATION_NEWEST=""
+            FORMATION_NEWEST_ID=""
             return 0
         fi
         _release_mutex; return 1
@@ -1138,7 +1174,7 @@ _poll_once() {
     # that failed above keeps them, and the next one reports them instead: a report can be late, it
     # is never lost, and it is never made for something that was not printed.
     if [[ -n "$_fc_shown_owed" ]]; then
-        mmry_formation_state_seen "$last_seen" "$session_id" "" || true
+        mmry_formation_state_seen "$last_seen" "$session_id" "" "$last_seen_id" || true
         _fc_shown_owed=""
     fi
     [[ -n "${MMRY_RESPONSE:-}" ]] || { _release_mutex; return 1; }
@@ -1181,6 +1217,13 @@ _poll_once() {
     # rendered lines do, cannot shear the fields read after it. A NUL inside a value is removed,
     # which is what the command substitution that used to hold each field did to it anyway. A
     # response that is not an array, or is empty, produces no fields, and that is "nothing to say".
+    # #31288: THE POSITION IS THE LAST ELEMENT'S PAIR, never an aggregate. The service returns the
+    # batch in (SentDate, TransmissionID) order, so its last element is exactly the position reached,
+    # and the next poll resumes from (sentDate, transmissionID) of that one element. The timestamp
+    # used to be max() over the batch's sentDate strings, and an id taken the same way (max) would
+    # name a position the batch never reached: the highest id need not be the last. An element with
+    # no sentDate names no position and is passed over. The id is the twelfth field, empty when the
+    # service sends none (an older service), and then the position is the timestamp alone.
     # The fifth field (#31721) is the ids of the DIRECTED lines in this batch, comma-separated. Once
     # the batch has been printed they are owed to the service as read, and the next poll reports
     # them; see _mark_shown.
@@ -1240,7 +1283,7 @@ _poll_once() {
         # shellcheck source=/dev/null
         source "${HANDLER_DIR}/lib-waiting-actions.sh" 2>/dev/null || true
     fi
-    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work="" holdact=""
+    local count="" directed_count="" system_count="" away_count="" newest="" directed_ids="" lines="" wlines="" person="" work="" holdact="" newest_id=""
     {
         IFS= read -r -d '' count || true
         IFS= read -r -d '' directed_count || true
@@ -1253,6 +1296,7 @@ _poll_once() {
         IFS= read -r -d '' person || true
         IFS= read -r -d '' work || true
         IFS= read -r -d '' holdact || true
+        IFS= read -r -d '' newest_id || true
     } < <("$MMRY_JQ" -j --arg hn "${MMRY_HOLD_NOTICE_HOLD:-}" --arg ln "${MMRY_HOLD_NOTICE_LIFT:-}" --arg bg "$bg_sentence" --arg astart "$assign_start" --arg pon "$person_on" --arg subs "${_MMRY_WAITING_SUBCOMMANDS:-}" --arg interps "${_MMRY_WAITING_INTERPRETERS:-}" "${MMRY_JQ_NAME_DEFS:-}"'
         def system: (.senderSessionID // null) == null and (.senderUserID // null) == null;
         def away: (.sentWhileAway // false) == true;
@@ -1310,7 +1354,7 @@ _poll_once() {
               ([.[] | select((.recipientMemberID // null) != null)] | length | tostring),
               ([.[] | select(system)] | length | tostring),
               ([.[] | select(away)] | length | tostring),
-              (([.[].sentDate // empty] | max) // "" | tostring),
+              (([.[] | select((.sentDate // null) != null)] | last // {} | .sentDate) // "" | tostring),
               ([.[] | select((.recipientMemberID // null) != null) | (.transmissionID // empty)
                     | select(type == "number") | tostring] | join(",")),
               ([ .[] | select(waitnote | not) | render ] | join("\n")),
@@ -1319,7 +1363,11 @@ _poll_once() {
               ([ .[] | select(worknote) | select((.recipientMemberID | type) == "number")
                      | (.recipientMemberID | tostring) + " " + workno ] | last // ""),
               ([ .[] | select(system and (.recipientMemberID // null) != null and (away | not)) | cbody
-                 | if $hn != "" and . == $hn then "hold" elif $ln != "" and . == $ln then "lift" else empty end ] | last // "")
+                 | if $hn != "" and . == $hn then "hold" elif $ln != "" and . == $ln then "lift" else empty end ] | last // ""),
+              (([.[] | select((.sentDate // null) != null)] | last // {} | .transmissionID // null)
+               | if type == "number" and . >= 0 and . == floor then tostring
+                 elif type == "string" and test("^[0-9]{1,10}$") then .
+                 else "" end)
             ] | map(gsub("\u0000"; "") + "\u0000") | .[]
         else empty end' <<< "$MMRY_RESPONSE" 2>/dev/null)
 
@@ -1422,6 +1470,9 @@ _poll_once() {
         fi
     fi
     FORMATION_NEWEST="$newest"
+    newest_id="${newest_id%$'\r'}"
+    [[ "$newest_id" =~ ^[0-9]{1,10}$ ]] || newest_id=""
+    FORMATION_NEWEST_ID="$newest_id"
     FORMATION_DIRECTED_IDS="${directed_ids//[!0-9,]/}"
     FORMATION_WORK="${work//[!0-9 ]/}"
     return 0
@@ -1463,7 +1514,8 @@ _mark_shown() {
                 if [[ -n "$_fc_id" ]]; then owed="${owed:+${owed},}${_fc_id}"; fi
             done
         fi
-        mmry_formation_state_seen "$FORMATION_NEWEST" "$session_id" "$owed" || true
+        # #31288: and the transmissionID beside the timestamp, both from the batch's last element.
+        mmry_formation_state_seen "$FORMATION_NEWEST" "$session_id" "$owed" "${FORMATION_NEWEST_ID:-}" || true
     fi
     # #34682: THE NUMBER OF THE WORK JUST SHOWN, recorded once the notice has been printed, so a report
     # sent after it names this work and one written before it still names the earlier work. Only a

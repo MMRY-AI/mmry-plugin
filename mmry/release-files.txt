@@ -1,4 +1,4 @@
-# mmry release files 2.21.0
+# mmry release files 2.21.1
 .claude-plugin/plugin.json
 .codex-plugin/plugin.json
 README.md
@@ -55,6 +55,7 @@ hooks-handlers/lib-formation-prompts.sh
 hooks-handlers/lib-formation-roles.sh
 hooks-handlers/lib-foundation-key.sh
 hooks-handlers/lib-foundation-switch.sh
+hooks-handlers/lib-helper-clear.sh
 hooks-handlers/lib-hookread.sh
 hooks-handlers/lib-host.sh
 hooks-handlers/lib-jq.sh
@@ -125,6 +126,7 @@ tests/fixtures/hold-fake-curl.sh
 tests/fixtures/self-update-2.15.2.sh
 tests/fixtures/session-init-2.15.2.sh
 tests/handlers/agent-name.bats
+tests/handlers/clock-bash32-35032.bats
 tests/handlers/codex-entry-batch.bats
 tests/handlers/codex-formation-lead.bats
 tests/handlers/codex-foundation-parts.bats
@@ -132,6 +134,8 @@ tests/handlers/codex-helper-interrupt.bats
 tests/handlers/codex-hook-trust.bats
 tests/handlers/codex-hook.bats
 tests/handlers/codex-idle-signal-34678.bats
+tests/handlers/codex-interrupt-budget.bats
+tests/handlers/codex-interrupt-sender.bats
 tests/handlers/codex-missing-tools.bats
 tests/handlers/codex-qa-delta.bats
 tests/handlers/codex-self-update.bats
@@ -176,6 +180,7 @@ tests/handlers/foundation-private-files.bats
 tests/handlers/foundation-renewal-turn.bats
 tests/handlers/foundation-status.bats
 tests/handlers/list-groups.bats
+tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
 tests/handlers/mcp-server.bats
 tests/handlers/plan-accepted.bats
@@ -183,6 +188,7 @@ tests/handlers/precompact-check.bats
 tests/handlers/qa-killers.bats
 tests/handlers/rate-limit-retry-34828.bats
 tests/handlers/rate-limit-session-34828.bats
+tests/handlers/save-content-35252.bats
 tests/handlers/save-entry-fields-file.bats
 tests/handlers/save-memory.bats
 tests/handlers/save-supersede.bats
@@ -201,13 +207,16 @@ tests/handlers/tmp-selfcheck.bats
 tests/handlers/userpromptsubmit-foundation.bats
 tests/handlers/visibility.bats
 tests/helpers/codex-hook-group.ps1
+tests/helpers/codex-interrupt-budget.bash
 tests/helpers/codex-per-message.bash
 tests/helpers/count-processes.ps1
 tests/helpers/formation-waiting-helpers.sh
 tests/helpers/foundation-set.bash
 tests/helpers/isolate-home.bash
+tests/helpers/live-formation.bash
 tests/helpers/live-foundation.bash
 tests/helpers/live-journey.bash
+tests/helpers/lock-race-35032.sh
 tests/helpers/mock-config.bash
 tests/helpers/mock-curl.sh
 tests/helpers/permission-rule-match.jq
@@ -217,11 +226,13 @@ tests/helpers/teardown-tmp.bash
 tests/helpers/test-helper.bash
 tests/helpers/work-dir.bash
 tests/integration/api-health.bats
+tests/integration/codex-formation-live.bats
 tests/integration/codex-foundation-live.bats
 tests/integration/codex-hook-trust-live.bats
 tests/integration/codex-session-live.bats
 tests/integration/database-command.bats
 tests/integration/entries.bats
+tests/integration/formation-member-live.bats
 tests/integration/foundation-live.bats
 tests/integration/memory-lifecycle.bats
 tests/integration/search.bats
@@ -301,6 +312,7 @@ tests/structural/formation-roster-progress-shown.bats
 tests/structural/formation-roster.bats
 tests/structural/formation-save-outcome.bats
 tests/structural/formation-say.bats
+tests/structural/formation-since-id.bats
 tests/structural/formation-stale-membership.bats
 tests/structural/formation-tool-marker.bats
 tests/structural/foundation-isolation.bats
