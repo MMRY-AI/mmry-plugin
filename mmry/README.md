@@ -32,7 +32,7 @@ Everything below goes over HTTPS to mmryai.com, or to the server named in your M
 - The working directory the session runs in, so memories for that folder can load, and with what you save.
 - Your computer's name and which assistant you use (Claude Code or Codex), when a session starts.
 - The memory text you or the assistant choose to save, with its category and labels.
-- Summaries the assistant writes when MMRY AI asks it to save: what was decided or found, a briefing before the conversation is shortened, and an accepted plan.
+- Summaries the assistant writes when MMRY AI asks it to save: what was decided or found and, on Claude Code, a briefing before the conversation is shortened and a summary of an accepted plan.
 - The search words you or the assistant use to look up memories or AI database entries.
 - What you put in your AI database: database names, fields and entries.
 - Visibility and sharing choices for your memories.
