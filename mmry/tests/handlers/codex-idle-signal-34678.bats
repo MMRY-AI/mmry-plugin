@@ -387,9 +387,12 @@ _line_of_clear() { tr -d '\r' < "$URLS" | grep -n -E '^PUT [^ ]*/api/formations/
     # None runs formation-helper on its own on Stop.
     run "$JQ" -r '.hooks.Stop[]?.hooks[]? | (.command // ""), (.commandWindows // "")' "$hooks"
     [[ "$output" != *"formation-helper reconcile"* ]] || { echo "a separate reconcile is still registered: ${output}"; return 1; }
-    # Claude Code's own Stop keeps its separate reconcile, unchanged.
+    # Claude Code's own Stop keeps its separate reconcile, unchanged in what it runs. Since #35389 the
+    # helpers gate is in hooks-handlers/helper-gate.sh, named by the registration.
     run "$JQ" -r '.hooks.Stop[]?.hooks[]?.command' "$PLUGIN_ROOT/hooks/hooks.json"
-    [[ "$output" == *'.mmry-helpers-'*'formation-helper.sh'*'reconcile'* ]] || { echo "Claude Code Stop: ${output}"; return 1; }
+    [[ "$output" == *'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/helper-gate.sh" reconcile'* ]] || { echo "Claude Code Stop: ${output}"; return 1; }
+    grep -qxF '    stop|reconcile) kind="helpers" ;;' "$PLUGIN_ROOT/hooks-handlers/helper-gate.sh" || { echo "the Claude Code reconcile is not behind the helpers gate"; return 1; }
+    grep -qxF '    exec bash "$h/formation-helper.sh" "$action"' "$PLUGIN_ROOT/hooks-handlers/helper-gate.sh" || { echo "helper-gate.sh does not hand over to formation-helper.sh"; return 1; }
 }
 
 @test "CI12: the reconcile in the one Stop handler stays inside what is left of the registration (a simulated clock)" {

@@ -188,11 +188,16 @@ _hook_cmd() { jq -r "$2" "$PLUGIN_ROOT/hooks/$1" | tr -d '\r'; }
 
 @test "AH-16 hooks.json: a PreToolUse entry runs the hold gate, and without a marker starts nothing" {
     local cmd stopcmd
-    cmd="$(_hook_cmd hooks.json '[.hooks.PreToolUse[]?.hooks[]? | select(.command | contains("formation-hold.sh"))][0].command // empty')"
-    [ -n "$cmd" ] || { echo "no PreToolUse entry for formation-hold.sh"; return 1; }
-    [[ "$cmd" == *".mmry-hold-"* ]] || { echo "not marker-gated: $cmd"; return 1; }
-    stopcmd="$(_hook_cmd hooks.json '[.hooks.Stop[]?.hooks[]? | select(.command | contains("formation-hold.sh"))][0].command // empty')"
-    [[ "$stopcmd" == *".mmry-holdstop-"* ]] || { echo "no gated Stop entry for the report: $stopcmd"; return 1; }
+    # #35389: the marker gate moved out of the command into hooks-handlers/hold-gate.sh, which the
+    # registration names with its mode. The file holds the marker test and the handoff to
+    # formation-hold.sh; the run below proves the registration still starts nothing without a marker.
+    cmd="$(_hook_cmd hooks.json '[.hooks.PreToolUse[]?.hooks[]? | select(.command | contains("hold-gate.sh"))][0].command // empty')"
+    [ "$cmd" = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/hold-gate.sh" --gate' ] || { echo "no PreToolUse entry for the hold gate: $cmd"; return 1; }
+    grep -qxF '    --gate) kinds="hold" ;;' "$HH/hold-gate.sh" || { echo "--gate is not gated on .mmry-hold-"; return 1; }
+    grep -qF 'exec bash "$h/formation-hold.sh" "$mode"' "$HH/hold-gate.sh" || { echo "the gate does not hand over to formation-hold.sh"; return 1; }
+    stopcmd="$(_hook_cmd hooks.json '[.hooks.Stop[]?.hooks[]? | select(.command | contains("hold-gate.sh"))][0].command // empty')"
+    [ "$stopcmd" = 'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/hold-gate.sh" --stop-report' ] || { echo "no gated Stop entry for the report: $stopcmd"; return 1; }
+    grep -qxF '    --stop-report) kinds="holdstop" ;;' "$HH/hold-gate.sh" || { echo "--stop-report is not gated on .mmry-holdstop-"; return 1; }
     run env PATH="$SPY:$PATH" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" sh -c "$cmd" <<< "$AGENT"
     [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "$output"; return 1; }
     [ ! -s "$PROCLOG" ] || { echo "started: $(tr '\n' ' ' < "$PROCLOG")"; return 1; }
@@ -200,7 +205,8 @@ _hook_cmd() { jq -r "$2" "$PLUGIN_ROOT/hooks/$1" | tr -d '\r'; }
 
 @test "AH-17 hooks.json: with the marker, the registered command refuses the helper with H6" {
     local cmd
-    cmd="$(_hook_cmd hooks.json '[.hooks.PreToolUse[]?.hooks[]? | select(.command | contains("formation-hold.sh"))][0].command // empty')"
+    cmd="$(_hook_cmd hooks.json '[.hooks.PreToolUse[]?.hooks[]? | select(.command | contains("hold-gate.sh"))][0].command // empty')"
+    [ -n "$cmd" ] || { echo "no PreToolUse entry for the hold gate"; return 1; }
     printf 'self\n' > "$MARKER"
     run env CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" sh -c "$cmd" <<< "$AGENT"
     [ "$(_deny_reason "$output")" = "$H6" ] || { echo "$output"; return 1; }

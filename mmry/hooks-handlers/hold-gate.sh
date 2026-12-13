@@ -45,7 +45,7 @@ for k in $kinds; do
             if [ -f "$f" ]; then m=1; break; fi
         done
     fi
-    [ -n "$m" ] && break
+    if [ -n "$m" ]; then break; fi
 done
 if [ -n "$m" ]; then
     h="${BASH_SOURCE[0]%/*}"

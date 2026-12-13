@@ -141,13 +141,20 @@ _run_queue_codex() {
 
 @test "QH1: Claude Code wires SubagentStart to the helper start and SubagentStop to the helper stop, keeping the waiting clear" {
     local hooks="${PLUGIN}/hooks/hooks.json"
+    # #35389: the gates moved out of the commands into hooks-handlers/helper-gate.sh and waiting-gate.sh,
+    # which the registrations name with plain arguments. Each file holds its marker test and the
+    # handoff to the handler, checked here line for line.
+    local gate="${PLUGIN}/hooks-handlers/helper-gate.sh" wgate="${PLUGIN}/hooks-handlers/waiting-gate.sh"
     run jq -r '.hooks.SubagentStart[]?.hooks[]?.command' "$hooks"
-    [[ "$output" == *'formation-helper.sh'*'start'* ]] || { echo "SubagentStart: $output"; return 1; }
+    [[ "$output" == 'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/helper-gate.sh" start' ]] || { echo "SubagentStart: $output"; return 1; }
+    grep -qxF '    start) kind="formation" ;;' "$gate" || { echo "the helper start is not gated on the membership file"; return 1; }
+    grep -qxF '    exec bash "$h/formation-helper.sh" "$action"' "$gate" || { echo "helper-gate.sh does not hand over to formation-helper.sh"; return 1; }
     run jq -r '.hooks.SubagentStop[]?.hooks[]?.command' "$hooks"
-    [[ "$output" == *'formation-helper.sh'*'stop'* ]] || { echo "SubagentStop: $output"; return 1; }
-    # The existing waiting clear names --answer-hook inside its gate, before the script path, so the two
-    # are checked apart (the light phase's single ordered pattern could never match the unchanged entry).
-    [[ "$output" == *'formation-waiting.sh'* && "$output" == *'--answer-hook'* ]] || { echo "the waiting clear is gone: $output"; return 1; }
+    [[ "$output" == *'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/helper-gate.sh" stop'* ]] || { echo "SubagentStop: $output"; return 1; }
+    grep -qxF '    stop|reconcile) kind="helpers" ;;' "$gate" || { echo "the helper stop is not gated on the helpers file"; return 1; }
+    # The existing waiting clear, now in its own gate file.
+    [[ "$output" == *'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/waiting-gate.sh"'* ]] || { echo "the waiting clear is gone: $output"; return 1; }
+    grep -qxF '    exec bash "$h/formation-waiting.sh" --answer-hook' "$wgate" || { echo "waiting-gate.sh does not hand over to formation-waiting.sh --answer-hook"; return 1; }
     run jq -r '.hooks.SubagentStop | length' "$hooks"
     [[ "$output" == "2" ]] || { echo "SubagentStop entries: $output"; return 1; }
 }
@@ -912,7 +919,10 @@ _helper_puts() { grep -c '/members/505/helper$' "${FAKE_STATE}/urls" || true; }
 
 @test "QH16: the member's own Stop is wired to the helper reconcile on Claude Code and Codex, behind the helpers gate" {
     run jq -r '.hooks.Stop[]?.hooks[]?.command' "${PLUGIN}/hooks/hooks.json"
-    [[ "$output" == *'.mmry-helpers-'*'formation-helper.sh'*'reconcile'* ]] || { echo "Claude Code Stop: $output"; return 1; }
+    # #35389: the helpers gate is in hooks-handlers/helper-gate.sh, named by the registration.
+    [[ "$output" == *'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/helper-gate.sh" reconcile'* ]] || { echo "Claude Code Stop: $output"; return 1; }
+    grep -qxF '    stop|reconcile) kind="helpers" ;;' "${PLUGIN}/hooks-handlers/helper-gate.sh" || { echo "the reconcile is not behind the helpers gate"; return 1; }
+    grep -qxF '    exec bash "$h/formation-helper.sh" "$action"' "${PLUGIN}/hooks-handlers/helper-gate.sh" || { echo "helper-gate.sh does not hand over to formation-helper.sh"; return 1; }
     # Codex (#34678 codex-idle round 2): the reconcile runs inside the ONE Codex Stop handler, after the idle
     # check (codex-hook.sh formation-check --then-helper-reconcile), never as its own Stop entry, because
     # Codex starts a turn's Stop hooks at once. codex-hook.sh keeps the helpers gate (a helpers file).
