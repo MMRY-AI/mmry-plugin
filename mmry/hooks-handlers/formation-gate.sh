@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # formation-gate.sh - the Formation membership gate, for Claude Code's hooks (#35389).
 #
-# Registered in hooks/hooks.json, with no arguments, on SessionStart (startup|resume|clear|fork,
-# and compact), UserPromptSubmit, PostToolUse and Stop:
-#     bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh"
+# Registered in hooks/hooks.json on SessionStart (startup|resume|clear|fork, and compact),
+# UserPromptSubmit, PostToolUse and Stop, naming the handler it guards:
+#     bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh" formation-check
+# The argument keeps every registration findable by the handler's name, as the inline gate was.
+# Any other argument does nothing and exits 0.
 #
 # WHY IT IS A FILE (#35389). Until 2.23.0 this program was written inline in hooks.json as
 # `sh -c '...'`. The Claude plugin directory blocks a hook command that holds an inline program,
@@ -27,7 +29,12 @@
 # keeps all of that unchanged. The path is the installed copy's, not this folder's, on purpose:
 # see the #35389 handback for why the purpose of the installed copy was kept.
 #
-# No `set -e`: like the inline program, every failure path ends in `exit 0`.
+# set -euo pipefail, as every handler here carries (file-integrity.bats). It changes nothing: each
+# test sits in an `if` or before `&&`, where a false result never ends the script, every variable
+# read has a default, and every path that finds nothing ends in `exit 0`, as the inline program did.
+set -euo pipefail
+
+[ "${1:-}" = "formation-check" ] || exit 0
 
 d="${TMPDIR:-/tmp}"
 s="${CLAUDE_CODE_SESSION_ID:-}"
@@ -47,8 +54,8 @@ else
     done
 fi
 if [ -n "$m" ]; then
-    if [ -f "$HOME/.claude/mmry/hooks-handlers/hook-guard.sh" ]; then
-        exec bash "$HOME/.claude/mmry/hooks-handlers/hook-guard.sh" formation-check
+    if [ -f "${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh" ]; then
+        exec bash "${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh" formation-check
     fi
 fi
 exit 0

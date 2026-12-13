@@ -101,7 +101,7 @@ load '../helpers/test-helper'
         [[ "$cmd" == "$want" ]] || { echo "${hook%%:*}: $cmd"; return 1; }
     done
     local f="$PLUGIN_ROOT/hooks-handlers/installed-hook.sh"
-    grep -qxF 'g="$HOME/.claude/mmry/hooks-handlers/hook-guard.sh"' "$f" || { echo "installed-hook.sh does not name the installed guard"; return 1; }
+    grep -qxF 'g="${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh"' "$f" || { echo "installed-hook.sh does not name the installed guard"; return 1; }
     grep -qxF '[ -f "$g" ] || exit 0' "$f" || { echo "installed-hook.sh has no existence check on the guard"; return 1; }
     grep -qxF '[ "$handler" = "precompact-check" ] && exit 0' "$f" || { echo "PreCompact can block"; return 1; }
     grep -qxF '[ "$rc" -eq 2 ] && exit 2' "$f" || { echo "exit 2 is not passed through"; return 1; }

@@ -20,7 +20,10 @@
 #     --gate            .mmry-hold-<sid>
 # Any other argument does nothing and exits 0.
 #
-# No `set -e`: like the inline program, every failure path ends in `exit 0`.
+# set -euo pipefail, as every handler here carries (file-integrity.bats). It changes nothing: each
+# test sits in an `if` or before `&&`, where a false result never ends the script, every variable
+# read has a default, and every path that finds nothing ends in `exit 0`, as the inline program did.
+set -euo pipefail
 
 mode="${1:-}"
 case "$mode" in

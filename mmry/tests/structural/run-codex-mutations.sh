@@ -651,7 +651,7 @@ mutate "the Windows uninstaller calls findstr by bare name again [QA r10 securit
 # Each break is one way the gate could stop doing its job; formation-gate.bats must refuse every
 # one. The first is the gate removed outright: every registration put back as it was before it.
 # The one marked Windows can only refuse on Windows, where the cmd launcher runs.
-mutate "hooks.json loses the gate: the registrations run the guard directly again [31746 gate, 31844 form, 35389 file gate]" hooks/hooks.json   's = s.replace("formation-gate.sh" + chr(92) + chr(34), "hook-guard.sh" + chr(92) + chr(34) + " formation-check")'   structural/formation-gate.bats "gate 1 claude"
+mutate "hooks.json loses the gate: the registrations run the guard directly again [31746 gate, 31844 form, 35389 file gate]" hooks/hooks.json   's = s.replace("formation-gate.sh" + chr(92) + chr(34) + " formation-check", "hook-guard.sh" + chr(92) + chr(34) + " formation-check")'   structural/formation-gate.bats "gate 1 claude"
 mutate "codex-hooks.json loses the gate: the pre-gate registrations come back [31746 gate, 31844 form]" hooks/codex-hooks.json   's = __import__("re").sub("sh -c " + chr(39) + "for f in [^\n]*?done; exit 0" + chr(39) + " mmry-formation-gate ", lambda m: "sh ", s)'   structural/formation-gate.bats "gate 1 codex"
 # #33903: the Codex approval hook runs only for Formation members. codex-approval-gate.bats must
 # refuse the gate taken off the PermissionRequest registration, and the cmd launcher letting

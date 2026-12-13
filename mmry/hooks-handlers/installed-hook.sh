@@ -26,7 +26,9 @@
 #   - precompact-check: always exit 0. Exit 2 at PreCompact blocks compaction and reaches no model,
 #     so this registration never blocks (#34973).
 #
-# No `set -e`: like the inline programs, the handler's exit status is read, not acted on by bash.
+# set -euo pipefail, as every handler here carries (file-integrity.bats). The handler's exit status is
+# read with `|| rc=$?`, so a failing handler never ends this script early; it is mapped below.
+set -euo pipefail
 
 guard="${1:-}"
 handler="${2:-}"
@@ -36,10 +38,10 @@ case "$handler" in
     *) exit 0 ;;
 esac
 
-g="$HOME/.claude/mmry/hooks-handlers/hook-guard.sh"
+g="${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh"
 [ -f "$g" ] || exit 0
-bash "$g" "$handler"
-rc=$?
+rc=0
+bash "$g" "$handler" || rc=$?
 [ "$handler" = "precompact-check" ] && exit 0
 [ "$rc" -eq 2 ] && exit 2
 exit 0

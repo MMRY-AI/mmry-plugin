@@ -25,7 +25,7 @@
 #
 # SINCE 2.23.0 (#35389) CLAUDE CODE'S GATE IS A FILE. The Claude plugin directory blocks a hook
 # command holding an inline program, another variable, a wildcard or a path outside the plugin, so
-# hooks.json registers `bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh"` and the gate,
+# hooks.json registers `bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh" formation-check` and the gate,
 # unchanged, lives in that file. The registered command is still what every test runs; setup exports
 # CLAUDE_PLUGIN_ROOT, as Claude Code does for every plugin hook. Codex's gate is unchanged and inline.
 
@@ -66,7 +66,7 @@ teardown() {
 # contains & | < > ^ at all: a Claude Code that ran hooks through cmd.exe (it did until early 2026,
 # which is why this file once forbade single quotes) would split the line at any of them.
 # Claude Code's registration (#35389): exactly this command, and the gate itself is the file it names.
-CLAUDE_GATE_CMD='bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh"'
+CLAUDE_GATE_CMD='bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh" formation-check'
 CLAUDE_GATE_OPEN='d="${TMPDIR:-/tmp}"
 s="${CLAUDE_CODE_SESSION_ID:-}"'
 CODEX_GATE_OPEN='sh -c '"'"'for f in "${TMPDIR:-/tmp}"/.mmry-formation-*; do '
@@ -277,7 +277,7 @@ _gate4_check() {
         # Exactly one launch, and it is the registration's own gate (#35389: bash running
         # formation-gate.sh, where it was `sh -c`). No second shell, no guard, nothing.
         [[ "$LAUNCHES" -eq 1 ]] || { echo "$ev started ${LAUNCHES} programs: $(cat "$GATE_LOG")"; return 1; }
-        grep -q '^bash .*/hooks-handlers/formation-gate\.sh$' "$GATE_LOG" || { echo "$ev: the one launch was not the gate: $(cat "$GATE_LOG")"; return 1; }
+        grep -q '^bash .*/hooks-handlers/formation-gate\.sh formation-check$' "$GATE_LOG" || { echo "$ev: the one launch was not the gate: $(cat "$GATE_LOG")"; return 1; }
     done
 }
 
