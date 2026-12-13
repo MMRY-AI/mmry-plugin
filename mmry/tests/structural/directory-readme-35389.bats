@@ -66,7 +66,6 @@ _check_readme() {
             || { echo "README does not disclose $label (looked for: $phrase)"; bad=1; }
     done < "$list"
     (( n > 0 )) || { echo "the disclosure list is empty"; bad=1; }
-    { echo "disclosure items checked: $n" >&3; } 2>/dev/null || true
     return "$bad"
 }
 

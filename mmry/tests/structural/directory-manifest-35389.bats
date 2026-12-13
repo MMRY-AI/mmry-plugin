@@ -41,7 +41,7 @@ _png_size() {
     [[ "$sig" == "89504e470d0a1a0a" ]] || return 1
     w="$(od -An -tu1 -j16 -N4 "$1" | awk '{print ($1*16777216)+($2*65536)+($3*256)+$4}')"
     h="$(od -An -tu1 -j20 -N4 "$1" | awk '{print ($1*16777216)+($2*65536)+($3*256)+$4}')"
-    printf '%s %s' "$w" "$h"
+    printf '%s %s\n' "$w" "$h"
 }
 
 # Checks manifest $1 for plugin folder $2 and marketplace file $3. Prints every problem; returns 1
@@ -115,31 +115,32 @@ _check_manifest() {
 
 # ---- mutation: each field changed on its own makes the check fail --------------------------------
 
-_mutated_fails() { # $1 jq program applied to plugin.json, $2 optional jq program for marketplace.json
+_mutated_fails() { # $1 jq program for plugin.json, $2 the reason it must give, $3 optional jq program for marketplace.json
     local m="$BATS_TEST_TMPDIR/plugin.json" mk="$BATS_TEST_TMPDIR/marketplace.json"
     jq "$1" "$PLUGIN_ROOT/.claude-plugin/plugin.json" > "$m"
-    jq "${2:-.}" "$REPO_ROOT/.claude-plugin/marketplace.json" > "$mk"
+    jq "${3:-.}" "$REPO_ROOT/.claude-plugin/marketplace.json" > "$mk"
     run _check_manifest "$m" "$PLUGIN_ROOT" "$mk"
-    [[ "$status" -ne 0 ]] || fail "the check passed a manifest changed by: $1 ${2:-}"
+    [[ "$status" -ne 0 ]] || fail "the check passed a manifest changed by: $1 ${3:-}"
+    [[ "$output" == *"$2"* ]] || fail "it failed, but not for the mutated field (wanted: $2): $output"
 }
 
-@test "35389 R1 mutation: icon removed" { _mutated_fails 'del(.icon)'; }
-@test "35389 R1 mutation: icon pointing at a file that is not there" { _mutated_fails '.icon = "./.claude-plugin/missing.png"'; }
-@test "35389 R1 mutation: icon pointing outside the plugin" { _mutated_fails '.icon = "../LICENSE"'; }
-@test "35389 R1 mutation: icon pointing at a non-PNG file" { _mutated_fails '.icon = "./LICENSE"'; }
-@test "35389 R1 mutation: license changed" { _mutated_fails '.license = "Apache-2.0"'; }
-@test "35389 R1 mutation: license removed" { _mutated_fails 'del(.license)'; }
-@test "35389 R1 mutation: homepage changed" { _mutated_fails '.homepage = "https://example.com"'; }
-@test "35389 R1 mutation: repository removed" { _mutated_fails 'del(.repository)'; }
-@test "35389 R1 mutation: privacyPolicyUrl changed" { _mutated_fails '.privacyPolicyUrl = "https://mmryai.com/privacy-old"'; }
-@test "35389 R1 mutation: privacyPolicyUrl removed" { _mutated_fails 'del(.privacyPolicyUrl)'; }
-@test "35389 R1 mutation: termsOfServiceUrl removed" { _mutated_fails 'del(.termsOfServiceUrl)'; }
-@test "35389 R1 mutation: documentationUrl removed" { _mutated_fails 'del(.documentationUrl)'; }
-@test "35389 R1 mutation: supportUrl removed" { _mutated_fails 'del(.supportUrl)'; }
-@test "35389 R1 mutation: a host dropped from network.hosts" { _mutated_fails '.network.hosts |= .[1:]'; }
-@test "35389 R1 mutation: network removed" { _mutated_fails 'del(.network)'; }
+@test "35389 R1 mutation: icon removed" { _mutated_fails 'del(.icon)' 'icon is not set'; }
+@test "35389 R1 mutation: icon pointing at a file that is not there" { _mutated_fails '.icon = "./.claude-plugin/missing.png"' 'not in the plugin'; }
+@test "35389 R1 mutation: icon pointing outside the plugin" { _mutated_fails '.icon = "../LICENSE"' 'not a ./ path'; }
+@test "35389 R1 mutation: icon pointing at a non-PNG file" { _mutated_fails '.icon = "./LICENSE"' 'not a .png'; }
+@test "35389 R1 mutation: license changed" { _mutated_fails '.license = "Apache-2.0"' 'license is'; }
+@test "35389 R1 mutation: license removed" { _mutated_fails 'del(.license)' 'license is'; }
+@test "35389 R1 mutation: homepage changed" { _mutated_fails '.homepage = "https://example.com"' 'homepage is'; }
+@test "35389 R1 mutation: repository removed" { _mutated_fails 'del(.repository)' 'repository is'; }
+@test "35389 R1 mutation: privacyPolicyUrl changed" { _mutated_fails '.privacyPolicyUrl = "https://mmryai.com/privacy-old"' 'privacyPolicyUrl is'; }
+@test "35389 R1 mutation: privacyPolicyUrl removed" { _mutated_fails 'del(.privacyPolicyUrl)' 'privacyPolicyUrl is'; }
+@test "35389 R1 mutation: termsOfServiceUrl removed" { _mutated_fails 'del(.termsOfServiceUrl)' 'termsOfServiceUrl is'; }
+@test "35389 R1 mutation: documentationUrl removed" { _mutated_fails 'del(.documentationUrl)' 'documentationUrl is'; }
+@test "35389 R1 mutation: supportUrl removed" { _mutated_fails 'del(.supportUrl)' 'supportUrl is'; }
+@test "35389 R1 mutation: a host dropped from network.hosts" { _mutated_fails '.network.hosts |= .[1:]' 'network.hosts is'; }
+@test "35389 R1 mutation: network removed" { _mutated_fails 'del(.network)' 'network.hosts is'; }
 @test "35389 R1 mutation: a listing field put in the marketplace entry" {
-    _mutated_fails '.' '(.plugins[] | select(.name == "mmry")).privacyPolicyUrl = "https://mmryai.com/privacy"'
+    _mutated_fails '.' 'marketplace entry carries the listing field privacyPolicyUrl' '(.plugins[] | select(.name == "mmry")).privacyPolicyUrl = "https://mmryai.com/privacy"'
 }
 
 @test "35389 R1 mutation: a LICENSE in the plugin folder that differs from the repository's" {
@@ -149,6 +150,7 @@ _mutated_fails() { # $1 jq program applied to plugin.json, $2 optional jq progra
     printf 'Proprietary\n' > "$root/LICENSE"
     run _check_manifest "$PLUGIN_ROOT/.claude-plugin/plugin.json" "$root" "$REPO_ROOT/.claude-plugin/marketplace.json"
     [[ "$status" -ne 0 ]] || fail "the check passed a plugin folder whose LICENSE is not the MIT license"
+    [[ "$output" == *"LICENSE differs"* ]] || fail "it failed, but not on the LICENSE: $output"
 }
 
 @test "35389 R1 mutation: no LICENSE in the plugin folder" {
@@ -157,6 +159,7 @@ _mutated_fails() { # $1 jq program applied to plugin.json, $2 optional jq progra
     cp "$PLUGIN_ROOT/.claude-plugin/icon.png" "$root/.claude-plugin/"
     run _check_manifest "$PLUGIN_ROOT/.claude-plugin/plugin.json" "$root" "$REPO_ROOT/.claude-plugin/marketplace.json"
     [[ "$status" -ne 0 ]] || fail "the check passed a plugin folder with no LICENSE"
+    [[ "$output" == *"no LICENSE"* ]] || fail "it failed, but not on the LICENSE: $output"
 }
 
 @test "35389 R1 mutation: an icon that is not square" {
@@ -168,4 +171,5 @@ _mutated_fails() { # $1 jq program applied to plugin.json, $2 optional jq progra
         > "$root/.claude-plugin/icon.png"
     run _check_manifest "$PLUGIN_ROOT/.claude-plugin/plugin.json" "$root" "$REPO_ROOT/.claude-plugin/marketplace.json"
     [[ "$status" -ne 0 ]] || fail "the check passed a 1024 x 512 icon"
+    [[ "$output" == *"not square"* ]] || fail "it failed, but not on the shape: $output"
 }

@@ -52,7 +52,6 @@ _check_hook_commands() {
         esac
     done < <(jq -r '.hooks[][]?.hooks[]? | .command' "$file")
     (( n > 0 )) || { echo "no hook commands found in $file"; return 1; }
-    { echo "hook commands checked: $n" >&3; } 2>/dev/null || true
     return "$bad"
 }
 
@@ -81,6 +80,11 @@ _refuses() {
     jq --arg c "$1" '(first(.hooks[][]?.hooks[]?)).command = $c' "$HOOKS_FILE" > "$mutated"
     run _check_hook_commands "$mutated" "$PLUGIN_ROOT"
     [[ "$status" -ne 0 ]] || fail "the check accepted: $1"
+    # It must refuse THIS command, not some other line of the file.
+    [[ "$output" == *"$1"* ]] || fail "it refused, but not the mutated command: $output"
+    local reason="${2:-}"
+    [[ -n "$reason" ]] || reason="not the directory's form"
+    [[ "$output" == *"$reason"* ]] || fail "it refused for another reason: $output"
 }
 
 @test "35389 R3 mutation: an inline sh -c program is refused" {
@@ -120,7 +124,7 @@ _refuses() {
 }
 
 @test "35389 R3 mutation: a script that is not in the plugin is refused" {
-    _refuses 'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/no-such-handler.sh"'
+    _refuses 'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/no-such-handler.sh"' 'names a script that is not in the plugin'
 }
 
 @test "35389 R3 mutation: a shell operator after the script is refused" {
