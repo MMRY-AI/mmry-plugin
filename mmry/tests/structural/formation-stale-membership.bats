@@ -118,16 +118,18 @@ _standins() {
 # Run a registered command as the host does, with every program it can start reachable only through
 # a recording shim. $1 = command, $2 = the CLAUDE_CODE_SESSION_ID to give it ("" for none).
 # Leaves $status, $output and $LAUNCHES (the registration's own sh counts as one).
+# CLAUDE_PLUGIN_ROOT is set as Claude Code sets it for every plugin hook: since #35389 the Claude Code
+# registrations name the gate by its path in the plugin folder instead of carrying it inline.
 _run_counted() {
     local cmd="$1" sid="${2:-}"
     GATE_LOG="${BATS_TEST_TMPDIR}/launches.log"
     : > "$GATE_LOG"
     if [[ -n "$sid" ]]; then
         run env PATH="$(_shim_dir)" HOME="$FAKE_HOME" TMPDIR="$TMPDIR" GATE_LOG="$GATE_LOG" \
-            CLAUDE_CODE_SESSION_ID="$sid" "$REAL_BASH" -c "$cmd" < /dev/null
+            CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_CODE_SESSION_ID="$sid" "$REAL_BASH" -c "$cmd" < /dev/null
     else
         run env PATH="$(_shim_dir)" HOME="$FAKE_HOME" TMPDIR="$TMPDIR" GATE_LOG="$GATE_LOG" \
-            "$REAL_BASH" -c "$cmd" < /dev/null
+            CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" "$REAL_BASH" -c "$cmd" < /dev/null
     fi
     LAUNCHES="$(grep -c . "$GATE_LOG" || true)"
 }
@@ -988,6 +990,7 @@ _seed_machine() {
     _count() {
         printf '%s\n' "$1" > "${BATS_TEST_TMPDIR}/registered.sh"
         env HOME="$FAKE_HOME" TMPDIR="$TMPDIR" CLAUDE_CODE_SESSION_ID="$2" \
+            CLAUDE_PLUGIN_ROOT="$(cygpath -m "$PLUGIN_ROOT")" \
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$counter" \
             -CommandLine "\"${winbash}\" \"${script}\"" < /dev/null | tr -d '\r'
     }
