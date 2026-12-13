@@ -145,7 +145,7 @@ When installed from the MMRY AI marketplace, the plugin updates itself when Clau
 
 ## What MMRY AI runs and sends
 
-The plugin runs bash scripts on your computer at Claude Code's hook events and sends your memories and the details needed to load and save them to MMRY AI on mmryai.com. Everything it runs and every piece of data it sends is listed in the plugin README, under [What MMRY AI runs on your computer and what it sends](mmry/README.md#what-mmry-ai-runs-on-your-computer-and-what-it-sends) (mmry/README.md). Our privacy policy is at https://mmryai.com/privacy.
+The plugin runs bash scripts on your computer at ten Claude Code hook events and sends your memories, session details and anything you save to your MMRY AI account on mmryai.com. The full list of what runs and what is sent is in [mmry/README.md](mmry/README.md#what-mmry-ai-runs-on-your-computer-and-what-it-sends). Our privacy policy is at https://mmryai.com/privacy.
 
 ## Documentation
 

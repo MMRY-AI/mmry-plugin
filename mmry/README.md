@@ -10,22 +10,24 @@ MMRY AI gives your assistant a memory that lasts between sessions. Your memories
 
 ### What runs on your computer
 
-The plugin is a set of bash scripts. Claude Code runs them from the plugin's own folder at these hook events:
+The plugin is a set of bash scripts. Claude Code runs them from the plugin's folder, or from the copy the plugin keeps in ~/.claude/mmry, at these hook events:
 
-- SessionStart: loads your memories, registers the session with MMRY AI, copies the plugin's scripts to an installed copy in ~/.claude/mmry, and runs the update check described below.
-- UserPromptSubmit: sends your Foundation memories to the assistant again from a copy kept on your computer. It refreshes that copy from MMRY AI at most once a day. It does not read or send the prompt you type.
+- SessionStart: loads your memories, registers the session with MMRY AI, copies the plugin's scripts to the installed copy in ~/.claude/mmry, and runs the update check described below.
+- UserPromptSubmit: gives your Foundation memories to the assistant again from a copy kept on your computer. It refreshes that copy from MMRY AI at most once a day. It does not read or send the prompt you type.
 - Stop: when there is unsaved work, asks the assistant to save what is new.
 - PreCompact: before Claude Code shortens the conversation, asks the assistant to write a short briefing of where the work stands, and fetches the Foundation memories your account sends at that moment.
 - PostToolUse: after you accept a plan, asks the assistant to save a summary of it.
 - PreToolUse, Notification, PermissionRequest, SubagentStart and SubagentStop: used only by Formations, where several sessions work together. Each first checks for a small file in your temp folder and does nothing else when the session is not in a Formation. SessionStart, UserPromptSubmit, PostToolUse and Stop also check for Formation messages, in the same way and only for a session in a Formation.
 
+A few of these scripts read the conversation file on your computer to check something local: whether tools ran, the session title, or which tool is asking permission. None of that text is sent, apart from the session title described below.
+
 The plugin also contains a local tool server, a local MCP server that talks over standard input and output and opens no network port. OpenAI Codex starts it; Claude Code does not.
 
-The update check runs at session start, at most once an hour. It reads the latest version number from raw.githubusercontent.com and, when it differs from yours, downloads that release from github.com (served from codeload.github.com) and copies it over the plugin folder and ~/.claude/mmry. These requests carry no account details.
+The update check runs at session start, and when you run /mmry:load-memories, at most once an hour. It reads the latest version number from raw.githubusercontent.com and, when it differs from yours, downloads that release from github.com (served from codeload.github.com) and copies it over the plugin folder and ~/.claude/mmry. These requests carry no account details. It does nothing when the plugin folder is a git checkout, and you can turn it off by setting the MMRY_NO_SELF_UPDATE environment variable.
 
 ### What it sends to MMRY AI
 
-Everything below goes over HTTPS to mmryai.com, or to the server named in your MMRY AI settings.
+Everything below goes to mmryai.com, or to the server named in your MMRY AI settings, over HTTPS by default. Nothing is sent until setup has saved your account key.
 
 - Your account key, with every request, so MMRY AI knows whose memories to use.
 - The session id Claude Code gives the session.
@@ -39,12 +41,12 @@ Everything below goes over HTTPS to mmryai.com, or to the server named in your M
 - The agent name, when the session runs as a named agent.
 - A task and project number, when the assistant adds one to a save.
 - Feedback you send with /mmry:feedback, with your operating system, shell and bash version.
-- If you use Formations: the Formation objective, the messages and assignments you send to other sessions, progress notes, queued work, close-out summaries, the folders you reserve for your own work and the repository folder name, and the session title shown to the other members.
+- If you use Formations: the Formation objective, the messages and assignments you send to other sessions, progress notes, queued work, close-out summaries, the folders you reserve for your own work and the repository folder name, and the session title shown to the other members. The title is read from the session's own title on your computer unless you give a name.
 - If you are a Formation member: when a permission prompt appears, the tool name, the program name and one action word, never the full command; and which messages you have seen, whether a helper agent is running, and whether the session is working or idle.
-- During setup: a one-time device code while you sign in through your browser, or your email and password if you run setup with those options.
+- During setup: a one-time device code while you sign in through your browser, or your email and password if you run setup with those options. Your computer's name is also used as the label for the account key that setup creates.
 - Like any web request, your IP address and the name and version of curl.
 
-MMRY AI does not read your files or the conversation transcript and send them. What reaches MMRY AI from your conversation is what the assistant writes into a memory, a summary or a message.
+The plugin never sends the prompts you type or the raw conversation transcript. What reaches MMRY AI from your conversation is what the assistant writes into a memory, a summary or a message, so you can see it in the assistant's own output.
 
 ### Where your account key is kept
 
