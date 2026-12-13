@@ -908,7 +908,10 @@ _code_only() {
     local shim; shim="$(_macos_shim_dir)"
     # The command string is handed to bash -c exactly as it is, the way the host hands it to its
     # shell. It used to be re-quoted into a second bash -c, which expanded its $ references early.
-    run env HOME="${fake_home}" PATH="${shim}:${PATH}" bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
+    # CLAUDE_PLUGIN_ROOT as Claude Code sets it: since #35389 the registration names its gate by its
+    # path in the plugin folder.
+    run env HOME="${fake_home}" PATH="${shim}:${PATH}" CLAUDE_PLUGIN_ROOT="${HANDLERS%/hooks-handlers}" \
+        bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
 
     [[ "$output" == *"STATUS=ok"* ]] || {
         echo "the payload did not survive the registration chain: ${output}"
@@ -949,8 +952,12 @@ _code_only() {
     printf '1
 ' > "${TMPDIR}/.mmry-formation-WIRE-1"
 
-    run env HOME="${fake_home}" bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
+    run env HOME="${fake_home}" CLAUDE_PLUGIN_ROOT="${HANDLERS%/hooks-handlers}" \
+        bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
 
+    # The chain must have reached the stand-in handler, or this control proves nothing (#35389: a
+    # registration that cannot find its gate also fails to print STATUS=ok).
+    [[ "$output" == *"STATUS="* ]] || { echo "control: the chain never reached the handler: ${output}"; return 1; }
     [[ "$output" != *"STATUS=ok"* ]] || {
         echo "a guard that eats stdin still reported a good read, so the wiring test proves nothing: ${output}"
         return 1
