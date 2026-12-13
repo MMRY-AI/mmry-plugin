@@ -39,9 +39,12 @@ _png_size() {
     local sig w h
     sig="$(od -An -tx1 -N8 "$1" 2>/dev/null | tr -d ' \n')"
     [[ "$sig" == "89504e470d0a1a0a" ]] || return 1
-    w="$(od -An -tu1 -j16 -N4 "$1" | awk '{print ($1*16777216)+($2*65536)+($3*256)+$4}')"
-    h="$(od -An -tu1 -j20 -N4 "$1" | awk '{print ($1*16777216)+($2*65536)+($3*256)+$4}')"
-    printf '%s %s\n' "$w" "$h"
+    # One read of the first 24 bytes, every byte collected whatever the line breaks: BSD od on macOS
+    # printed nothing for a second read at an offset, so the height came back empty there.
+    od -An -v -tu1 -N24 "$1" | awk '{ for (i = 1; i <= NF; i++) b[n++] = $i }
+        END { if (n < 24) exit 1
+              printf "%d %d\n", b[16]*16777216 + b[17]*65536 + b[18]*256 + b[19],
+                                b[20]*16777216 + b[21]*65536 + b[22]*256 + b[23] }'
 }
 
 # Checks manifest $1 for plugin folder $2 and marketplace file $3. Prints every problem; returns 1
