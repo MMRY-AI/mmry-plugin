@@ -22,6 +22,12 @@
 #
 # Every assertion runs the command lifted out of the shipped hooks file, never a copy of it, so the
 # file and the test cannot drift apart.
+#
+# SINCE 2.23.0 (#35389) CLAUDE CODE'S GATE IS A FILE. The Claude plugin directory blocks a hook
+# command holding an inline program, another variable, a wildcard or a path outside the plugin, so
+# hooks.json registers `bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh"` and the gate,
+# unchanged, lives in that file. The registered command is still what every test runs; setup exports
+# CLAUDE_PLUGIN_ROOT, as Claude Code does for every plugin hook. Codex's gate is unchanged and inline.
 
 setup() {
     PLUGIN_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
@@ -31,6 +37,8 @@ setup() {
     mkdir -p "$TMPDIR"
     unset CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID MMRY_HOST MMRY_FORMATION_MODE MMRY_JQ
     SID="gate-$$-${BATS_TEST_NUMBER}"
+    # Claude Code substitutes ${CLAUDE_PLUGIN_ROOT} in the command and exports it to the hook (#35389).
+    export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
     # The real absolute paths of the shells, taken BEFORE any test narrows PATH.
     REAL_SH="$(command -v sh)"
     REAL_BASH="$(command -v bash)"
@@ -57,7 +65,10 @@ teardown() {
 # Each opens with the membership test and closes with the exit taken when nothing matched. Neither
 # contains & | < > ^ at all: a Claude Code that ran hooks through cmd.exe (it did until early 2026,
 # which is why this file once forbade single quotes) would split the line at any of them.
-CLAUDE_GATE_OPEN='sh -c '"'"'d="${TMPDIR:-/tmp}"; s="${CLAUDE_CODE_SESSION_ID:-}"; '
+# Claude Code's registration (#35389): exactly this command, and the gate itself is the file it names.
+CLAUDE_GATE_CMD='bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh"'
+CLAUDE_GATE_OPEN='d="${TMPDIR:-/tmp}"
+s="${CLAUDE_CODE_SESSION_ID:-}"'
 CODEX_GATE_OPEN='sh -c '"'"'for f in "${TMPDIR:-/tmp}"/.mmry-formation-*; do '
 GATE_SKIP='case "${f##*/}" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; '
 GATE_CLOSE='; exit 0'"'"
@@ -68,7 +79,7 @@ _registrations() {
         const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
         for (const [ev, gs] of Object.entries(d.hooks))
             for (const g of gs) for (const h of g.hooks)
-                if (h.command.includes("formation-check")) console.log(ev + "\t" + h.command);
+                if (h.command.includes("formation-check") || h.command.includes("formation-gate.sh")) console.log(ev + "\t" + h.command);
     ' "$1"
 }
 
@@ -149,13 +160,30 @@ CODEX_STOP_ARG=' --then-helper-reconcile'
 # Gate 4's check over the hooks files in directory $1. Prints the reason and returns 1 on the first
 # registration that breaks it; prints the counts on fd 3 when given one.
 _gate4_check() {
-    local dir="$1" f ev cmd n_claude=0 n_codex=0 first open
+    local dir="$1" f ev cmd n_claude=0 n_codex=0 first open gate_file skip
+    # Claude Code's gate is formation-gate.sh (#35389): it must open with the membership test, skip
+    # the locks and markers that share the prefix, and end in the exit taken when nothing matched.
+    gate_file="$(tr -d '\r' < "${HANDLERS}/formation-gate.sh")"
+    [[ "$gate_file" == *"$CLAUDE_GATE_OPEN"* ]] || { echo "formation-gate.sh does not open with the membership gate"; return 1; }
+    for skip in cs poll handover renewed; do
+        [[ "$gate_file" == *".mmry-formation-${skip}-*) continue ;;"* ]] || {
+            echo "formation-gate.sh does not skip .mmry-formation-${skip}-*"; return 1; }
+    done
+    [[ "$(grep -v '^[[:space:]]*$' <<< "$gate_file" | tail -1)" == "exit 0" ]] || {
+        echo "formation-gate.sh does not end with the exit taken when no file matched"; return 1; }
     for f in hooks.json codex-hooks.json; do
         first=""
-        open="$CODEX_GATE_OPEN"; [[ "$f" == hooks.json ]] && open="$CLAUDE_GATE_OPEN"
+        open="$CODEX_GATE_OPEN"
         while IFS=$'\t' read -r ev cmd; do
             cmd="${cmd%$'\r'}"
             [[ -n "$cmd" ]] || continue
+            if [[ "$f" == "hooks.json" ]]; then
+                # The command is exactly the file gate, with no argument: the gate is in the file.
+                [[ "$cmd" == "$CLAUDE_GATE_CMD" ]] || {
+                    echo "${f} ${ev} is not exactly the file gate ${CLAUDE_GATE_CMD}:"; echo "  $cmd"; return 1; }
+                n_claude=$((n_claude + 1))
+                continue
+            fi
             [[ "$cmd" == "$open"* ]] || {
                 echo "${f} ${ev} does not START with the membership gate:"; echo "  $cmd"; return 1; }
             [[ "$cmd" == *"$GATE_CLOSE"* ]] || {
@@ -205,7 +233,7 @@ _gate4_check() {
         '(.hooks.UserPromptSubmit[].hooks[] | select(.command | contains("formation-check")) | .command) += " --then-helper-reconcile"'
     # (c) the named argument in Claude Code's hooks.json
     _variant claude-file hooks.json \
-        '(.hooks.UserPromptSubmit[].hooks[] | select(.command | contains("formation-check")) | .command) += " --then-helper-reconcile"'
+        '(.hooks.UserPromptSubmit[].hooks[] | select(.command | contains("formation-gate.sh")) | .command) += " --then-helper-reconcile"'
     # (d) the Codex Stop entry with its argument taken away but another word added after the gate
     _variant stop-extra codex-hooks.json \
         '(.hooks.Stop[].hooks[] | select(.command | contains("formation-check")) | .command) |= sub(" formation-check --then-helper-reconcile$"; " formation-check-other --then-helper-reconcile")'
@@ -236,7 +264,7 @@ _gate4_check() {
 # TEST CASE 1: NO MEMBERSHIP FILE: EXIT 0, NO OUTPUT, NO FURTHER PROCESS (MEASURED)
 # =============================================================================================
 
-@test "gate 1 claude: no membership file, every registration exits 0, prints nothing, starts only its own sh" {
+@test "gate 1 claude: no membership file, every registration exits 0, prints nothing, starts only its own gate" {
     _standins
     local ev cmd
     for ev in SessionStart UserPromptSubmit PostToolUse Stop; do
@@ -246,9 +274,10 @@ _gate4_check() {
         echo "$ev: status $status, output [${output}], launches ${LAUNCHES}: $(tr '\n' '|' < "$GATE_LOG")" >&3
         [[ "$status" -eq 0 ]] || { echo "$ev exited $status"; return 1; }
         [[ -z "$output" ]] || { echo "$ev printed: $output"; return 1; }
-        # Exactly one launch, and it is the registration's own `sh -c`. No bash, no guard, nothing.
+        # Exactly one launch, and it is the registration's own gate (#35389: bash running
+        # formation-gate.sh, where it was `sh -c`). No second shell, no guard, nothing.
         [[ "$LAUNCHES" -eq 1 ]] || { echo "$ev started ${LAUNCHES} programs: $(cat "$GATE_LOG")"; return 1; }
-        grep -q '^sh -c d=' "$GATE_LOG" || { echo "$ev: the one launch was not the gate: $(cat "$GATE_LOG")"; return 1; }
+        grep -q '^bash .*/hooks-handlers/formation-gate\.sh$' "$GATE_LOG" || { echo "$ev: the one launch was not the gate: $(cat "$GATE_LOG")"; return 1; }
     done
 }
 
@@ -312,11 +341,12 @@ _gate4_check() {
         env HOME="$FAKE_HOME" TMPDIR="$TMPDIR" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$counter" \
             -CommandLine "\"${winbash}\" \"$(cygpath -w "${BATS_TEST_TMPDIR}/registered.sh")\"" < /dev/null | tr -d '\r'
     }
-    # The baseline is the host's shell starting ONE sh that does nothing. On Windows one launch is
+    # The baseline is the host's shell starting ONE shell that does nothing. On Windows one launch is
     # two processes, because Cygwin's fork and exec are each a process, so the honest comparison is
-    # one launch against one launch, not against a shell that starts nothing.
+    # one launch against one launch, not against a shell that starts nothing. Since #35389 the gate
+    # is bash running formation-gate.sh, so the one launch it is compared with is a bash too.
     local base gated open
-    base="$(_count "sh -c 'exit 0'")"
+    base="$(_count "bash -c 'exit 0'")"
     gated="$(_count "$(_command_for "${HOOKS}/hooks.json" UserPromptSubmit)")"
     printf '4242\n' > "${TMPDIR}/.mmry-formation-${SID}"
     open="$(_count "$(_command_for "${HOOKS}/hooks.json" UserPromptSubmit)")"
@@ -326,8 +356,8 @@ _gate4_check() {
     ng="$(sed -n 's/.*PROCESSES=\([0-9]*\).*/\1/p' <<< "$gated")"
     no="$(sed -n 's/.*PROCESSES=\([0-9]*\).*/\1/p' <<< "$open")"
     [[ -n "$nb" && -n "$ng" && -n "$no" ]] || { echo "the counter did not answer"; return 1; }
-    # The host's shell, plus the registration's own sh. Nothing else.
-    (( ng == nb )) || { echo "no membership: $ng processes against $nb for one no-op sh"; return 1; }
+    # The host's shell, plus the registration's own gate. Nothing else.
+    (( ng == nb )) || { echo "no membership: $ng processes against $nb for one no-op shell"; return 1; }
     (( no > ng )) || { echo "control: with membership the count did not rise ($no vs $ng)"; return 1; }
     [[ "$gated" == *"EXIT=0"* ]] || { echo "gated command did not exit 0: $gated"; return 1; }
 }
@@ -568,6 +598,8 @@ _deliver() {
     _is_windows || skip "Windows only: needs cmd.exe"
     _standins
     local cmd; cmd="$(_command_for "${HOOKS}/hooks.json" UserPromptSubmit)"
+    # Claude Code substitutes ${CLAUDE_PLUGIN_ROOT} into the line itself (#35389); cmd would not.
+    cmd="${cmd//\$\{CLAUDE_PLUGIN_ROOT\}/$(cygpath -m "$PLUGIN_ROOT")}"
     printf '@echo off\r\n%s\r\n' "$cmd" > "${BATS_TEST_TMPDIR}/line.cmd"
     local w; w="$(cygpath -w "${BATS_TEST_TMPDIR}/line.cmd")"
     run env HOME="$FAKE_HOME" TMPDIR="$TMPDIR" cmd //d //c "$w" < /dev/null
