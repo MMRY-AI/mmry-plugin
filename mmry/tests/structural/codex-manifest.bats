@@ -574,12 +574,21 @@ setup() {
     assert_output "$want"
 }
 
-@test "req4: no Claude Code command file has gained YAML frontmatter" {
-    # Adding frontmatter would have made them migrate on Codex - and would have changed what a
-    # Claude Code customer sees in their command list. The Codex answer is skills instead.
-    local f
+@test "req4 (revised by #35389): Claude Code command front matter is a description only, and Codex still never reads commands/" {
+    # Until #35389 this asserted that no command file had front matter, because front matter would
+    # have made the files migrate on Codex. #35389 adds it to all 11 on purpose: the Claude plugin
+    # directory's strict validation fails a command without it. The Codex risk is still closed,
+    # by a different fact this asserts directly: the Codex manifest names commands-codex/, so the
+    # migrator never reads commands/ ("the commands directory contains no file the migrator would
+    # convert", above). And the front matter is held to the one key the directory asks for, so it
+    # cannot quietly change how a command runs (no allowed-tools, model or argument changes).
+    run jq -r '.commands' "$PLUGIN_ROOT/.codex-plugin/plugin.json"
+    assert_output "./commands-codex/"
+    local f fm
     for f in "$PLUGIN_ROOT"/commands/*.md; do
-        [[ "$(head -1 "$f")" != "---" ]] || { echo "command file gained frontmatter: $f"; return 1; }
+        [[ "$(head -1 "$f" | tr -d '\r')" == "---" ]] || { echo "no front matter: $f"; return 1; }
+        fm="$(tr -d '\r' < "$f" | awk 'NR == 1 { next } /^---$/ { exit } { print }')"
+        [[ "$fm" =~ ^description:\ \"[^\"]+\"$ ]] || { echo "front matter is not one quoted description: $f: $fm"; return 1; }
     done
 }
 
