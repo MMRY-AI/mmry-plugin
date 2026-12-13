@@ -1,0 +1,25 @@
+# #35389: the data items the request inventory found, one per line: label, a tab, then words
+# mmry/README.md must use for that item (case is ignored; code spans do not count). The labels
+# are the inventory's own (plans/MMRY/v1.41/seats/seat2/35389-request-inventory.md, "Distinct
+# data items sent to MMRY servers"). Change the words when the approved wording changes; never
+# drop a label without dropping the item from the inventory too.
+api-key	account key
+session-id	session id
+working-directory	working directory
+machine-name	computer's name
+client-name	which assistant you use
+memory-text	memory text
+session-summaries	summaries the assistant writes
+search-keywords	search words
+database-content	AI database
+visibility-settings	visibility and sharing choices
+agent-name	agent name
+task-project-ids	task and project number
+feedback	feedback you send
+formation-content	Formation objective
+session-title	session title
+permission-prompt-tool	permission prompt
+formation-activity	helper agent
+login-email-password	email and password
+device-code	device code
+ip-and-user-agent	IP address
