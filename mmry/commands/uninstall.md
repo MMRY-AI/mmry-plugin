@@ -1,3 +1,7 @@
+---
+description: "Run the MMRY AI uninstall script."
+---
+
 Run the MMRY AI uninstall script now:
 
 ```bash

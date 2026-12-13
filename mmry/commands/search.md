@@ -1,3 +1,7 @@
+---
+description: "Search your MMRY AI memories by keyword, on demand, during a session."
+---
+
 Search your MMRY AI memories by keyword, on demand, during a session.
 
 Usage: `/mmry:search <keywords> [scope]`

@@ -1,3 +1,7 @@
+---
+description: "Manually reload memories from the MMRY AI API into your current context."
+---
+
 Manually reload memories from the MMRY AI API into your current context. This is equivalent to the automatic session-start load but can be run mid-session to refresh.
 
 It loads the Foundation memories your account chose for "When the assistant reloads memories", not the ones chosen for "When a conversation starts".

@@ -143,6 +143,10 @@ When installed from the MMRY AI marketplace, the plugin updates itself when Clau
 
 **Keep your own files outside the plugin.** Each update makes the plugin's folders (such as `hooks-handlers`, `commands` and `skills`) match the new release exactly, so any file you place inside one of them is removed when the plugin updates. Keep your own scripts, notes and commands outside the plugin, for example in your project folder, or in `~/.claude/commands` for your own Claude Code commands. Your MMRY AI sign-in (`mmry-config.json`) and the plugin's logs are kept.
 
+## What MMRY AI runs and sends
+
+The plugin runs bash scripts on your computer at Claude Code's hook events and sends your memories and the details needed to load and save them to MMRY AI on mmryai.com. Everything it runs and every piece of data it sends is listed in the plugin README, under [What MMRY AI runs on your computer and what it sends](mmry/README.md#what-mmry-ai-runs-on-your-computer-and-what-it-sends) (mmry/README.md). Our privacy policy is at https://mmryai.com/privacy.
+
 ## Documentation
 
 See the [plugin README](mmry/README.md) for full documentation on configuration, commands, and the memory skill.

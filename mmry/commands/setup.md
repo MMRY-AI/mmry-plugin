@@ -1,3 +1,7 @@
+---
+description: "Run the MMRY AI setup flow. This configures the plugin or reconfigures it for a new account."
+---
+
 Run the MMRY AI setup flow. This configures the plugin or reconfigures it for a new account.
 
 ## Setup

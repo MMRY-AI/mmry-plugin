@@ -1,3 +1,7 @@
+---
+description: "Choose who can see the memories you save: everyone in your organization, only you, or one of your groups."
+---
+
 Choose who can see the memories you save: everyone in your organization, only you, or one of your groups.
 
 Usage: `/mmry:visibility [global | private | group ["NAME"]]`

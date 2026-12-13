@@ -1,3 +1,7 @@
+---
+description: "Start and use a database in your AI database: set one up, list them, add, find and correct entries, see an entry's history, and retire or restore a database."
+---
+
 Start and use a database in your AI database: set one up, list them, add, find and correct entries, see an entry's history, and retire or restore a database.
 
 Usage: `/mmry:database create "what you want to keep track of"` | `/mmry:database list [database]` | `/mmry:database add <database> "the entry, in your words"` | `/mmry:database find <database> [field=value ...]` | `/mmry:database correct <database> <entry> "what changes"` | `/mmry:database batch <database> "what changes"` | `/mmry:database history <database> <entry>` | `/mmry:database retire <database>` | `/mmry:database restore <database>`
