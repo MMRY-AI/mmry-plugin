@@ -39,7 +39,7 @@ Everything below goes over HTTPS to mmryai.com, or to the server named in your M
 - The agent name, when the session runs as a named agent.
 - A task and project number, when the assistant adds one to a save.
 - Feedback you send with /mmry:feedback, with your operating system, shell and bash version.
-- If you use Formations: the Formation objective, the messages and assignments you send to other sessions, progress notes, queued work, close-out summaries, the folders you claim and the repository folder name, and the session title shown to the other members.
+- If you use Formations: the Formation objective, the messages and assignments you send to other sessions, progress notes, queued work, close-out summaries, the folders you reserve for your own work and the repository folder name, and the session title shown to the other members.
 - If you are a Formation member: when a permission prompt appears, the tool name, the program name and one action word, never the full command; and which messages you have seen, whether a helper agent is running, and whether the session is working or idle.
 - During setup: a one-time device code while you sign in through your browser, or your email and password if you run setup with those options.
 - Like any web request, your IP address and the name and version of curl.
