@@ -41,9 +41,9 @@ if mmry_search_memories "$KEYWORDS" "$SCOPE"; then
     # breaks and tabs inside a name become spaces so the name cannot break the line. One filter serves
     # both forms, so Claude Code and Codex (which runs this with --ids) print the same line.
     # shellcheck disable=SC2016  # the $ names are jq's, not the shell's
-    FORMAT='def by: ((.agentName // "") | tostring | gsub("[\n\r\t]+"; " ") | gsub("^ +| +$"; "")) | if . == "" then "" else " | saved by \(.)" end;
+    RESULT_LINE_FILTER='def by: ((.agentName // "") | tostring | gsub("[\n\r\t]+"; " ") | gsub("^ +| +$"; "")) | if . == "" then "" else " | saved by \(.)" end;
         .[] | (if $ids then "id \(.id) | " else "" end) + "\(.memoryTier) | \(.scope) | \(.topic)\(by)\n  \(.content)\n---"'
-    printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r --argjson ids "$([[ -n "$WITH_IDS" ]] && echo true || echo false)" "$FORMAT"
+    printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r --argjson ids "$([[ -n "$WITH_IDS" ]] && echo true || echo false)" "$RESULT_LINE_FILTER"
 else
     _mmry_print_error search
     exit 1
