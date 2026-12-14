@@ -1402,6 +1402,18 @@ _mmry_print_error() {
         fi
         echo "Credits exhausted. Your MMRY AI subscription has run out of API credits." >&2
         echo "Visit https://mmryai.com or contact your admin to add more credits." >&2
+    elif [[ "$MMRY_HTTP_CODE" == "403" && "$context" == "search" ]]; then
+        # #32107: a refused search is the service saying this account may not read memories right now
+        # (an expired trial, a lapsed or cancelled plan). The server's own sentence when it sent one,
+        # in place of the raw reply; otherwise the same plain words session-start uses for a refused
+        # read (#31195), which name both causes rather than asserting one, and where to go.
+        _mmry_api_error_v
+        if [[ -n "$_MMRY_API_ERROR" ]]; then
+            printf '%s\n' "$_MMRY_API_ERROR" >&2
+        else
+            echo "MMRY AI refused the search (HTTP 403): this account is not currently entitled to read its memories." >&2
+            echo "The usual cause is an expired free trial or a lapsed subscription. Visit https://mmryai.com to check or restore your plan." >&2
+        fi
     elif [[ "$MMRY_HTTP_CODE" == "401" ]]; then
         # #30321: the stored credential is present but invalid or expired. Warn clearly and
         # point to setup rather than a bare "Error (HTTP 401)". Kept after the 402 case so

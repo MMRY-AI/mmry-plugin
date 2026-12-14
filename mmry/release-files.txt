@@ -200,6 +200,7 @@ tests/handlers/save-content-35252.bats
 tests/handlers/save-entry-fields-file.bats
 tests/handlers/save-memory.bats
 tests/handlers/save-supersede.bats
+tests/handlers/search-agent-name-32107.bats
 tests/handlers/search-memories.bats
 tests/handlers/self-update-cleanup.bats
 tests/handlers/self-update-finish.bats

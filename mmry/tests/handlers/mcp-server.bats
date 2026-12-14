@@ -45,7 +45,10 @@ case "$method $url" in
         # A save that replaces memory 42 (#32640 req3): the shape the API answers with.
         [[ "$body" == *'"supersedesId":42'* ]] \
             && resp='{"message":"Stored 1 memory under Operational tier. It replaces memory 42, which is no longer active.","stored":1,"supersede":{"memoryId":42,"applied":true,"reason":"replaced"}}' ;;
-    "GET "*/api/memories/search*) resp='[{"id":41,"memoryTier":"Operational","scope":"backend","topic":"Refund Handling","content":"Refund through the API."}]' ;;
+    "GET "*/api/memories/search*) resp='[{"id":41,"memoryTier":"Operational","scope":"backend","topic":"Refund Handling","content":"Refund through the API."}]'
+        # #32107: a test answers the search with its own body and, for a refusal, its own code.
+        [[ -n "${FAKE_SEARCH_BODY+set}" ]] && resp="$FAKE_SEARCH_BODY"
+        [[ -n "${FAKE_SEARCH_CODE:-}" ]] && code="$FAKE_SEARCH_CODE" ;;
     "DELETE "*/api/memories/*) code=204; resp='' ;;
     "GET "*/api/memories/startup*) resp='[]' ;;
     "GET "*/api/memories*) resp='[]' ;;
@@ -905,4 +908,45 @@ load '../helpers/renewal-reasons-32093'
         [[ "$(text_of 3210)" == *"word for word: \"${reason}\""* ]] || { echo "expected: $reason"; echo "load: $(text_of 3210)"; return 1; }
         [[ "$(text_of 3211)" == *"${reason} Formation 77 was not closed out."* ]] || { echo "expected: $reason"; echo "debrief: $(text_of 3211)"; return 1; }
     done
+}
+
+# ---- #32107: the saving assistant's name in Codex search, the same line as Claude Code's --------------
+# memory_search runs search-memories.sh --ids, so the line it returns is the handler's. Each case
+# compares the tool's text with what the handler prints for the same stubbed reply.
+_handler_text_32107() { bash "$PLUGIN_ROOT/hooks-handlers/search-memories.sh" --ids "$1" | tr -d '\r'; }
+
+@test "32107 req3 codex: memory_search shows the saving assistant's name, in the handler's own format" {
+    export FAKE_SEARCH_BODY='[{"id":41,"memoryTier":"Operational","scope":"backend","topic":"Refund Handling","content":"Refund through the API.","agentName":"Billing Agent"},{"id":42,"memoryTier":"Operational","scope":"backend","topic":"Plain","content":"No name.","agentName":null}]'
+    mcp "$(call 3210 memory_search '{"query":"refund"}')"
+    [ "$(is_error 3210)" = "false" ]
+    local got; got="$(text_of 3210 | tr -d '\r')"
+    [[ "$got" == *$'\nid 41 | Operational | backend | Refund Handling | saved by Billing Agent\n  Refund through the API.\n---'* ]] || { echo "$got"; return 1; }
+    [[ "$got" == *$'\nid 42 | Operational | backend | Plain\n  No name.\n---'* ]] || { echo "$got"; return 1; }
+    [ "$got" = "$(_handler_text_32107 refund)" ] || { echo "tool: $got"; echo "handler: $(_handler_text_32107 refund)"; return 1; }
+}
+
+@test "32107 req3 codex: an empty, a blank and a missing name give no label and no empty separator" {
+    local variant got
+    for variant in ',"agentName":""' ',"agentName":"  "' ''; do
+        export FAKE_SEARCH_BODY='[{"id":7,"memoryTier":"Operational","scope":"global","topic":"Topic","content":"Body"'"$variant"'}]'
+        mcp "$(call 3211 memory_search '{"query":"x"}')"
+        got="$(text_of 3211 | tr -d '\r')"
+        [[ "$got" == *$'\nid 7 | Operational | global | Topic\n  Body\n---'* ]] || { echo "[$variant] $got"; return 1; }
+        [[ "$got" != *"saved by"* ]] || { echo "[$variant] $got"; return 1; }
+    done
+}
+
+@test "32107 req4 codex: a refused search (402 and 403) shows the service's own reason, and says what to do when it sent none" {
+    local reason402="MMRY AI is renewing your credits right now. Try your request again in a minute."
+    local reason403="Your free trial has ended. Choose a plan at https://mmryai.com to search your memories again."
+    export FAKE_SEARCH_CODE=402 FAKE_SEARCH_BODY="{\"error\":\"${reason402}\"}"
+    mcp "$(call 3212 memory_search '{"query":"refund"}')"
+    [[ "$(text_of 3212)" == *"$reason402"* ]] || { echo "402: $(text_of 3212)"; return 1; }
+    export FAKE_SEARCH_CODE=403 FAKE_SEARCH_BODY="{\"error\":\"${reason403}\"}"
+    mcp "$(call 3213 memory_search '{"query":"refund"}')"
+    [[ "$(text_of 3213)" == *"$reason403"* ]] || { echo "403: $(text_of 3213)"; return 1; }
+    [[ "$(text_of 3213)" != *'{"error"'* ]] || { echo "403 raw: $(text_of 3213)"; return 1; }
+    export FAKE_SEARCH_CODE=403 FAKE_SEARCH_BODY='{}'
+    mcp "$(call 3214 memory_search '{"query":"refund"}')"
+    [[ "$(text_of 3214)" == *"refused"* && "$(text_of 3214)" == *"https://mmryai.com"* ]] || { echo "403 bare: $(text_of 3214)"; return 1; }
 }
