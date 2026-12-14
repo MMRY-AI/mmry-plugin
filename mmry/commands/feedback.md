@@ -1,3 +1,7 @@
+---
+description: "Submit feedback (bug report or feature request) to the MMRY AI team."
+---
+
 Submit feedback (bug report or feature request) to the MMRY AI team.
 
 ## How to Submit Feedback

@@ -424,7 +424,9 @@ _codex_tree() {
         # (#33452) is a hook too: the Notification and PermissionRequest handler that tells the
         # lead a member is waiting on a permission prompt. No customer runs it. helper (#34678) is a
         # hook too: SubagentStart and SubagentStop tell MMRY AI the member's work runs in a helper.
-        case "$op" in state|check|waiting|helper) continue ;; esac
+        # gate (#35389) is the Claude Code membership gate in front of check, moved out of hooks.json
+        # into a file for the Claude plugin directory; Codex keeps its own gate inline.
+        case "$op" in state|check|waiting|helper|gate) continue ;; esac
         # #31743: an operation MMRY's tool server covers is documented as the TOOL, and its
         # script must not be there to be reached for first. The rest are documented as scripts.
         # #32270 added remove (formation_remove) to the tool server, and #31410 status

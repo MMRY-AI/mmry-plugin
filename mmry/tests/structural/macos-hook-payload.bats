@@ -878,12 +878,13 @@ _code_only() {
 # ---------------------------------------------------------------------------------------------
 
 @test "wiring: the payload reaches the handler through the real registration chain" {
-    # A fake ~/.claude tree holding the guard and a probe standing in for the handler, driven by the
-    # EXACT command string lifted out of hooks.json rather than a reconstruction of it.
-    local fake_home="${BATS_TEST_TMPDIR}/fakehome"
-    local hh="${fake_home}/.claude/mmry/hooks-handlers"
-    mkdir -p "$hh"
-    cp "${HANDLERS}/hook-guard.sh" "$hh/"
+    # A fake plugin folder holding the gate, the guard and a probe standing in for the handler, driven
+    # by the EXACT command string lifted out of hooks.json rather than a reconstruction of it. #35389
+    # R3: the registration runs the plugin's own guard and handler, so they sit in the plugin folder.
+    local fake_home="${BATS_TEST_TMPDIR}/fakehome" fake_root="${BATS_TEST_TMPDIR}/fakeroot"
+    local hh="${fake_root}/hooks-handlers"
+    mkdir -p "$hh" "$fake_home"
+    cp "${HANDLERS}/hook-guard.sh" "${HANDLERS}/formation-gate.sh" "$hh/"
     {
         echo '#!/usr/bin/env bash'
         echo 'set -euo pipefail'
@@ -908,7 +909,10 @@ _code_only() {
     local shim; shim="$(_macos_shim_dir)"
     # The command string is handed to bash -c exactly as it is, the way the host hands it to its
     # shell. It used to be re-quoted into a second bash -c, which expanded its $ references early.
-    run env HOME="${fake_home}" PATH="${shim}:${PATH}" bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
+    # CLAUDE_PLUGIN_ROOT as Claude Code sets it: since #35389 the registration names its gate by its
+    # path in the plugin folder.
+    run env HOME="${fake_home}" PATH="${shim}:${PATH}" CLAUDE_PLUGIN_ROOT="${fake_root}" \
+        bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
 
     [[ "$output" == *"STATUS=ok"* ]] || {
         echo "the payload did not survive the registration chain: ${output}"
@@ -924,14 +928,15 @@ _code_only() {
     # POSITIVE CONTROL. The test above passes if the chain is intact; this shows it fails when it is
     # not, by replacing the guard with one that reads stdin itself before handing over - the exact
     # mistake it exists to catch.
-    local fake_home="${BATS_TEST_TMPDIR}/fakehome-bad"
-    local hh="${fake_home}/.claude/mmry/hooks-handlers"
-    mkdir -p "$hh"
+    local fake_home="${BATS_TEST_TMPDIR}/fakehome-bad" fake_root="${BATS_TEST_TMPDIR}/fakeroot-bad"
+    local hh="${fake_root}/hooks-handlers"
+    mkdir -p "$hh" "$fake_home"
+    cp "${HANDLERS}/formation-gate.sh" "$hh/"
     {
         echo '#!/usr/bin/env bash'
         echo 'set -euo pipefail'
         echo 'while IFS= read -r _; do :; done   # swallow stdin'
-        echo 'exec bash "${HOME}/.claude/mmry/hooks-handlers/${1}.sh"'
+        echo 'exec bash "${BASH_SOURCE[0]%/*}/${1}.sh"'
     } > "${hh}/hook-guard.sh"
     {
         echo '#!/usr/bin/env bash'
@@ -949,8 +954,12 @@ _code_only() {
     printf '1
 ' > "${TMPDIR}/.mmry-formation-WIRE-1"
 
-    run env HOME="${fake_home}" bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
+    run env HOME="${fake_home}" CLAUDE_PLUGIN_ROOT="${fake_root}" \
+        bash -c "$cmd" < "${BATS_TEST_TMPDIR}/wire.json"
 
+    # The chain must have reached the stand-in handler, or this control proves nothing (#35389: a
+    # registration that cannot find its gate also fails to print STATUS=ok).
+    [[ "$output" == *"STATUS="* ]] || { echo "control: the chain never reached the handler: ${output}"; return 1; }
     [[ "$output" != *"STATUS=ok"* ]] || {
         echo "a guard that eats stdin still reported a good read, so the wiring test proves nothing: ${output}"
         return 1

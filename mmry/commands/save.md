@@ -1,3 +1,7 @@
+---
+description: "Save a memory to MMRY AI."
+---
+
 Save a memory to MMRY AI. If the user provided a description after the command, save that. If not, save the most important takeaway from the recent conversation.
 
 ## How to Save

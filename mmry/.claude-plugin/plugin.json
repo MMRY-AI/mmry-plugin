@@ -1,8 +1,24 @@
 {
   "name": "mmry",
   "description": "Persistent memory for Claude Code that follows you across sessions, computers and teams.",
-  "version": "2.22.0",
+  "version": "2.23.0",
   "author": {
     "name": "MMRY AI"
+  },
+  "homepage": "https://mmryai.com",
+  "repository": "https://github.com/MMRY-AI/mmry-plugin",
+  "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://mmryai.com/privacy",
+  "termsOfServiceUrl": "https://mmryai.com/terms",
+  "documentationUrl": "https://mmryai.com/setup",
+  "supportUrl": "https://github.com/MMRY-AI/mmry-plugin/issues",
+  "network": {
+    "hosts": [
+      "mmryai.com",
+      "raw.githubusercontent.com",
+      "github.com",
+      "codeload.github.com"
+    ]
   }
 }

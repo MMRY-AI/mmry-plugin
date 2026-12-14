@@ -81,27 +81,33 @@ load '../helpers/test-helper'
 
 @test "hooks.json guard-based hooks use existence check pattern" {
     local hooks_file="$PLUGIN_ROOT/hooks/hooks.json"
-    # Stop, PreCompact, PostToolUse use bash -c with an existence check on the guard, so they stay
-    # quiet when the stable copy isn't installed yet.
+    # Stop, PreCompact, PostToolUse run the installed copy's hook-guard.sh behind an existence check,
+    # so they stay quiet when the stable copy isn't installed yet.
     #
     # This test used to require '|| true' on all three, and that pinned the defect (#34973): stop-check
     # and plan-accepted-check deliver by exiting 2, and '|| true' turned the 2 into 0, so Claude Code
-    # only logged them. Those two now pass 2 through and map any other failure to 0. PreCompact keeps
-    # '|| true' on purpose: exit 2 there blocks compaction and reaches no model. The behaviour is proven
+    # only logged them. Those two now pass 2 through and map any other failure to 0. PreCompact never
+    # blocks on purpose: exit 2 there blocks compaction and reaches no model. The behaviour is proven
     # by running each registration in structural/hooks-registered-delivery.bats; this is the shape.
-    for hook in Stop PreCompact PostToolUse; do
-        local cmd
-        cmd="$(grep -A10 "\"$hook\"" "$hooks_file" | grep '"command"')"
-        [[ "$cmd" == *'bash -c'* ]] || return 1
-        [[ "$cmd" == *'hook-guard.sh'* ]] || return 1
-        [[ "$cmd" == *'[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ]'* ]] || return 1
-        if [[ "$hook" == "PreCompact" ]]; then
-            [[ "$cmd" == *'|| true'* ]] || return 1
-        else
-            [[ "$cmd" != *'|| true'* ]] || { echo "$hook swallows its handler's exit 2: $cmd"; return 1; }
-            [[ "$cmd" == *'-eq 2 ] && exit 2; exit 0'* ]] || { echo "$hook does not pass exit 2 through: $cmd"; return 1; }
-        fi
+    #
+    # #35389: the Claude plugin directory blocks inline programs and paths outside the plugin in a hook
+    # command, so the `bash -c "[ -f ~/.claude/mmry/... ] ..."` programs moved, unchanged in what they
+    # do, into hooks-handlers/installed-hook.sh, registered with plain arguments. The shape is now: the
+    # registration names that file and the handler; the file holds the existence check and the exits.
+    # #35389 R3: the guard it runs is the plugin's own, beside it, told to run the handler beside it.
+    local hook want cmd
+    for hook in Stop:stop-check PreCompact:precompact-check PostToolUse:plan-accepted-check; do
+        want="bash \"\${CLAUDE_PLUGIN_ROOT}/hooks-handlers/installed-hook.sh\" hook-guard.sh ${hook#*:}"
+        cmd="$(jq -r --arg ev "${hook%%:*}" '.hooks[$ev][0].hooks[0].command' "$hooks_file")"
+        [[ "$cmd" == "$want" ]] || { echo "${hook%%:*}: $cmd"; return 1; }
     done
+    local f="$PLUGIN_ROOT/hooks-handlers/installed-hook.sh"
+    grep -qxF 'g="$h/hook-guard.sh"' "$f" || { echo "installed-hook.sh does not name the plugin's own guard"; return 1; }
+    grep -qxF 'bash "$g" "$handler" beside || rc=$?' "$f" || { echo "installed-hook.sh does not run the handler beside the guard"; return 1; }
+    grep -qxF '[ -f "$g" ] || exit 0' "$f" || { echo "installed-hook.sh has no existence check on the guard"; return 1; }
+    grep -qxF '[ "$handler" = "precompact-check" ] && exit 0' "$f" || { echo "PreCompact can block"; return 1; }
+    grep -qxF '[ "$rc" -eq 2 ] && exit 2' "$f" || { echo "exit 2 is not passed through"; return 1; }
+    ! grep -v '^[[:space:]]*#' "$f" | grep -q '|| true' || { echo "installed-hook.sh swallows an exit code with || true"; return 1; }
 }
 
 @test "hooks.json: no hook command carries a cmd.exe operator outside double quotes" {

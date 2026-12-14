@@ -4,6 +4,56 @@ Persistent memory for Claude Code and OpenAI Codex. On Claude Code it loads memo
 
 Claude Code: Windows (Git Bash), macOS and Linux. OpenAI Codex: MMRY has been tested in the Codex command-line tool, in live sessions on Windows and Mac; installation and hooks verified on Linux. MMRY has also been tested in the Codex desktop app on a Mac and on Windows, where MMRY's hooks run: memories load, and saving, searching and retiring memories and formation messages work. On a Mac, Foundation memories are also re-stated on each later turn. On Windows the desktop app works through MMRY's own tools. Trust MMRY's hooks in the Codex CLI review; in our testing, hooks trusted in the Codex CLI review also ran in the desktop app. The desktop app's hook settings page can stay on "Loading hooks..."; that does not stop MMRY working.
 
+## What MMRY AI runs on your computer and what it sends
+
+MMRY AI gives your assistant a memory that lasts between sessions. Your memories are kept in your MMRY AI account on mmryai.com, so the plugin talks to MMRY AI's servers to load and save them. This section lists everything the plugin runs on your computer and everything it sends. Our privacy policy is at https://mmryai.com/privacy.
+
+### What runs on your computer
+
+The plugin is a set of bash scripts. Claude Code runs them from the plugin's folder at these hook events:
+
+- SessionStart: loads your memories, registers the session with MMRY AI, copies the plugin's scripts to the installed copy in ~/.claude/mmry, and runs the update check described below.
+- UserPromptSubmit: gives your Foundation memories to the assistant again from a copy kept on your computer. It refreshes that copy from MMRY AI at most once a day. It does not read or send the prompt you type.
+- Stop: when there is unsaved work, asks the assistant to save what is new.
+- PreCompact: before Claude Code shortens the conversation, asks the assistant to write a short briefing of where the work stands, and fetches the Foundation memories your account sends at that moment.
+- PostToolUse: after you accept a plan, asks the assistant to save a summary of it.
+- PreToolUse, Notification, PermissionRequest, SubagentStart and SubagentStop: used only by Formations, where several sessions work together. Each first checks for a small file in your temp folder and does nothing else when the session is not in a Formation. SessionStart, UserPromptSubmit, PostToolUse and Stop also check for Formation messages, in the same way and only for a session in a Formation.
+
+A few of these scripts read the conversation file on your computer to check something local: whether tools ran, the session title, or which tool is asking permission. None of that text is sent, apart from the session title described below.
+
+The plugin also contains a local tool server, a local MCP server that talks over standard input and output and opens no network port. OpenAI Codex starts it; Claude Code does not.
+
+The update check runs at session start, and when you run /mmry:load-memories, at most once an hour. It reads the latest version number from raw.githubusercontent.com and, when it differs from yours, downloads that release from github.com (served from codeload.github.com) and copies it over the plugin folder and ~/.claude/mmry. These requests carry no account details. It does nothing when the plugin folder is a git checkout, and you can turn it off by setting the MMRY_NO_SELF_UPDATE environment variable.
+
+### What it sends to MMRY AI
+
+Everything below goes to mmryai.com, or to the server named in your MMRY AI settings, over HTTPS by default. Nothing is sent until setup has saved your account key.
+
+- Your account key, with every request, so MMRY AI knows whose memories to use.
+- The session id Claude Code gives the session.
+- The working directory the session runs in, so memories for that folder can load, and with what you save.
+- Your computer's name and which assistant you use (Claude Code or Codex), when a session starts.
+- The memory text you or the assistant choose to save, with its category and labels.
+- Summaries the assistant writes when MMRY AI asks it to save: what was decided or found and, on Claude Code, a briefing before the conversation is shortened and a summary of an accepted plan.
+- The search words you or the assistant use to look up memories or AI database entries.
+- What you put in your AI database: database names, fields and entries.
+- Visibility and sharing choices for your memories.
+- The agent name, when the session runs as a named agent.
+- A task and project number, when the assistant adds one to a save.
+- Feedback you send with /mmry:feedback, with your operating system, shell and bash version.
+- If you use Formations: the Formation objective, the messages and assignments you send to other sessions, progress notes, queued work, close-out summaries, the folders you reserve for your own work and the repository folder name, and the session title shown to the other members. The title is read from the session's own title on your computer unless you give a name.
+- If you are a Formation member: when a permission prompt appears, the tool name, the program name and one action word, never the full command; and which messages you have seen, whether a helper agent is running, and whether the session is working or idle.
+- During setup: a one-time device code while you sign in through your browser, or your email and password if you run setup with those options. Your computer's name is also used as the label for the account key that setup creates.
+- Like any web request, your IP address and the name and version of curl.
+
+The plugin never sends the prompts you type or the raw conversation transcript. What reaches MMRY AI from your conversation is what the assistant writes into a memory, a summary or a message, so you can see it in the assistant's own output.
+
+### Where your account key is kept
+
+Setup saves your account key in ~/.claude/mmry-config.json, in your own user folder. Memories loaded at session start are written to a file in your temp folder so the assistant can read them. On macOS and Linux both files can be read only by your user account; on Windows they have the permissions of your user folder and temp folder. Uninstalling with the plugin's uninstall script removes the key file and ~/.claude/mmry.
+
+How MMRY AI handles your data on its servers is described in our privacy policy: https://mmryai.com/privacy.
+
 ## Which assistant are you using?
 
 This plugin serves two hosts from one codebase, and they are not set up the same way.

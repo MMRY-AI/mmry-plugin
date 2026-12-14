@@ -1,3 +1,7 @@
+---
+description: "Check whether your Foundation directives are actually reaching your assistant right now."
+---
+
 Check whether your Foundation directives are actually reaching your assistant right now.
 
 Usage: `/mmry:foundation-status`

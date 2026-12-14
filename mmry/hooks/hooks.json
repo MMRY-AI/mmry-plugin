@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-formation-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then if [ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ]; then exec bash ~/.claude/mmry/hooks-handlers/hook-guard.sh formation-check; fi; fi; exit 0'",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh\" formation-check",
             "timeout": 15
           }
         ]
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-formation-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then if [ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ]; then exec bash ~/.claude/mmry/hooks-handlers/hook-guard.sh formation-check; fi; fi; exit 0'",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh\" formation-check",
             "asyncRewake": true,
             "rewakeSummary": "MMRY AI: Formation Transmission",
             "timeout": 1800
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-hold-$s\" ]; then m=1; fi; if [ -f \"$d/.mmry-holdstop-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-hold-* \"$d\"/.mmry-holdstop-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" --session-start; fi; exit 0' mmry-hold-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/hold-gate.sh\" --session-start",
             "timeout": 10
           }
         ]
@@ -91,7 +91,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-formation-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then if [ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ]; then exec bash ~/.claude/mmry/hooks-handlers/hook-guard.sh formation-check; fi; fi; exit 0'",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh\" formation-check",
             "timeout": 15
           }
         ]
@@ -102,7 +102,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c \"[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ] || exit 0; bash ~/.claude/mmry/hooks-handlers/hook-guard.sh stop-check; [ \\$? -eq 2 ] && exit 2; exit 0\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/installed-hook.sh\" hook-guard.sh stop-check",
             "timeout": 10
           }
         ]
@@ -111,7 +111,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-formation-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then if [ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ]; then exec bash ~/.claude/mmry/hooks-handlers/hook-guard.sh formation-check; fi; fi; exit 0'",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh\" formation-check",
             "asyncRewake": true,
             "rewakeSummary": "MMRY AI: Formation Transmission",
             "timeout": 1800
@@ -122,7 +122,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-helpers-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-helpers-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" \"$2\"; fi; exit 0' mmry-helper-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-helper.sh\" reconcile",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/helper-gate.sh\" reconcile",
             "timeout": 35
           }
         ]
@@ -131,7 +131,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-holdstop-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-holdstop-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" --stop-report; fi; exit 0' mmry-hold-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/hold-gate.sh\" --stop-report",
             "timeout": 15
           }
         ]
@@ -142,7 +142,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c \"[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ] && bash ~/.claude/mmry/hooks-handlers/hook-guard.sh precompact-check || true\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/installed-hook.sh\" hook-guard.sh precompact-check",
             "timeout": 10
           }
         ]
@@ -193,7 +193,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash -c \"[ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ] || exit 0; bash ~/.claude/mmry/hooks-handlers/hook-guard.sh plan-accepted-check; [ \\$? -eq 2 ] && exit 2; exit 0\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/installed-hook.sh\" hook-guard.sh plan-accepted-check",
             "timeout": 10
           }
         ]
@@ -201,7 +201,7 @@
       {
         "hooks": [
           {
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-formation-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then if [ -f ~/.claude/mmry/hooks-handlers/hook-guard.sh ]; then exec bash ~/.claude/mmry/hooks-handlers/hook-guard.sh formation-check; fi; fi; exit 0'",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-gate.sh\" formation-check",
             "type": "command",
             "timeout": 15
           }
@@ -225,7 +225,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-waiting-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-waiting-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" --answer-hook; fi; exit 0' mmry-waiting-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-waiting.sh\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/waiting-gate.sh\"",
             "timeout": 15
           }
         ]
@@ -234,7 +234,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-helpers-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-helpers-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" \"$2\"; fi; exit 0' mmry-helper-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-helper.sh\" stop",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/helper-gate.sh\" stop",
             "timeout": 35
           }
         ]
@@ -245,7 +245,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-formation-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-formation-*; do case \"${f##*/}\" in .mmry-formation-cs-*) continue ;; .mmry-formation-poll-*) continue ;; .mmry-formation-handover-*) continue ;; .mmry-formation-renewed-*) continue ;; esac; if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" \"$2\"; fi; exit 0' mmry-helper-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-helper.sh\" start",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/helper-gate.sh\" start",
             "timeout": 35
           }
         ]
@@ -267,7 +267,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'd=\"${TMPDIR:-/tmp}\"; s=\"${CLAUDE_CODE_SESSION_ID:-}\"; case \"$s\" in *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) s=\"\" ;; esac; m=\"\"; if [ -n \"$s\" ]; then if [ -f \"$d/.mmry-hold-$s\" ]; then m=1; fi; else for f in \"$d\"/.mmry-hold-*; do if [ -f \"$f\" ]; then m=1; break; fi; done; fi; if [ -n \"$m\" ]; then exec bash \"$1\" --gate; fi; exit 0' mmry-hold-gate \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-hold.sh\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/hold-gate.sh\" --gate",
             "timeout": 60
           }
         ]

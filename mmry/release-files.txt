@@ -1,6 +1,8 @@
-# mmry release files 2.22.0
+# mmry release files 2.23.0
+.claude-plugin/icon.png
 .claude-plugin/plugin.json
 .codex-plugin/plugin.json
+LICENSE
 README.md
 codex-mcp.json
 commands-codex/README.md
@@ -28,6 +30,7 @@ hooks-handlers/formation-assign.sh
 hooks-handlers/formation-check.sh
 hooks-handlers/formation-claim.sh
 hooks-handlers/formation-debrief.sh
+hooks-handlers/formation-gate.sh
 hooks-handlers/formation-helper.sh
 hooks-handlers/formation-hold.sh
 hooks-handlers/formation-idle-limit.sh
@@ -49,7 +52,10 @@ hooks-handlers/formation-waiting.sh
 hooks-handlers/foundation-cut.awk
 hooks-handlers/foundation-directive.sh
 hooks-handlers/foundation-status.sh
+hooks-handlers/helper-gate.sh
+hooks-handlers/hold-gate.sh
 hooks-handlers/hook-guard.sh
+hooks-handlers/installed-hook.sh
 hooks-handlers/lib-codex-key.sh
 hooks-handlers/lib-formation-prompts.sh
 hooks-handlers/lib-formation-roles.sh
@@ -89,6 +95,7 @@ hooks-handlers/submit-feedback.sh
 hooks-handlers/tools-check.sh
 hooks-handlers/userpromptsubmit-foundation.sh
 hooks-handlers/visibility.sh
+hooks-handlers/waiting-gate.sh
 hooks/codex-hooks.json
 hooks/hooks.json
 mcp/mmry-mcp
@@ -123,6 +130,7 @@ tests/fixtures/codex-stop-34678/stop-hook-active.json
 tests/fixtures/codex-stop-34678/subagent-stop.json
 tests/fixtures/formation-render-2.9.1.jq
 tests/fixtures/hold-fake-curl.sh
+tests/fixtures/readme-disclosure-35389.tsv
 tests/fixtures/self-update-2.15.2.sh
 tests/fixtures/session-init-2.15.2.sh
 tests/handlers/agent-name.bats
@@ -278,6 +286,9 @@ tests/structural/codex-tools-first.bats
 tests/structural/codex-windows-commands.bats
 tests/structural/cross-platform.bats
 tests/structural/database-names-check.bats
+tests/structural/directory-hook-commands-35389.bats
+tests/structural/directory-manifest-35389.bats
+tests/structural/directory-readme-35389.bats
 tests/structural/entry-batch-privacy.bats
 tests/structural/entry-surface.bats
 tests/structural/file-integrity.bats

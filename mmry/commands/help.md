@@ -1,3 +1,7 @@
+---
+description: "Show the MMRY AI quick reference."
+---
+
 Output the text below the line verbatim, exactly as written, and nothing else. Do not summarize it, shorten it, add to it or comment on it.
 
 ---

@@ -657,9 +657,14 @@ _permission_request_turn() { # $1 tool_name, $2 turn_id
 @test "X-18 33900 req1 (B2): hooks.json registers SubagentStop to the waiting answer, gated on this session's waiting marker" {
     local cmd
     cmd="$("$(command -v jq)" -r '[.hooks.SubagentStop[]?.hooks[]?.command] | join("\n")' "$PLUGIN_ROOT/hooks/hooks.json")"
-    [[ "$cmd" == *'/hooks-handlers/formation-waiting.sh'* && "$cmd" == *' --answer-hook'* ]] || { echo "registered: [$cmd]"; return 1; }
-    [[ "$cmd" == *'.mmry-waiting-'* ]] || { echo "not gated: [$cmd]"; return 1; }
+    # #35389: the marker gate moved out of the command into hooks-handlers/waiting-gate.sh, which the
+    # registration names. The file holds the marker test and the handoff, checked line for line.
+    local gate="$PLUGIN_ROOT/hooks-handlers/waiting-gate.sh"
+    [[ "$cmd" == *'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/waiting-gate.sh"'* ]] || { echo "registered: [$cmd]"; return 1; }
+    grep -qxF '    exec bash "$h/formation-waiting.sh" --answer-hook' "$gate" || { echo "waiting-gate.sh does not run the waiting answer"; return 1; }
+    grep -qxF '    if [ -f "$d/.mmry-waiting-$s" ]; then m=1; fi' "$gate" || { echo "not gated on this session's waiting marker"; return 1; }
     [[ "$cmd" != *'formation-check'* ]] || { echo "runs the formation poller: [$cmd]"; return 1; }
+    ! grep -q 'formation-check' "$gate" || { echo "the waiting gate runs the formation poller"; return 1; }
 }
 
 @test "X-19 33900 req1 (B2): Claude Code, a subagent's Deny clears through the registered SubagentStop hook, and only for that agent" {
