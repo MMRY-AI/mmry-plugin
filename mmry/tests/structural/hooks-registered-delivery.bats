@@ -33,6 +33,13 @@ setup() {
     REG_TMP="$TEST_TMPDIR/reg-tmp"
     mkdir -p "$REG_HOME/.claude/mmry/hooks-handlers" "$REG_TMP"
     cp "$PLUGIN_ROOT"/hooks-handlers/*.sh "$REG_HOME/.claude/mmry/hooks-handlers/"
+    # #35389 R3: the registrations run the plugin's own guard and handlers from ${CLAUDE_PLUGIN_ROOT}.
+    # A private copy of the plugin's handlers stands in for it, so a test can replace a handler or
+    # remove the guard without touching the checkout.
+    REG_ROOT="$TEST_TMPDIR/reg-plugin"
+    mkdir -p "$REG_ROOT/hooks-handlers"
+    cp "$PLUGIN_ROOT"/hooks-handlers/*.sh "$REG_ROOT/hooks-handlers/"
+    export CLAUDE_PLUGIN_ROOT="$REG_ROOT"
     unset CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID MMRY_HOST MMRY_HOOK_LAUNCH_SECS
 }
 
@@ -104,8 +111,10 @@ _fire() {
 
 # ---- the guard file is missing: quiet, as before -------------------------------------------------
 
-@test "34973 TC4: with hook-guard.sh absent, each registered command exits 0 with no output" {
-    mv "$REG_HOME/.claude/mmry/hooks-handlers/hook-guard.sh" "$REG_HOME/.claude/mmry/hooks-handlers/hook-guard.sh.gone"
+@test "34973 TC4: with hook-guard.sh absent from the plugin, each registered command exits 0 with no output" {
+    # #35389 R3 (lead ruling 2026-12-13): the registrations run the PLUGIN's own guard and handlers, so
+    # the guard is removed from the plugin copy the registrations run, not from ~/.claude/mmry.
+    mv "$REG_ROOT/hooks-handlers/hook-guard.sh" "$REG_ROOT/hooks-handlers/hook-guard.sh.gone"
     local ev h
     for pair in Stop:stop-check PostToolUse:plan-accepted-check PreCompact:precompact-check; do
         ev="${pair%%:*}"; h="${pair#*:}"
@@ -118,7 +127,7 @@ _fire() {
 # ---- an unexpected failure is never turned into a block ------------------------------------------
 
 @test "34973: a delivery handler that fails (exit 1, exit 127, exit 3) does not make its registration exit 2" {
-    local hdir="$REG_HOME/.claude/mmry/hooks-handlers" ev h code
+    local hdir="$REG_ROOT/hooks-handlers" ev h code
     for pair in Stop:stop-check PostToolUse:plan-accepted-check; do
         ev="${pair%%:*}"; h="${pair#*:}"
         for code in 1 127 3; do

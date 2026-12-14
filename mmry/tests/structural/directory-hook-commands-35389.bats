@@ -130,3 +130,51 @@ _refuses() {
 @test "35389 R3 mutation: a shell operator after the script is refused" {
     _refuses 'bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/session-init.sh" || true'
 }
+
+# ---- at run time, nothing outside the plugin is executed (#35389 R3, lead ruling 2026-12-13) -----
+#
+# The tests above hold the COMMANDS to the directory's form. These hold what the commands RUN: the
+# requirement is that every background step uses only files inside the plugin, so no gate script a
+# command names may reach for ~/.claude/mmry (or $HOME, or ~) at run time, and a registration run as
+# Claude Code runs it must never execute anything from there.
+
+# The scripts hooks.json names that exist only to gate another handler (#35389). Each is checked to be
+# registered, so a rename cannot leave this list checking a file nothing runs.
+GATE_SCRIPTS="formation-gate.sh installed-hook.sh hold-gate.sh helper-gate.sh waiting-gate.sh"
+
+@test "35389 R3: no gate script reaches for \$HOME, ~ or .claude/mmry outside its comments" {
+    local f hits all=""
+    for f in $GATE_SCRIPTS; do
+        jq -e --arg f "hooks-handlers/$f" '[.hooks[][]?.hooks[]?.command | select(contains($f))] | length > 0' \
+            "$HOOKS_FILE" > /dev/null || fail "$f is not registered in hooks.json; update GATE_SCRIPTS"
+        [[ -f "$PLUGIN_ROOT/hooks-handlers/$f" ]] || fail "$f is missing from the plugin"
+        # Code lines only: a comment may explain the old path; a code line may not use it.
+        hits="$(grep -nvE '^[[:space:]]*#' "$PLUGIN_ROOT/hooks-handlers/$f" \
+                | grep -E '\$HOME|\$\{HOME|~/|\.claude/mmry' || true)"
+        [[ -z "$hits" ]] || all+="$f: $hits"$'\n'
+    done
+    [[ -z "$all" ]] || fail "a gate script reaches outside the plugin at run time:"$'\n'"$all"
+}
+
+@test "35389 R3: the 8 guard registrations, run as registered, never execute anything from ~/.claude/mmry" {
+    # A private home whose installed copy is a trap: every handler there, the guard included, records
+    # that it ran. The session is in a Formation, so the formation gate goes as far as it can.
+    local th="$BATS_TEST_TMPDIR/trap-home" tt="$BATS_TEST_TMPDIR/trap-tmp" log="$BATS_TEST_TMPDIR/trap.log"
+    local f cmd n=0 ev
+    mkdir -p "$th/.claude/mmry/hooks-handlers" "$tt"
+    for f in "$PLUGIN_ROOT"/hooks-handlers/*.sh; do
+        printf '#!/usr/bin/env bash\necho "%s ran from the installed copy" >> "%s"\nexit 0\n' \
+            "${f##*/}" "$log" > "$th/.claude/mmry/hooks-handlers/${f##*/}"
+    done
+    : > "$tt/.mmry-formation-bats-r3"
+    printf '{"session_id":"bats-r3","hook_event_name":"Stop","stop_hook_active":false}' > "$BATS_TEST_TMPDIR/p.json"
+    while IFS=$'\t' read -r ev cmd; do
+        cmd="${cmd%$'\r'}"
+        n=$((n + 1))
+        HOME="$th" TMPDIR="$tt" CLAUDE_CODE_SESSION_ID=bats-r3 MMRY_HOOK_LAUNCH_SECS=0 \
+            bash -c "$cmd" < "$BATS_TEST_TMPDIR/p.json" > /dev/null 2>&1 || true
+        [[ ! -s "$log" ]] || fail "$ev registration [$cmd] executed the installed copy: $(cat "$log")"
+    done < <(jq -r '.hooks | to_entries[] | .key as $e | .value[] | .hooks[]
+                    | select(.command | test("formation-gate.sh|installed-hook.sh")) | "\($e)\t\(.command)"' "$HOOKS_FILE")
+    [[ "$n" -eq 8 ]] || fail "expected the 8 guard registrations, found $n"
+}
