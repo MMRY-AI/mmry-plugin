@@ -41,7 +41,7 @@ load '../helpers/test-helper'
 @test "hooks.json guard hooks test that the guard exists before running it" {
     local hooks_file="$PLUGIN_ROOT/hooks/hooks.json"
     # Guard-based hooks (Stop, PreCompact, PostToolUse, and the formation-check registrations) check
-    # that the stable copy's hook-guard.sh exists before running it. Until #35389 that check was a
+    # that hook-guard.sh exists before running it (#35389 R3: the plugin's own, no longer the stable copy's). Until #35389 that check was a
     # `bash -c` / `sh -c` program written into the command. The Claude plugin directory refuses inline
     # programs and paths outside the plugin in a hook command, so the programs moved, unchanged, into
     # hooks-handlers/installed-hook.sh and formation-gate.sh, which the registrations name. The
@@ -62,7 +62,7 @@ load '../helpers/test-helper'
     (( n == 8 )) || { echo "expected 8 guard registrations, found $n"; return 1; }
     grep -qxF '[ -f "$g" ] || exit 0' "$PLUGIN_ROOT/hooks-handlers/installed-hook.sh" || {
         echo "installed-hook.sh runs the guard without testing that it exists"; return 1; }
-    grep -qxF '    if [ -f "${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh" ]; then' "$PLUGIN_ROOT/hooks-handlers/formation-gate.sh" || {
+    grep -qxF '    if [ -f "$h/hook-guard.sh" ]; then' "$PLUGIN_ROOT/hooks-handlers/formation-gate.sh" || {
         echo "formation-gate.sh runs the guard without testing that it exists"; return 1; }
 }
 
@@ -90,8 +90,8 @@ load '../helpers/test-helper'
     local gate="$PLUGIN_ROOT/hooks-handlers/formation-gate.sh"
     run grep -c 'formation-check || true' "$gate"
     [ "$output" -eq 0 ]
-    grep -qxF '    if [ -f "${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh" ]; then' "$gate" || { echo "no existence check in the gate"; return 1; }
-    grep -qxF '        exec bash "${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh" formation-check' "$gate" || {
+    grep -qxF '    if [ -f "$h/hook-guard.sh" ]; then' "$gate" || { echo "no existence check in the gate"; return 1; }
+    grep -qxF '        exec bash "$h/hook-guard.sh" formation-check beside' "$gate" || {
         echo "the guard is not exec'd, so its exit code may not survive"; return 1; }
     local fc line n=0
     fc="$(jq -r '.hooks[][]?.hooks[]?.command' "$hooks_file" | tr -d '\r' | grep 'formation-check')"

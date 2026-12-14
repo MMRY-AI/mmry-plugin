@@ -21,13 +21,14 @@
 # skipping the lock and marker files that share the prefix. The scan and the id test are the ones
 # formation-state.sh writes against.
 #
-# WHAT IT RUNS WHEN THE SESSION IS IN A FORMATION: the installed copy's hook-guard.sh, exactly as
-# the inline gate did. ~/.claude/mmry is the copy session-init.sh makes of this plugin's own
-# scripts at every session start (and self-update.sh refreshes). hook-guard.sh there runs
-# formation-check.sh in its own shell, which only works when the guard sits beside the handler
-# (#31976), and is quiet when the copy is missing, as after an uninstall. Running it from here
-# keeps all of that unchanged. The path is the installed copy's, not this folder's, on purpose:
-# see the #35389 handback for why the purpose of the installed copy was kept.
+# WHAT IT RUNS WHEN THE SESSION IS IN A FORMATION: hook-guard.sh from this folder, the plugin's own,
+# which runs the plugin's own formation-check.sh (#35389 R3: every background step uses only files
+# inside the plugin). Until the R3 correction this ran the copy session-init.sh makes in
+# ~/.claude/mmry from this folder, normally the same release. self-update.sh refreshes this folder.
+# "beside" tells the guard to run the handler in its own folder. Because the handler always sits
+# beside the guard, the guard runs formation-check in its own shell (#31976), as it did in the
+# installed copy. With no guard in this folder the hook is quiet and exits 0, as it was with no
+# installed copy.
 #
 # set -euo pipefail, as every handler here carries (file-integrity.bats). It changes nothing: each
 # test sits in an `if` or before `&&`, where a false result never ends the script, every variable
@@ -54,8 +55,10 @@ else
     done
 fi
 if [ -n "$m" ]; then
-    if [ -f "${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh" ]; then
-        exec bash "${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh" formation-check
+    h="${BASH_SOURCE[0]%/*}"
+    [ "$h" = "${BASH_SOURCE[0]}" ] && h="."
+    if [ -f "$h/hook-guard.sh" ]; then
+        exec bash "$h/hook-guard.sh" formation-check beside
     fi
 fi
 exit 0

@@ -125,7 +125,16 @@ _shim_dir() {
 _standins() {
     FAKE_HOME="${BATS_TEST_TMPDIR}/home"
     mkdir -p "${FAKE_HOME}/.claude/mmry/hooks-handlers"
-    printf '#!/usr/bin/env bash\necho "GUARD-REACHED $*"\n' > "${FAKE_HOME}/.claude/mmry/hooks-handlers/hook-guard.sh"
+    # #35389 R3: the Claude Code gate runs the guard beside it, in the plugin folder, never the installed
+    # copy. The stand-in guard sits in a fake Claude plugin root beside the real gate; the installed copy
+    # holds a decoy that says something else, so reaching it can never pass for reaching the guard.
+    printf '#!/usr/bin/env bash\necho "INSTALLED-COPY-REACHED $*"\n' > "${FAKE_HOME}/.claude/mmry/hooks-handlers/hook-guard.sh"
+    FAKE_CROOT="${BATS_TEST_TMPDIR}/claude-root"
+    mkdir -p "${FAKE_CROOT}/hooks-handlers"
+    cp "${HANDLERS}/formation-gate.sh" "${FAKE_CROOT}/hooks-handlers/"
+    printf '#!/usr/bin/env bash\necho "GUARD-REACHED $*"\n' > "${FAKE_CROOT}/hooks-handlers/hook-guard.sh"
+    chmod +x "${FAKE_CROOT}/hooks-handlers/hook-guard.sh"
+    export CLAUDE_PLUGIN_ROOT="$FAKE_CROOT"
     FAKE_ROOT="${BATS_TEST_TMPDIR}/codex-root"
     mkdir -p "${FAKE_ROOT}/hooks-handlers"
     printf '#!/usr/bin/env bash\necho "LAUNCHER-REACHED $*"\n' > "${FAKE_ROOT}/hooks-handlers/codex-hook.sh"
@@ -599,7 +608,7 @@ _deliver() {
     _standins
     local cmd; cmd="$(_command_for "${HOOKS}/hooks.json" UserPromptSubmit)"
     # Claude Code substitutes ${CLAUDE_PLUGIN_ROOT} into the line itself (#35389); cmd would not.
-    cmd="${cmd//\$\{CLAUDE_PLUGIN_ROOT\}/$(cygpath -m "$PLUGIN_ROOT")}"
+    cmd="${cmd//\$\{CLAUDE_PLUGIN_ROOT\}/$(cygpath -m "$FAKE_CROOT")}"
     printf '@echo off\r\n%s\r\n' "$cmd" > "${BATS_TEST_TMPDIR}/line.cmd"
     local w; w="$(cygpath -w "${BATS_TEST_TMPDIR}/line.cmd")"
     run env HOME="$FAKE_HOME" TMPDIR="$TMPDIR" cmd //d //c "$w" < /dev/null

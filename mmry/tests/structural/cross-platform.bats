@@ -94,6 +94,7 @@ load '../helpers/test-helper'
     # command, so the `bash -c "[ -f ~/.claude/mmry/... ] ..."` programs moved, unchanged in what they
     # do, into hooks-handlers/installed-hook.sh, registered with plain arguments. The shape is now: the
     # registration names that file and the handler; the file holds the existence check and the exits.
+    # #35389 R3: the guard it runs is the plugin's own, beside it, told to run the handler beside it.
     local hook want cmd
     for hook in Stop:stop-check PreCompact:precompact-check PostToolUse:plan-accepted-check; do
         want="bash \"\${CLAUDE_PLUGIN_ROOT}/hooks-handlers/installed-hook.sh\" hook-guard.sh ${hook#*:}"
@@ -101,7 +102,8 @@ load '../helpers/test-helper'
         [[ "$cmd" == "$want" ]] || { echo "${hook%%:*}: $cmd"; return 1; }
     done
     local f="$PLUGIN_ROOT/hooks-handlers/installed-hook.sh"
-    grep -qxF 'g="${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh"' "$f" || { echo "installed-hook.sh does not name the installed guard"; return 1; }
+    grep -qxF 'g="$h/hook-guard.sh"' "$f" || { echo "installed-hook.sh does not name the plugin's own guard"; return 1; }
+    grep -qxF 'bash "$g" "$handler" beside || rc=$?' "$f" || { echo "installed-hook.sh does not run the handler beside the guard"; return 1; }
     grep -qxF '[ -f "$g" ] || exit 0' "$f" || { echo "installed-hook.sh has no existence check on the guard"; return 1; }
     grep -qxF '[ "$handler" = "precompact-check" ] && exit 0' "$f" || { echo "PreCompact can block"; return 1; }
     grep -qxF '[ "$rc" -eq 2 ] && exit 2' "$f" || { echo "exit 2 is not passed through"; return 1; }

@@ -10,7 +10,7 @@ MMRY AI gives your assistant a memory that lasts between sessions. Your memories
 
 ### What runs on your computer
 
-The plugin is a set of bash scripts. Claude Code runs them from the plugin's folder, or from the copy the plugin keeps in ~/.claude/mmry, at these hook events:
+The plugin is a set of bash scripts. Claude Code runs them from the plugin's folder at these hook events:
 
 - SessionStart: loads your memories, registers the session with MMRY AI, copies the plugin's scripts to the installed copy in ~/.claude/mmry, and runs the update check described below.
 - UserPromptSubmit: gives your Foundation memories to the assistant again from a copy kept on your computer. It refreshes that copy from MMRY AI at most once a day. It does not read or send the prompt you type.

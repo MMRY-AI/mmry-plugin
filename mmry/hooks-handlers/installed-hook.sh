@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# installed-hook.sh - runs a handler from the installed copy through its guard, for Claude Code's
-# save-reminder hooks (#35389).
+# installed-hook.sh - runs a save-reminder handler through its guard, for Claude Code's hooks
+# (#35389). Both the guard and the handler are the plugin's own, in this folder (#35389 R3); the
+# file keeps its name so the registrations, and every test that finds them, are unchanged.
 #
 # Registered in hooks/hooks.json as:
 #     Stop                       bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/installed-hook.sh" hook-guard.sh stop-check
@@ -16,10 +17,11 @@
 # plugin folder. The command now names only this file, inside the plugin, with plain arguments, and
 # this file does what those programs did:
 #
-#   - The guard and the handlers are the INSTALLED copy in ~/.claude/mmry, which session-init.sh
-#     copies from this plugin at every session start and self-update.sh refreshes. When that copy is
-#     missing (before the first session start, or after the uninstall script removed it) the hook is
-#     quiet and exits 0, as before. hooks-registered-delivery.bats TC4 pins this.
+#   - The guard and the handlers are the PLUGIN's own, beside this file (#35389 R3: every background
+#     step uses only files inside the plugin). Until the R3 correction they were the installed copy
+#     that session-init.sh makes in ~/.claude/mmry from this folder at every session start, normally
+#     the same release; self-update.sh refreshes this folder too. When the guard is missing here the
+#     hook is quiet and exits 0. hooks-registered-delivery.bats TC4 pins this.
 #   - stop-check and plan-accepted-check: exit 2 passes through, so a handler that delivers by exit 2
 #     still reaches the model (#34973); any other result, including a broken handler, is exit 0 and
 #     never becomes a block.
@@ -38,10 +40,12 @@ case "$handler" in
     *) exit 0 ;;
 esac
 
-g="${HOME:-}/.claude/mmry/hooks-handlers/hook-guard.sh"
+h="${BASH_SOURCE[0]%/*}"
+[ "$h" = "${BASH_SOURCE[0]}" ] && h="."
+g="$h/hook-guard.sh"
 [ -f "$g" ] || exit 0
 rc=0
-bash "$g" "$handler" || rc=$?
+bash "$g" "$handler" beside || rc=$?
 [ "$handler" = "precompact-check" ] && exit 0
 [ "$rc" -eq 2 ] && exit 2
 exit 0

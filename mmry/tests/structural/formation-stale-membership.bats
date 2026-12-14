@@ -107,7 +107,15 @@ _shim_dir() {
 _standins() {
     FAKE_HOME="${BATS_TEST_TMPDIR}/home"
     mkdir -p "${FAKE_HOME}/.claude/mmry/hooks-handlers"
-    printf '#!/usr/bin/env bash\necho "GUARD-REACHED $*"\n' > "${FAKE_HOME}/.claude/mmry/hooks-handlers/hook-guard.sh"
+    # #35389 R3: the Claude Code gate runs the guard beside it, in the plugin folder, never the installed
+    # copy. The stand-in guard sits in a fake Claude plugin root beside the real gate; the installed copy
+    # holds a decoy that says something else, so reaching it can never pass for reaching the guard.
+    printf '#!/usr/bin/env bash\necho "INSTALLED-COPY-REACHED $*"\n' > "${FAKE_HOME}/.claude/mmry/hooks-handlers/hook-guard.sh"
+    FAKE_CROOT="${BATS_TEST_TMPDIR}/claude-root"
+    mkdir -p "${FAKE_CROOT}/hooks-handlers"
+    cp "${HANDLERS}/formation-gate.sh" "${FAKE_CROOT}/hooks-handlers/"
+    printf '#!/usr/bin/env bash\necho "GUARD-REACHED $*"\n' > "${FAKE_CROOT}/hooks-handlers/hook-guard.sh"
+    chmod +x "${FAKE_CROOT}/hooks-handlers/hook-guard.sh"
     FAKE_ROOT="${BATS_TEST_TMPDIR}/codex-root"
     mkdir -p "${FAKE_ROOT}/hooks-handlers"
     printf '#!/usr/bin/env bash\necho "LAUNCHER-REACHED $*"\n' > "${FAKE_ROOT}/hooks-handlers/codex-hook.sh"
@@ -126,10 +134,10 @@ _run_counted() {
     : > "$GATE_LOG"
     if [[ -n "$sid" ]]; then
         run env PATH="$(_shim_dir)" HOME="$FAKE_HOME" TMPDIR="$TMPDIR" GATE_LOG="$GATE_LOG" \
-            CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" CLAUDE_CODE_SESSION_ID="$sid" "$REAL_BASH" -c "$cmd" < /dev/null
+            CLAUDE_PLUGIN_ROOT="$FAKE_CROOT" CLAUDE_CODE_SESSION_ID="$sid" "$REAL_BASH" -c "$cmd" < /dev/null
     else
         run env PATH="$(_shim_dir)" HOME="$FAKE_HOME" TMPDIR="$TMPDIR" GATE_LOG="$GATE_LOG" \
-            CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" "$REAL_BASH" -c "$cmd" < /dev/null
+            CLAUDE_PLUGIN_ROOT="$FAKE_CROOT" "$REAL_BASH" -c "$cmd" < /dev/null
     fi
     LAUNCHES="$(grep -c . "$GATE_LOG" || true)"
 }
@@ -990,7 +998,7 @@ _seed_machine() {
     _count() {
         printf '%s\n' "$1" > "${BATS_TEST_TMPDIR}/registered.sh"
         env HOME="$FAKE_HOME" TMPDIR="$TMPDIR" CLAUDE_CODE_SESSION_ID="$2" \
-            CLAUDE_PLUGIN_ROOT="$(cygpath -m "$PLUGIN_ROOT")" \
+            CLAUDE_PLUGIN_ROOT="$(cygpath -m "$FAKE_CROOT")" \
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$counter" \
             -CommandLine "\"${winbash}\" \"${script}\"" < /dev/null | tr -d '\r'
     }
