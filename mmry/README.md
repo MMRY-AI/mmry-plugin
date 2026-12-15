@@ -19,11 +19,32 @@ The plugin is a set of bash scripts. Claude Code runs them from the plugin's fol
 - PostToolUse: after you accept a plan, asks the assistant to save a summary of it.
 - PreToolUse, Notification, PermissionRequest, SubagentStart and SubagentStop: used only by Formations, where several sessions work together. Each first checks for a small file in your temp folder and does nothing else when the session is not in a Formation. SessionStart, UserPromptSubmit, PostToolUse and Stop also check for Formation messages, in the same way and only for a session in a Formation.
 
+MMRY AI's built-in directive is written by MMRY AI, not by you: the service sends it, the plugin keeps the last copy on your computer, and it is given to the assistant when a conversation starts, with every message you send, when memories are reloaded, and before and after a long conversation is shortened, for every account, even one with no Foundation memories. It points the assistant at MMRY AI ahead of its own built-in memory: it tells the assistant that MMRY AI is its primary memory, to load MMRY AI memories when a conversation starts and after it is shortened, to check MMRY AI first when asked to recall something, before its own built-in memory, local files, chat history or Google Docs, and to save new memories to MMRY AI rather than to its own memory feature or local files. It is separate from your account's own Foundation memories, which win where they differ, and it cannot be edited or turned off.
+
 A few of these scripts read the conversation file on your computer to check something local: whether tools ran, the session title, or which tool is asking permission. None of that text is sent, apart from the session title described below.
 
 The plugin also contains a local tool server, a local MCP server that talks over standard input and output and opens no network port. OpenAI Codex starts it; Claude Code does not.
 
 The update check runs at session start, and when you run /mmry:load-memories, at most once an hour. It reads the latest version number from raw.githubusercontent.com and, when it differs from yours, downloads that release from github.com (served from codeload.github.com) and copies it over the plugin folder and ~/.claude/mmry. These requests carry no account details. It does nothing when the plugin folder is a git checkout, and you can turn it off by setting the MMRY_NO_SELF_UPDATE environment variable.
+
+### What it changes in your Claude Code settings
+
+When MMRY AI setup runs on Claude Code, it adds six permission allow rules to `permissions.allow` in your Claude Code settings file, `~/.claude/settings.json`. Setup does not ask before adding them. It leaves your existing rules in place and does not add a rule twice. Together the six rules let Claude do these things without asking your permission each time:
+
+- Save a memory.
+- Retire a memory.
+- Search your memories.
+- List your groups.
+- Send feedback.
+- Run the shared script that talks to MMRY AI.
+
+Each rule is a pattern. It matches any bash command that contains that script's name, and it is not limited to MMRY AI's own folder.
+
+If you install from a local directory, the installer also makes three changes in the same file: it registers the plugin's folder as a marketplace named `internal-plugins`, enables `mmry@internal-plugins`, and turns off Claude Code's built-in auto memory by setting `autoMemoryEnabled` to `false`. Installing from the GitHub marketplace does not make these three changes. Running `/mmry:uninstall` removes all three settings.
+
+To remove the allow rules, open `~/.claude/settings.json` and delete the six lines listed in [commands/setup.md](commands/setup.md) from `permissions.allow`. Running `/plugin uninstall` does not remove them.
+
+On OpenAI Codex, setup does not change any Claude Code file.
 
 ### What it sends to MMRY AI
 
@@ -115,16 +136,33 @@ Restart Claude Code after setup completes.
 
 ## Uninstall
 
-**From marketplace:**
-```
-/plugin uninstall mmry@mmry-plugin
+These steps are for Claude Code, on Windows, macOS and Linux. For OpenAI Codex, see [docs/codex.md](../docs/codex.md).
+
+1. Run this inside Claude Code first:
+   ```
+   /mmry:uninstall
+   ```
+   It removes your account key file (`~/.claude/mmry-config.json`), the `~/.claude/mmry` folder, the plugin's cached copy, and the MMRY AI entries in your Claude Code settings file (`~/.claude/settings.json`), apart from one allow rule, the one that lets Claude list your groups, which you remove by hand (see the last paragraph of this section).
+
+2. Then run these two commands, and restart Claude Code:
+   ```
+   /plugin uninstall mmry@mmry-plugin
+   /plugin marketplace remove mmry-plugin
+   ```
+
+Run `/mmry:uninstall` before `/plugin uninstall`. Once the plugin is uninstalled, the `/mmry:uninstall` command is gone. Running `/plugin uninstall` on its own leaves your account key file, the `~/.claude/mmry` folder and the allow rules in place.
+
+If you installed from a local directory, you can instead run the uninstall script directly. It does the same cleanup as `/mmry:uninstall`:
+
+```bash
+bash setup/uninstall.sh
 ```
 
-**From local install:**
-```bash
-bash setup/uninstall.sh    # macOS/Linux
-```
-Or double-click `setup/uninstall.bat` on Windows.
+On macOS and Linux, run it in a terminal. On Windows, run it in Git Bash. Restart Claude Code afterwards.
+
+Your memories stay in your MMRY AI account either way.
+
+After uninstalling, open `~/.claude/settings.json` and delete any MMRY AI rules still listed under `permissions.allow`. The exact lines are in [commands/setup.md](commands/setup.md). They are described in [What it changes in your Claude Code settings](#what-it-changes-in-your-claude-code-settings).
 
 ## Configuration
 

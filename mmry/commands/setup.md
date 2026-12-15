@@ -19,3 +19,20 @@ If the browser does not open, the script prints a URL the user can copy and past
 After setup completes, tell the user: "You're all set. Restart Claude Code and your memories will start loading automatically. Type /mmry:help anytime for a quick reference."
 
 If the user does not have an account yet, direct them to https://mmryai.com to sign up first, then run setup again.
+
+## Reference: the permission rules setup adds
+
+This section is for people reading this file. Setup adds these rules itself, so there is nothing to run, add or say about them during setup. If a customer asks about them, you may answer from this section.
+
+Setup adds these six lines to `permissions.allow` in `~/.claude/settings.json`:
+
+```text
+Bash(*save-memory.sh*)
+Bash(*deactivate-memory.sh*)
+Bash(*search-memories.sh*)
+Bash(*list-groups.sh*)
+Bash(*submit-feedback.sh*)
+Bash(*mmry-client.sh*)
+```
+
+To remove them by hand, open `~/.claude/settings.json` and delete these six lines from `permissions.allow`.
