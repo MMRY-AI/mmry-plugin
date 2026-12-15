@@ -33,18 +33,102 @@ _require_git() {
 # The bytes a customer receives
 # ---------------------------------------------------------------------------------------------
 
-@test "eol: every Windows script resolves to eol=crlf, so one commit is one file everywhere" {
+# #35389: the Claude plugin directory refuses a plugin when a .gitattributes rule sets line endings
+# any way other than eol=lf, because an installed file could then differ from the validated one. So
+# the Windows scripts are no longer converted on checkout: their CRLF bytes are what git stores.
+
+# Counts the lines on stdin that end CRLF. Not `grep -c $'\r$'`: in Git Bash a carriage return in a
+# command substitution is dropped from the pattern, so that grep counts every line, LF or CRLF.
+_crlf_lines() {
+    LC_ALL=C tr -d 'R' | LC_ALL=C tr '\r' 'R' | LC_ALL=C grep -c 'R$' || true
+}
+
+_windows_scripts() {
+    git -C "$REPO_ROOT" ls-files ':(icase)*.cmd' ':(icase)*.bat' ':(icase)*.ps1'
+}
+
+@test "eol: every Windows script is stored in CRLF bytes and git never converts it" {
     _require_git
-    local f attr missing=""
+    local f attr total crlf count=0 wrong=""
     while IFS= read -r f; do
         [[ -n "$f" ]] || continue
-        attr="$(git -C "$REPO_ROOT" check-attr eol -- "$f" | sed 's/.*: //')"
-        [[ "$attr" == "crlf" ]] || missing="${missing} ${f}(${attr})"
-    done < <(git -C "$REPO_ROOT" ls-files '*.cmd' '*.bat' '*.ps1')
-    [[ -z "$missing" ]] || {
-        echo "these Windows scripts are not pinned to CRLF:${missing}"
-        return 1
-    }
+        count=$((count + 1))
+        # The stored blob, not the working tree: a checkout conversion must not be able to hide it.
+        total="$(git -C "$REPO_ROOT" cat-file blob ":$f" | wc -l | tr -d '[:space:]')"
+        crlf="$(git -C "$REPO_ROOT" cat-file blob ":$f" | _crlf_lines)"
+        [[ "$total" -gt 0 && "$total" == "$crlf" ]] || wrong="${wrong}
+  ${f}: ${crlf} of ${total} stored lines end CRLF"
+        attr="$(git -C "$REPO_ROOT" check-attr text -- "$f" | sed 's/.*: //')"
+        [[ "$attr" == "unset" ]] || wrong="${wrong}
+  ${f}: the text attribute is ${attr}, not unset (-text)"
+    done < <(_windows_scripts)
+    # An empty list would make the loop above pass without checking anything.
+    [[ "$count" -ge 8 ]] || { echo "only $count Windows scripts found"; return 1; }
+    [[ -z "$wrong" ]] || { echo "Windows scripts with the wrong bytes or rule:${wrong}"; return 1; }
+}
+
+@test "eol: every .sh file is stored in LF bytes" {
+    _require_git
+    local info f count=0 wrong=""
+    while IFS=$'\t' read -r info f; do
+        [[ -n "$f" ]] || continue
+        count=$((count + 1))
+        case "$info" in
+            i/lf*|i/none*) ;;
+            # git calls a script holding control bytes binary and says nothing about its endings.
+            i/-text*)
+                [[ "$(git -C "$REPO_ROOT" cat-file blob ":$f" | _crlf_lines)" == "0" ]] || wrong="${wrong} ${f}" ;;
+            *) wrong="${wrong} ${f}" ;;
+        esac
+    done < <(git -C "$REPO_ROOT" ls-files --eol '*.sh')
+    [[ "$count" -gt 0 ]] || { echo "no .sh files found"; return 1; }
+    [[ -z "$wrong" ]] || { echo "these .sh files are stored with CRLF:${wrong}"; return 1; }
+}
+
+# Prints each rule on stdin that the plugin directory refuses: one that sets text, eol or crlf
+# without eol=lf on its own line. -text and binary switch conversion off, so they are allowed.
+_refused_eol_rules() {
+    awk '
+        { sub(/\r$/, "") }
+        /^[ \t]*(#|$)/ { next }
+        {
+            sets = 0; lf = 0; other = 0
+            for (i = 2; i <= NF; i++) {
+                if ($i == "eol=lf") lf = 1
+                else if ($i ~ /^eol(=|$)/) other = 1
+                else if ($i ~ /^(text|crlf)(=|$)/) sets = 1
+            }
+            if (other || (sets && !lf)) print
+        }'
+}
+
+@test "eol: the CRLF counter tells LF from CRLF" {
+    [ "$(printf 'R\nb\n' | _crlf_lines)" = "0" ]
+    [ "$(printf 'a\r\nb\nc\rd\n' | _crlf_lines)" = "1" ]
+}
+
+@test "eol: the rule check refuses what the plugin directory refuses, and only that" {
+    local bad good
+    bad=$'* text=auto\n*.txt text\n*.cmd text eol=crlf\n*.bat eol=crlf\n*.a crlf\n*.b crlf=input\n*.c eol=lf eol=crlf'
+    good=$'# *.cmd text eol=crlf\n\n*.sh text eol=lf\n*.md eol=lf\n*.bat -text\njq.exe binary\n*.d diff=text'
+    [ "$(printf '%s\n' "$bad" | _refused_eol_rules)" = "$bad" ]
+    [ -z "$(printf '%s\n' "$good" | _refused_eol_rules)" ]
+}
+
+@test "eol: no .gitattributes rule that applies to the plugin sets line endings other than eol=lf" {
+    _require_git
+    local f refused wrong="" count=0
+    # The repository root's file applies to mmry/ as well as any file inside it.
+    while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        count=$((count + 1))
+        refused="$(_refused_eol_rules < "$REPO_ROOT/$f")"
+        [[ -z "$refused" ]] || wrong="${wrong}
+${f}:
+${refused}"
+    done < <(git -C "$REPO_ROOT" ls-files '.gitattributes' 'mmry/.gitattributes' 'mmry/**/.gitattributes')
+    [[ "$count" -ge 2 ]] || { echo "only $count .gitattributes files found"; return 1; }
+    [[ -z "$wrong" ]] || { echo "the plugin directory refuses these rules:${wrong}"; return 1; }
 }
 
 @test "eol: every shell script and test file resolves to eol=lf, which is what the shebang needs" {
@@ -79,7 +163,7 @@ _require_git() {
     # of every hook. Every line must end CRLF in the file as it sits in this tree.
     local total crlf
     total="$(wc -l < "$f" | tr -d '[:space:]')"
-    crlf="$(grep -c $'\r$' "$f" || true)"
+    crlf="$(_crlf_lines < "$f")"
     [[ "$total" -gt 0 && "$total" == "$crlf" ]] || { echo "$crlf of $total lines end CRLF"; return 1; }
 }
 
