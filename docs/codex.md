@@ -46,10 +46,12 @@ remove and re-add the plugin to see the review again.
 (`${CODEX_HOME:-$HOME/.codex}/config.toml`). Codex records each trusted hook there as a table named
 `[hooks.state."mmry@mmry-plugin:hooks/codex-hooks.json:..."]` holding a `trusted_hash`. If there are
 none for `mmry@mmry-plugin`, the hooks are not trusted yet. Codex writes these itself; do not edit them.
+After an update, these entries stay in place while Codex waits for your review, so they do not show
+that the review is done. Restart the Codex CLI and see whether it asks for one.
 
-**After an update.** Codex trusts a hook as it was registered when you trusted it. If an MMRY update
-changes how a hook is registered, Codex treats that hook as changed and does not run it until you
-trust it again, the same way as the first time.
+**After an update.** Codex asks you to review MMRY's hooks again after each MMRY update, even when
+no hook has changed. Restart the Codex CLI and choose **Trust all and continue**, the same way as
+the first time. MMRY's hooks do not work until you do, so your memories do not load.
 
 If your organisation has set `allow_managed_hooks_only = true` in its Codex requirements policy,
 MMRY's hooks cannot be installed at all. Ask your administrator.
@@ -299,7 +301,7 @@ separate credentials and separate directories on purpose.
 
 | Symptom | First thing to check |
 |---|---|
-| No memories at session start | MMRY's hooks are probably not trusted, or changed in an update and need trusting again. Check `config.toml` as described in step 2, then trust them in the review the Codex CLI shows on start. In our testing, hooks trusted in the Codex CLI review also ran in the desktop app. |
+| No memories at session start | MMRY's hooks are probably not trusted yet, or an update is waiting for your review. Restart the Codex CLI and choose **Trust all and continue** in the hook review. If no review appears, see step 2. In our testing, hooks trusted in the Codex CLI review also ran in the desktop app. |
 | The desktop app's hook settings for MMRY AI stay on "Loading hooks..." or show "No hooks found" | That page can do this while MMRY's hooks are running; it does not stop MMRY working. Start a new conversation: if your memories load, the hooks are trusted and running. If they do not, trust MMRY's hooks in the review the Codex CLI shows on start. |
 | In the desktop app on Windows, an MMRY script fails with exit code -1073741502 or 0xC0000142 | MMRY's scripts do not start inside the desktop app's sandbox on Windows. Ask your assistant to use MMRY's own tools instead; for anything that still runs as a script, use the Codex CLI. |
 | Setup says "could not reach MMRY AI" | Run it yourself in a terminal, not through the assistant: an assistant's sandbox may have no network access. If it fails in a terminal too, check that this machine can open mmryai.com. |

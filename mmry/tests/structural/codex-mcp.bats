@@ -81,7 +81,8 @@ setup() {
 
 @test "codex mcp: the launcher's checkout line endings are pinned in .gitattributes" {
     [ "$(git -C "$REPO_ROOT" check-attr eol -- mmry/mcp/mmry-mcp | awk '{print $NF}')" = "lf" ]
-    [ "$(git -C "$REPO_ROOT" check-attr eol -- mmry/mcp/mmry-mcp.cmd | awk '{print $NF}')" = "crlf" ]
+    # The .cmd is stored CRLF and never converted (#35389); codex-docs-and-eol.bats checks the bytes.
+    [ "$(git -C "$REPO_ROOT" check-attr text -- mmry/mcp/mmry-mcp.cmd | awk '{print $NF}')" = "unset" ]
 }
 
 @test "codex mcp: the launcher, run as Codex runs it, answers MCP on stdout" {
