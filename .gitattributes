@@ -18,18 +18,24 @@
 # this is belt and braces rather than the only defence.
 *.md text eol=lf
 
-# And the Windows scripts are the mirror image. cmd.exe and PowerShell are CRLF runtimes, and
-# nothing here pinned them, so what a customer received depended on the core.autocrlf setting of
-# whoever last checked the file out - LF with autocrlf=false, CRLF with autocrlf=true. Two
-# different files from one commit.
+# And the Windows scripts are the mirror image. cmd.exe and PowerShell are CRLF runtimes, so these
+# files are STORED with CRLF bytes and -text tells git never to convert them, in either direction.
+# Every checkout gives the same file, whatever core.autocrlf says.
+#
+# Do not change these to "text eol=crlf", which is what they were until #35389. That stores LF and
+# converts on checkout, and the Claude plugin directory refuses it: an installed file could differ
+# from the one that was validated. It accepts eol=lf, or -text as here.
+#
+# The cost of -text is that git no longer repairs a file saved with LF, so an editor that does that
+# changes what customers receive. tests/structural/codex-docs-and-eol.bats fails when it happens.
 #
 # This matters more since #31245 than it did before: codex-hook.cmd is on the hot path of EVERY
 # MMRY hook on Windows Codex - all six registrations start through it - where the other Windows
 # scripts run once, at install time. cmd.exe's handling of LF-only input is not something to leave
 # to chance in a file that runs after every tool call.
-*.cmd text eol=crlf
-*.bat text eol=crlf
-*.ps1 text eol=crlf
+*.cmd -text
+*.bat -text
+*.ps1 -text
 
 # The cut program the per-prompt hook runs for non-ASCII sets (#31411). A CRLF checkout on
 # Windows would hand awk a carriage return at the end of every line of its program.
