@@ -20,7 +20,7 @@ setup() {
 _requests() { sed -E 's/\?.*//' "$STUB/log"; }
 _body() { grep -F "$1 $2 " "$STUB/bodies" | tail -1 | sed -E 's/^[^ ]+ [^ ]+ //'; }
 _says() { local t="$1"; shift; local want; printf -v want "$t" "$@"; [[ "$output" == *"$want"* ]] || { echo "wanted: $want"; echo "got: $output"; return 1; }; }
-_no_record() { [ ! -e "${TMPDIR}/.mmry-formation-${SID}" ]; }
+_no_membership_file() { [ ! -e "${TMPDIR}/.mmry-formation-${SID}" ]; }
 _started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no teamCreated)
     cf_reply POST /api/formations 201 "{\"id\":160,\"formationType\":\"Coordination\",\"seatedTeam\":{\"seatId\":$2,\"teamFormationId\":$1,\"teamName\":\"MMRY 1.42\"}}"
 }
@@ -46,7 +46,7 @@ _started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no te
 # then starts the Coordination Formation from it. MMRY AI never makes a Team for a session in no Formation.
 @test "32010 start: a session in no Formation is refused with row 52 before anything is sent, and nothing is written" {
     bash "${HANDLERS}/formation-state.sh" clear "$SID"
-    _no_record
+    _no_membership_file
     _started 170 41 false
     local a
     for a in "--coordination|January launch" "January launch|--coordination" "--coordination|January launch|--team-name|Plugin team"; do
@@ -57,7 +57,7 @@ _started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no te
         local want; printf -v want "$MMRY_CF_START_NO_TEAM" '/mmry:formation start "what the formation is for"'
         [ "$output" = "$want" ] || { echo "[$a] $output"; return 1; }
         [ -z "$(_requests)" ] || { echo "[$a] sent:"; _requests; return 1; }
-        _no_record || { echo "[$a] a record was written"; return 1; }
+        _no_membership_file || { echo "[$a] a record was written"; return 1; }
         [ -z "$(cf_position)" ] || { echo "[$a] a position was written"; return 1; }
     done
 }
@@ -210,7 +210,7 @@ _started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no te
         cf_run seat "$a"
         [ "$status" -eq 1 ]
         [ "$output" = "$sentence" ] || { echo "[$a] $output"; return 1; }
-        _no_record || { echo "[$a] the membership was kept"; return 1; }
+        _no_membership_file || { echo "[$a] the membership was kept"; return 1; }
         [ "$(cf_calls)" = "1" ] || { _requests; return 1; }
     done
 }
@@ -219,7 +219,7 @@ _started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no te
 
 @test "32010 unseat: the Team's own seat is released, and the session stays in its Team" {
     printf '%s\n' "160 2026-12-16T09:00:00 1001" > "${TMPDIR}/.mmry-table-${SID}"
-    cf_team_record Lead 160 31
+    cf_team_answer Lead 160 31
     cf_reply DELETE "$C/seats/31" 200 "$(jq -c '.leftDate = "2026-12-16T10:00:00" | .isLive = false' <<< "$SEATED")"
     cf_run seat --release
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
@@ -231,14 +231,14 @@ _started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no te
 
 @test "32010 unseat: with no seat, as a Wingman, or refused, nothing is changed and the position is kept" {
     printf '%s\n' "160 2026-12-16T09:00:00 1001" > "${TMPDIR}/.mmry-table-${SID}"
-    cf_team_record Lead
+    cf_team_answer Lead
     cf_run seat --release
     [ "$status" -eq 1 ]; _says "$MMRY_CF_NO_SEAT" "/mmry:formation seat <id>" '/mmry:formation start "what it is for" --coordination'
-    : > "$STUB/replies"; cf_team_record Wingman 160 31
+    : > "$STUB/replies"; cf_team_answer Wingman 160 31
     cf_run seat --release
     [ "$status" -eq 1 ]; [ "$output" = "$MMRY_CF_NOT_LEAD" ] || { echo "$output"; return 1; }
     ! grep -q '^DELETE' "$STUB/log" || { _requests; return 1; }
-    : > "$STUB/replies"; cf_team_record Lead 160 31
+    : > "$STUB/replies"; cf_team_answer Lead 160 31
     cf_reply DELETE "$C/seats/31" 409 '{"error":"That seat has already ended.","code":"seat_ended"}'
     cf_run seat --release
     [ "$status" -eq 1 ]; [ "$output" = "That seat has already ended." ] || { echo "$output"; return 1; }
@@ -253,7 +253,7 @@ _started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no te
     cf_run join 160
     [ "$status" -eq 1 ]
     [ "$output" = "Formation 160 is a Coordination Formation. A Team takes a seat in it; sessions do not join." ] || { echo "$output"; return 1; }
-    _no_record
+    _no_membership_file
 }
 
 # ---- The gate (TEST CASE 5) -----------------------------------------------------------------------

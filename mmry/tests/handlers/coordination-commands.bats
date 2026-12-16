@@ -9,7 +9,7 @@ load '../helpers/coordination-stub'
 
 setup() {
     cf_setup
-    cf_team_record Lead 160 31
+    cf_team_answer Lead 160 31
     # The wording file switches on nounset and pipefail; those two go back off. errexit stays ON: bats
     # fails a test only through it, so without it no line of a test below could ever fail.
     source "${HANDLERS}/lib-wording-32010.sh"; set +u +o pipefail
@@ -82,7 +82,7 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     [ "$status" -eq 1 ]
     [[ "$output" != "Sent"* ]] || { echo "$output"; return 1; }
     : > "$STUB/replies"
-    cf_team_record Lead 160 31
+    cf_team_answer Lead 160 31
     cf_reply POST "$C/transmissions" 502 '<html>'
     cf_run say "hello" --coordination
     [ "$status" -eq 1 ]
@@ -116,7 +116,7 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     _says "$MMRY_CF_ASSIGNED" 32 " (Portal team)" 160 "Build the page"
     [[ "$output" != *"$MMRY_CF_ASSIGNED_TOLD"* ]] || { echo "$output"; return 1; }
     # Nor when what it held before could not be read.
-    : > "$STUB/replies"; cf_team_record Lead 160 31
+    : > "$STUB/replies"; cf_team_answer Lead 160 31
     cf_reply PUT "$C/seats/32" 200 "$SEAT32"
     cf_run assign 32 "Build the page" --coordination
     [ "$status" -eq 0 ]
@@ -218,7 +218,7 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     [ "$status" -eq 1 ]; _says "$MMRY_CF_CLAIM_ID" "/mmry:formation claim --list --coordination"
     _no_team_write
 
-    : > "$STUB/replies"; cf_team_record Lead 160 31
+    : > "$STUB/replies"; cf_team_answer Lead 160 31
     cf_reply GET "$C/claims" 200 '[]'
     cf_run claim --list --coordination
     _says "$MMRY_CF_CLAIMS_NONE" 160
@@ -264,12 +264,12 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
 
     # The creator with no display name has its own sentence; with no createdBy at all, nothing is said.
     local nameless; nameless="$(jq -c '.formation.createdBy = {"displayName":null}' <<< "$(cat "$(tail -1 "$STUB/replies" | cut -f4)")")"
-    : > "$STUB/replies"; cf_team_record Lead 160 31
+    : > "$STUB/replies"; cf_team_answer Lead 160 31
     cf_reply GET "$C" 200 "$nameless"
     cf_run roster --coordination
     [[ "$output" == *$'\n'"Started by a person with no display name, who can see this roster and close out the Coordination Formation even when their Team has no seat in it."$'\n'* ]] || { echo "$output"; return 1; }
     [[ "$output" != *"@"* ]] || { echo "$output"; return 1; }
-    : > "$STUB/replies"; cf_team_record Lead 160 31
+    : > "$STUB/replies"; cf_team_answer Lead 160 31
     cf_reply GET "$C" 200 "$(jq -c 'del(.formation.createdBy)' <<< "$nameless")"
     cf_run roster --coordination
     [[ "$output" != *"Started by"* && "$output" != *"@"* ]] || { echo "$output"; return 1; }
@@ -305,7 +305,7 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     cf_reply POST "$C/debrief" 409 '{"error":"That formation is not active."}'
     cf_run debrief "Everything we set out to do was done." --coordination
     [ "$status" -eq 1 ]; _says "$MMRY_CF_DEBRIEF_CLOSED" 160
-    : > "$STUB/replies"; cf_team_record Lead 160 31
+    : > "$STUB/replies"; cf_team_answer Lead 160 31
     cf_reply POST "$C/debrief" 403 '{"error":"Only a seated lead may close it out.","code":"x"}'
     cf_run debrief "Everything we set out to do was done." --coordination
     [ "$status" -eq 1 ]; [ "$output" = "Only a seated lead may close it out." ] || { echo "$output"; return 1; }
@@ -331,13 +331,13 @@ _each_flagged() {
 }
 
 @test "32010 unresolved: the Team holds no seat, and no command sends anything" {
-    : > "$STUB/replies"; cf_team_record Lead
+    : > "$STUB/replies"; cf_team_answer Lead
     local want; printf -v want "$MMRY_CF_NO_SEAT" "/mmry:formation seat <id>" '/mmry:formation start "what it is for" --coordination'
     _each_flagged "$want"
 }
 
 @test "32010 unresolved: a Wingman is told only a lead takes part there, and no command sends anything" {
-    : > "$STUB/replies"; cf_team_record Wingman 160 31
+    : > "$STUB/replies"; cf_team_answer Wingman 160 31
     _each_flagged "$MMRY_CF_NOT_LEAD"
 }
 

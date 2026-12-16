@@ -203,13 +203,13 @@ _mmry_cf_report() {
     _mmry_cf_open
     if ! mmry_get_formation_close_out "$MMRY_CF_ID" "$session_id"; then mmry_cf_refusal; exit 1; fi
     # The service's own rendering, as formation-report.sh prints it.
-    record="$(_mmry_cf_record '.record')"
+    record="$(_mmry_cf_text_block '.record')"
     if [[ -z "$record" ]]; then mmry_cf_say "$MMRY_CF_NOT_CONFIRMED" "${MMRY_HTTP_CODE:-000}"; exit 1; fi
     printf '%s\n' "$record"
 }
 
 # A record of several lines that members typed into, safe for a terminal.
-_mmry_cf_record() {
+_mmry_cf_text_block() {
     printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}(${1} // empty) | mmry_text_clean" 2>/dev/null | tr -d '\r' || true
 }
 
@@ -281,7 +281,7 @@ _mmry_cf_debrief() {
     source "${HANDLER_DIR}/formation-state.sh"
     mmry_formation_table_clear "$session_id"
     if [[ "$ok" -eq 0 ]]; then mmry_cf_say "$MMRY_CF_DEBRIEF_CLOSED" "$MMRY_CF_ID"; exit 1; fi
-    record="$(_mmry_cf_record '.closeOut.record')"
+    record="$(_mmry_cf_text_block '.closeOut.record')"
     [[ -z "$record" ]] || printf '%s\n\n' "$record"
     mmry_cf_say "$MMRY_CF_DEBRIEFED" "$MMRY_CF_ID"
 }
