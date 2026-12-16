@@ -266,6 +266,13 @@ memory.
   [3. A message will not wake an idle session](#3-a-message-will-not-wake-an-idle-session)).
   Listing the formations on your account and claiming an area of the work have not been tested
   from Codex yet, so this page does not list them.
+<!-- PLACEHOLDER-32011: the bullet below is a draft (wording-32011-draft.md, W30) until cmo-mmry approves it, and it stays out of a release until the Codex proofs P9 and P10 pass. -->
+- **Coordination Formations work in plain words.** If you lead a Team from Codex, ask your
+  assistant to start a Coordination Formation, to seat your Team in one by its id, or to take your
+  Team out. Anything you ask acts on your own Team unless you name the coordination, for example
+  "tell the coordination we need Integration tomorrow". Every message you receive says which
+  Formation it came from. Start your own Formation first: only a Team's lead can start a
+  Coordination Formation or take a seat in one.
 - **Memory types are the same.** Nothing about how your memories are kept differs by platform.
 
 ---

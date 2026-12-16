@@ -45,8 +45,8 @@ add sid-guard-lead "the lead's tools run with no conversation id" "$SERVER" "$S_
 add no-sh-quote "arguments reach the handler unquoted" "$SERVER" "$S_MCP" \
     'MMRY_ARGV=(\($argv | @sh))' 'MMRY_ARGV=(\($argv | join(" ")))'
 add debrief-not-destructive "closing out is annotated as harmless, so Codex never asks" "$SERVER" "$S_MCP" \
-    '"title": "Close out the coordination group", "readOnlyHint": false, "destructiveHint": true' \
-    '"title": "Close out the coordination group", "readOnlyHint": false, "destructiveHint": false'
+    '"title": "Close out your Formation", "readOnlyHint": false, "destructiveHint": true' \
+    '"title": "Close out your Formation", "readOnlyHint": false, "destructiveHint": false'
 add report-not-readonly "reading the record is annotated as a change" "$SERVER" "$S_MCP" \
     '"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },

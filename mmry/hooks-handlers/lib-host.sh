@@ -591,7 +591,7 @@ mmry_host_script_ref() {
     fi
 }
 
-# THE COORDINATION-GROUP INSTRUCTION A CUSTOMER CAN ACTUALLY FOLLOW (#31245 QA round 5).
+# THE FORMATION INSTRUCTION A CUSTOMER CAN ACTUALLY FOLLOW (#31245 QA round 5).
 #
 # WHY THIS EXISTS. Four handlers that are ALREADY on the Codex surface - say, roster, start and
 # join - print remedies naming "/mmry:formation ...". Codex gives plugins no typed slash commands

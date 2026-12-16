@@ -132,6 +132,19 @@ _mcp_tool_text() {
 
 # ---------------------------------------------------------------------------------------------
 # THE TOOLS. Names, descriptions, input schemas and annotations, as tools/list returns them.
+#
+# A COORDINATION FORMATION ON CODEX (#32011, DD-236 in MMRY-AI/mmry). A Codex customer has no typed
+# commands, so "tell the coordination" or "seat my team" is turned into a call here by the model, from
+# these titles and descriptions and the Codex skill. Eight tools take an optional coordination boolean
+# (start, say, assign, progress, roster, status, report, debrief); without it, or with false, every
+# call acts on the conversation's own Team exactly as before. formation_seat and formation_unseat give
+# the Team a seat at a Coordination Formation, or give it up, through formation-seat.sh (#32010).
+# The titles said "coordination group" until #32011. That was never a product name, and it collided with
+# the Coordination Formation: a model asked to "tell the coordination" matched every one of them.
+#
+# PLACEHOLDER-32011: every title and description added or changed by #32011 below, the instructions
+# and the refusals in MMRY_MCP_ARGV_JQ are DRAFTS (plans/MMRY/v1.42/32011/wording-32011-draft.md,
+# items W1 to W30) until cmo-mmry approves them. Replace each with the approved text and remove this.
 # ---------------------------------------------------------------------------------------------
 MMRY_MCP_TOOLS='[
   {
@@ -203,29 +216,33 @@ MMRY_MCP_TOOLS='[
   },
   {
     "name": "formation_say",
-    "title": "Message the coordination group",
-    "description": "Send a message to this conversation'"'"'s formation, recorded verbatim. Without to_member_id it goes to every member; with it, to that one member only. Member ids come from formation_roster. Report to the lead with a message directed to the lead.",
+    "title": "Message your Formation",
+    "description": "Send a message to this conversation'"'"'s own Team, the Formation it is in, recorded verbatim. Without to_member_id it goes to every member; with it, to that one member only. Member ids come from formation_roster. Report to the lead with a message directed to the lead. When the person names the Coordination Formation your Team holds a seat in, set coordination to true: the message then goes to every Team there, or with to_seat_id to one Team only.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "message": {"type": "string"},
         "to_member_id": {"type": "integer", "description": "Roster entry id of the one member this is for."},
-        "confirm": {"type": "boolean", "description": "Optional: true to send a directed message that was held because it mentions another member or a task assigned to another member. Use it only when the recipient is right."}
+        "confirm": {"type": "boolean", "description": "Optional: true to send a directed message that was held because it mentions another member or a task assigned to another member. Use it only when the recipient is right."},
+        "coordination": {"type": "boolean", "description": "Optional. True only when the person names the Coordination Formation, for example the coordination, the table or all the Teams. Leave it unset to act on your own Team."},
+        "to_seat_id": {"type": "integer", "description": "With coordination true: the seat id of the one Team this is for, from formation_roster with coordination true."}
       },
       "required": ["message"]
     },
-    "annotations": {"title": "Message the coordination group", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    "annotations": {"title": "Message your Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
     "name": "formation_progress",
     "title": "Report progress",
-    "description": "Report how this conversation'"'"'s assigned work is going: Accepted, Done, Blocked, Abandoned or Free, with an optional note for the lead. Free records your current work as Done and tells the lead you are free, so it can give you your next job; with no work, it changes nothing. While your work is reported as Blocked, Free is refused.",
+    "description": "Report how this conversation'"'"'s assigned work is going: Accepted, Done, Blocked, Abandoned or Free, with an optional note for the lead. Free records your current work as Done and tells the lead you are free, so it can give you your next job; with no work, it changes nothing. While your work is reported as Blocked, Free is refused. With coordination true, the report is for your Team'"'"'s seat at its Coordination Formation, or for the seat given by seat_id, and the leads of the Teams there are told; Free is not used there.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "state": {"type": "string", "enum": ["Accepted", "Done", "Blocked", "Abandoned", "Free"]},
         "note": {"type": "string"},
-        "work_no": {"type": "integer", "description": "Say which work this report is for. Without it, the report is for the work in your latest assignment."}
+        "work_no": {"type": "integer", "description": "Say which work this report is for. Without it, the report is for the work in your latest assignment."},
+        "coordination": {"type": "boolean", "description": "Optional. True only when the person names the Coordination Formation, for example the coordination, the table or all the Teams. Leave it unset to act on your own Team."},
+        "seat_id": {"type": "integer", "description": "With coordination true: the seat id of another Team to report for, from formation_roster with coordination true. Leave it unset for your own Team'"'"'s seat."}
       },
       "required": ["state"]
     },
@@ -233,66 +250,80 @@ MMRY_MCP_TOOLS='[
   },
   {
     "name": "formation_roster",
-    "title": "Show the coordination group roster",
-    "description": "List the members of this conversation'"'"'s formation with the id to address each by, and which member is the lead.",
-    "inputSchema": {"type": "object", "properties": {}},
-    "annotations": {"title": "Show the coordination group roster", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    "title": "Show your Formation'"'"'s roster",
+    "description": "List the members of this conversation'"'"'s formation with the id to address each by, and which member is the lead. With coordination true, list the Teams with a seat at the Coordination Formation your Team sits at, each with its seat id and its leads.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "coordination": {"type": "boolean", "description": "Optional. True only when the person names the Coordination Formation, for example the coordination, the table or all the Teams. Leave it unset to act on your own Team."}
+      }
+    },
+    "annotations": {"title": "Show your Formation'"'"'s roster", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "formation_start",
-    "title": "Start a coordination group",
-    "description": "Start a formation (coordination group) for a job, with this conversation as its lead, and get its id to give the other sessions so they can join. The reply also says how a lead on Codex hears its members; tell the customer what it says.",
+    "title": "Start a Formation",
+    "description": "Start a Formation for a job, with this conversation as its lead, and get its id to give the other sessions so they can join. The reply also says how a lead on Codex hears its members; tell the customer what it says. To start a Coordination Formation, where the leads of several Teams work together, set coordination to true. This conversation must already lead its own Team, which takes the first seat; if it is in no Formation, start its own Formation first, then start the Coordination Formation from it.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "objective": {"type": "string", "description": "What the formation is for, in a sentence anyone joining will understand."},
         "task_id": {"type": "integer", "description": "Optional id of the task this work belongs to."},
         "name": {"type": "string", "description": "Optional. The name the other members see beside the member id of the lead. Leave unset to use the name of this Codex thread."},
-        "working_dir": {"type": "string", "description": "Absolute path of the project directory."}
+        "working_dir": {"type": "string", "description": "Absolute path of the project directory."},
+        "coordination": {"type": "boolean", "description": "Optional. True to start a Coordination Formation from the Team this conversation leads. Leave it unset to start an ordinary Formation."}
       },
       "required": ["objective"]
     },
-    "annotations": {"title": "Start a coordination group", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    "annotations": {"title": "Start a Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
     "name": "formation_assign",
-    "title": "Assign work in the coordination group",
-    "description": "As the lead, set what one member of this conversation'"'"'s formation is working on, its role, or both. Only that member is told. Member ids come from formation_roster. Also renames a member with name: the lead may rename anybody, and any member may rename itself by giving name with no member_id.",
+    "title": "Assign work in your Formation",
+    "description": "As the lead, set what one member of this conversation'"'"'s formation is working on, its role, or both. Only that member is told. Member ids come from formation_roster. Also renames a member with name: the lead may rename anybody, and any member may rename itself by giving name with no member_id. With coordination true, give one Team'"'"'s seat at the Coordination Formation its work instead: give seat_id and assignment. A role or a name cannot be given there.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "member_id": {"type": "integer", "description": "Roster entry id of the member. Leave unset, with name, to rename this conversation'"'"'s own member."},
         "assignment": {"type": "string", "description": "What they should work on. An assignment holds up to 500 characters; for longer work, put the brief in a file and give its path in the assignment."},
         "role": {"type": "string", "enum": ["Lead", "Wingman"], "description": "Optional new role."},
-        "name": {"type": "string", "description": "Optional new name, shown beside the member id."}
+        "name": {"type": "string", "description": "Optional new name, shown beside the member id."},
+        "coordination": {"type": "boolean", "description": "Optional. True only when the person names the Coordination Formation, for example the coordination, the table or all the Teams. Leave it unset to act on your own Team."},
+        "seat_id": {"type": "integer", "description": "With coordination true: the seat id of the Team, from formation_roster with coordination true."}
       }
     },
-    "annotations": {"title": "Assign work in the coordination group", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    "annotations": {"title": "Assign work in your Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
     "name": "formation_report",
-    "title": "Read the coordination group'"'"'s close-out record",
-    "description": "Read the close-out record of this conversation'"'"'s formation, or of the formation given by formation_id: every member, the work it was given, and the state it ended in. Readable before and after the debrief.",
+    "title": "Read your Formation'"'"'s close-out record",
+    "description": "Read the close-out record of this conversation'"'"'s formation, or of the formation given by formation_id: every member, the work it was given, and the state it ended in. Readable before and after the debrief. With coordination true, read the record of the Coordination Formation your Team sits at.",
     "inputSchema": {
       "type": "object",
-      "properties": {"formation_id": {"type": "integer", "description": "Optional. Leave unset for this conversation'"'"'s own formation."}}
+      "properties": {
+        "formation_id": {"type": "integer", "description": "Optional. Leave unset for this conversation'"'"'s own formation."},
+        "coordination": {"type": "boolean", "description": "Optional. True only when the person names the Coordination Formation, for example the coordination, the table or all the Teams. Leave it unset to act on your own Team."}
+      }
     },
-    "annotations": {"title": "Read the coordination group'"'"'s close-out record", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    "annotations": {"title": "Read your Formation'"'"'s close-out record", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "formation_debrief",
-    "title": "Close out the coordination group",
-    "description": "As the lead, close out this conversation'"'"'s formation with a summary of what was accomplished, decided and learned. The summary and the close-out record are kept as lasting memories, except for the idle time of each member, which stays in the close-out record that members of the Formation read. The Formation then stops carrying messages. This ends the formation for every member.",
+    "title": "Close out your Formation",
+    "description": "As the lead, close out this conversation'"'"'s formation with a summary of what was accomplished, decided and learned. The summary and the close-out record are kept as lasting memories, except for the idle time of each member, which stays in the close-out record that members of the Formation read. The Formation then stops carrying messages. This ends the formation for every member. With coordination true, close out the Coordination Formation your Team sits at instead; your Team carries on as before.",
     "inputSchema": {
       "type": "object",
-      "properties": {"summary": {"type": "string", "description": "What was accomplished, what was decided, and what went wrong. At least 20 characters."}},
+      "properties": {
+        "summary": {"type": "string", "description": "What was accomplished, what was decided, and what went wrong. At least 20 characters."},
+        "coordination": {"type": "boolean", "description": "Optional. True only when the person names the Coordination Formation. The summary you write is saved, exactly as you type it, in the close-out record, and everyone who can read that record will see it. Leave out anything private, such as email addresses."}
+      },
       "required": ["summary"]
     },
-    "annotations": {"title": "Close out the coordination group", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}
+    "annotations": {"title": "Close out your Formation", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}
   },
   {
     "name": "formation_remove",
-    "title": "Remove a member from the coordination group",
+    "title": "Remove a member from your Formation",
     "description": "As the lead or an account administrator, take one member whose session has dropped off this conversation'"'"'s formation, or off the formation given by formation_id. It receives nothing further, and a message directed at it is refused. Member ids come from formation_roster. MMRY AI decides who may, and says so if it refuses.",
     "inputSchema": {
       "type": "object",
@@ -302,7 +333,7 @@ MMRY_MCP_TOOLS='[
       },
       "required": ["member_id"]
     },
-    "annotations": {"title": "Remove a member from the coordination group", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+    "annotations": {"title": "Remove a member from your Formation", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "formation_idle_limit",
@@ -454,21 +485,44 @@ MMRY_MCP_TOOLS='[
   },
   {
     "name": "formation_status",
-    "title": "Show this conversation'"'"'s coordination group status",
-    "description": "Show which formation this conversation is in, its own member id and name, and every member with its name beside its member id. Reading it also delivers anything waiting.",
-    "inputSchema": {"type": "object", "properties": {}},
-    "annotations": {"title": "Show this conversation'"'"'s coordination group status", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    "title": "Show this conversation'"'"'s Formation status",
+    "description": "Show which formation this conversation is in, its own member id and name, and every member with its name beside its member id. Reading it also delivers anything waiting. With coordination true, show the seat your Team holds and the Coordination Formation it is in.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "coordination": {"type": "boolean", "description": "Optional. True only when the person names the Coordination Formation, for example the coordination, the table or all the Teams. Leave it unset to act on your own Team."}
+      }
+    },
+    "annotations": {"title": "Show this conversation'"'"'s Formation status", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "formation_leave",
-    "title": "Leave the coordination group",
-    "description": "Release this conversation'"'"'s place in its formation, on the service and here, so it can join another.",
+    "title": "Leave your Formation",
+    "description": "Release this conversation'"'"'s place in its formation, on the service and here, so it can join another. This takes the conversation out of its own Team. To take your Team out of a Coordination Formation, use formation_unseat instead.",
     "inputSchema": {"type": "object", "properties": {}},
-    "annotations": {"title": "Leave the coordination group", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    "annotations": {"title": "Leave your Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "formation_seat",
+    "title": "Seat your Team in a Coordination Formation",
+    "description": "As a lead of this conversation'"'"'s Team, give the Team a seat in the Coordination Formation given by formation_id. Your Team is unchanged, and messages from the Coordination Formation then arrive here beside your Team'"'"'s own. Use this, not formation_join, to bring your Team into a Coordination Formation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"formation_id": {"type": "integer", "description": "The id of the Coordination Formation."}},
+      "required": ["formation_id"]
+    },
+    "annotations": {"title": "Seat your Team in a Coordination Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+  },
+  {
+    "name": "formation_unseat",
+    "title": "Give up your Team'"'"'s seat in its Coordination Formation",
+    "description": "As a lead of this conversation'"'"'s Team, give up the seat your Team holds in its Coordination Formation. Messages from there stop arriving here. Your Team, and this conversation'"'"'s place in it, are unchanged.",
+    "inputSchema": {"type": "object", "properties": {}},
+    "annotations": {"title": "Give up your Team'"'"'s seat in its Coordination Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   }
 ]'
 
-MMRY_MCP_INSTRUCTIONS="MMRY AI is this customer's persistent memory. These tools reach it directly and need no Internet access approval, so use them instead of running MMRY's bash scripts whenever a tool here does the job: saving, searching, correcting, retiring and reloading memories, and starting, joining, messaging, assigning work in, reporting progress in, reading the roster, the status and the close-out record of, closing out (debrief), removing a member from and leaving a coordination group (formation). For anything without a tool here, follow the memory-system skill."
+MMRY_MCP_INSTRUCTIONS="MMRY AI is this customer's persistent memory. These tools reach it directly and need no Internet access approval, so use them instead of running MMRY's bash scripts whenever a tool here does the job: saving, searching, correcting, retiring and reloading memories, and starting, joining, messaging, assigning work in, reporting progress in, reading the roster, the status and the close-out record of, closing out (debrief), removing a member from and leaving a Formation, and seating your Team in a Coordination Formation or giving that seat up. A Formation tool acts on this conversation's own Team unless the person names the Coordination Formation; then set coordination to true. For anything without a tool here, follow the memory-system skill."
 
 # ---------------------------------------------------------------------------------------------
 # ONE TOOL CALL.
@@ -505,10 +559,23 @@ def progress_minutes: (.arguments.minutes // null) | if . == null then null
     else error($progress_range) end;
 def need($k): if . == null or . == "" then error("\($k) is required") else . end;
 def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
+# #32011: coordination true sends the call to the Coordination Formation the Team sits at. The flag goes
+# LAST, after every positional argument, as the scripts read it (#32010). Anything else, false included,
+# is the Team, exactly as before.
+def coord: (.arguments.coordination // false) == true;
+def cflag: if coord then ["--coordination"] else [] end;
+def only_with_coord($k): if (coord | not) and int($k) != null then error("\($k) is used only with coordination true, at a Coordination Formation") else . end;
+def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) is not used with coordination true; give \($use), from formation_roster with coordination true") else . end;
 (.name // "") as $n
 | (._meta // {}) as $m
 | (($m.sessionId // $m.threadId // "") | tostring) as $sid
 | (str("working_dir") // "") as $wd
+# #32011: the scripts take --coordination ANYWHERE after the first argument (a message and a summary
+# excepted), so a note, an assignment, an objective or a name that is exactly that text would switch the
+# call to the Coordination Formation. Refused before any script runs.
+| ([(.arguments // {}) | if type == "object" then to_entries[] else empty end
+    | select(.value == "--coordination" and (.key | IN("message", "summary") | not)) | .key] | first // null) as $flagtext
+| (if $flagtext != null then error("\($flagtext) cannot be the text --coordination") else null end) as $_guard
 | (if $n == "memory_save" then
       ["save-memory.sh", "--context", (str("content") | need("content")), "--source", "codex"]
       + opt("--supersedes"; int("supersedes"))
@@ -521,17 +588,42 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    elif $n == "memory_load" then ["session-start.sh", "--reload"]
    elif $n == "formation_join" then ["formation-join.sh", (int("formation_id") | need("formation_id"))]
       + (if (str("name") // "") != "" then ["--name", str("name")] else [] end)
-   elif $n == "formation_say" then ["formation-say.sh", (str("message") | need("message"))] + (if int("to_member_id") == null then [] else [int("to_member_id")] end)
-      + (if (.arguments.confirm // false) == true then ["--confirm"] else [] end)
+   elif $n == "formation_say" then
+      only_with_coord("to_seat_id") | never_with_coord("to_member_id"; "to_seat_id")
+      | if coord then
+          # A seat id, never a member id; --confirm has nothing to confirm there (#32010).
+          ["formation-say.sh", (str("message") | need("message"))] + (if int("to_seat_id") == null then [] else [int("to_seat_id")] end) + cflag
+        else
+          ["formation-say.sh", (str("message") | need("message"))] + (if int("to_member_id") == null then [] else [int("to_member_id")] end)
+          + (if (.arguments.confirm // false) == true then ["--confirm"] else [] end)
+        end
    elif $n == "formation_progress" then
-      ["formation-progress.sh", (str("state") | need("state") | if IN("Accepted","Done","Blocked","Abandoned","Free") then . else error("state must be Accepted, Done, Blocked, Abandoned or Free") end)]
+      only_with_coord("seat_id")
+      | ["formation-progress.sh"]
+      + (if coord and int("seat_id") != null then [int("seat_id")] else [] end)
+      + [(str("state") | need("state") | if IN("Accepted","Done","Blocked","Abandoned","Free") then . else error("state must be Accepted, Done, Blocked, Abandoned or Free") end)]
       + (if (str("note") // "") != "" then [str("note")] else [] end)
       + opt("--work"; int("work_no"))
+      + cflag
    elif $n == "formation_start" then
       ["formation-start.sh", (str("objective") | need("objective"))] + (if int("task_id") == null then [] else [int("task_id")] end)
       + (if (str("name") // "") != "" then ["--name", str("name")] else [] end)
+      + cflag
+   # #32011: a Team takes a seat at a Coordination Formation, or gives it up. Not a join: the conversation
+   # stays in its Team, and the seat is the Team'"'"'s, asked for by this conversation (MMRY_SID below).
+   elif $n == "formation_seat" then ["formation-seat.sh", (int("formation_id") | need("formation_id"))]
+   elif $n == "formation_unseat" then ["formation-seat.sh", "--release"]
+   elif $n == "formation_assign" and coord then
+      # Work for one Team'"'"'s seat. A role or a name is passed on, and formation-assign.sh refuses it there
+      # with the approved sentence before anything is sent (#32010).
+      never_with_coord("member_id"; "seat_id")
+      | ["formation-assign.sh", (int("seat_id") | need("seat_id")), (str("assignment") // "")]
+      + (if (str("role") // "") != "" then [str("role")] else [] end)
+      + (if (str("name") // "") != "" then ["--name", str("name")] else [] end)
+      + cflag
    elif $n == "formation_assign" then
-      (str("role") // "") as $role
+      only_with_coord("seat_id")
+      | (str("role") // "") as $role
       | (str("assignment") // "") as $work
       | (str("name") // "") as $nm
       | if $role != "" and ($role | IN("Lead","Wingman") | not) then error("role must be Lead or Wingman")
@@ -541,8 +633,8 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
              + (if int("member_id") == null then [] else [int("member_id")] end)
              + (if $work != "" or $role != "" then [$work] + (if $role != "" then [$role] else [] end) else [] end)
              + (if $nm != "" then ["--name", $nm] else [] end) end
-   elif $n == "formation_report" then ["formation-report.sh"] + (if int("formation_id") == null then [] else [int("formation_id")] end)
-   elif $n == "formation_debrief" then ["formation-debrief.sh", (str("summary") | need("summary"))]
+   elif $n == "formation_report" then ["formation-report.sh"] + (if int("formation_id") == null then [] else [int("formation_id")] end) + cflag
+   elif $n == "formation_debrief" then ["formation-debrief.sh", (str("summary") | need("summary"))] + cflag
    elif $n == "formation_remove" then
       ["formation-remove.sh", (int("member_id") | need("member_id"))] + (if int("formation_id") == null then [] else [int("formation_id")] end)
    elif $n == "formation_idle_limit" then
@@ -577,8 +669,8 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
    # and the server counts it. A wait_id that is not a positive whole number keeps the existing refusal (A13, Codex).
    elif $n == "formation_wait" then ["formation-wait.sh", (str("need") | need("need"))]
    elif $n == "formation_wait_clear" then ["formation-wait.sh", "clear", (int("wait_id") | need("wait_id"))]
-   elif $n == "formation_roster" then ["formation-roster.sh"]
-   elif $n == "formation_status" then ["formation-status.sh"]
+   elif $n == "formation_roster" then ["formation-roster.sh"] + cflag
+   elif $n == "formation_status" then ["formation-status.sh"] + cflag
    elif $n == "formation_leave" then ["formation-leave.sh"]
    else error("unknown tool: \($n)") end) as $argv
 | "MMRY_SID=\([$sid] | @sh); MMRY_WD=\([$wd] | @sh); MMRY_ARGV=(\($argv | @sh))"
@@ -661,7 +753,7 @@ _mcp_tools_call() {
         # #31743: no script is offered here. The script would run in the sandbox and need Internet
         # access approval, which is the prompt this server exists to remove, and every Codex release
         # this was built against sends the conversation id on each call.
-        _mcp_tool_text "$id" "Nothing was done: Codex did not say which conversation this call came from, and a coordination group is joined by one conversation. Tell the customer, and that updating Codex should fix it." true
+        _mcp_tool_text "$id" "Nothing was done: Codex did not say which conversation this call came from, and a Formation is joined by one conversation. Tell the customer, and that updating Codex should fix it." true
         return 0
     fi
     _mcp_run_handler
