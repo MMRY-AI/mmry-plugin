@@ -623,8 +623,8 @@ _codex_tree() {
     # THE DEFECT THIS PREVENTS, observed twice on a real machine 2026-09-21. Asked in plain words
     # to join a formation, a Codex session reaches for the mmry_formation_* connector tools,
     # because they are native and right in front of it. The connector enrols the member under ITS
-    # identity; the PostToolUse hook polls for the identity Codex gave the session, so no message
-    # was ever pushed and nothing said so.
+    # identity; the PostToolUse hook polls for the identity Codex gave the session, so the session
+    # stood on the roster, reported inFormation true, and no message was ever pushed to it.
     #
     # Since #32009 (DD-234 in MMRY-AI/mmry) the service refuses that join for a conversation it
     # recognises, so the skill says what now happens rather than asking to be obeyed. The wording is
