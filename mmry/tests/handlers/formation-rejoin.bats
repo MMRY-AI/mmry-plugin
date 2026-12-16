@@ -232,9 +232,10 @@ TX_OLD_SHAPE='[{"transmissionID":3,"senderRole":"Lead","senderSessionID":null,"s
 # Since #32009 a Codex session that the plugin registered can leave through the connector
 # (mmry_formation_leave), and the service then releases the membership this session holds. That
 # leave runs on the service only: formation-leave.sh never runs, so the local record stays as it was
-# and no delivery position is kept for the return. These two cases measure what the returning
-# session is then shown. The connector leave is stubbed: it changes the service's answer and nothing
-# else. R-10 is the control, the same journey with the plugin's own leave.
+# and no delivery position is kept for the return. The join therefore keeps the position of a record
+# it finds for the same formation (round 4, the lead's ruling of 12/16). These cases prove what the
+# returning session is then shown. The connector leave is stubbed: it changes the service's answer
+# and nothing else. R-10 is the control, the same journey with the plugin's own leave.
 #
 # Seven messages from the lead: m1 to m3 shown before the leave, m4 and m5 sent while away, m6 and
 # m7 sent after the return. No delete of any kind in these cases: the service's state is replaced by
@@ -310,7 +311,7 @@ _journey() {
     RETURN_URL="$(grep 'transmissions?sessionId=' "$URLS" || true)"
 }
 
-@test "R-09 #32009 a rejoin after a connector leave skips nothing, and shows m1 to m3 again, once each, unmarked" {
+@test "R-09 #32009 a rejoin after a connector leave skips nothing and repeats nothing" {
     _journey connector
 
     # NO MESSAGE IS SKIPPED: every message sent while away and after the return arrives, once.
@@ -318,32 +319,25 @@ _journey() {
         [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
     done
 
-    # Measured: the connector leave leaves the local record as it was, position included, and the
-    # check made while away was answered with nothing and moved nothing.
+    # NOTHING REPEATS: the three messages shown before the leave do not arrive again (before the fix
+    # each arrived once more, unmarked, and the batch said 7 new).
+    for m in m1 m2 m3; do
+        [ "$(_times "($m)")" -eq 0 ] || { echo "($m) arrived again $(_times "($m)") times after the return: [$output]"; return 1; }
+    done
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+
+    # The connector leave leaves the local record as it was, position included, and the check made
+    # while away was answered with nothing and moved nothing.
     [ "$STATE_AFTER_LEAVE" = "4242 2026-10-19T09:03:00" ] || { echo "after the connector leave: [$STATE_AFTER_LEAVE]"; return 1; }
     [ "$STATE_WHILE_AWAY" = "4242 2026-10-19T09:03:00" ] || { echo "while away: [$STATE_WHILE_AWAY]"; return 1; }
     [[ "$AWAY_OUTPUT" != *"(m4)"* ]] || { echo "a message reached a session that was not a member: [$AWAY_OUTPUT]"; return 1; }
-    # The rejoin overwrites that record and finds no kept position, so the position is lost.
-    [ "$STATE_AFTER_REJOIN" = "4242 " ] || { echo "after the rejoin: [$STATE_AFTER_REJOIN]"; return 1; }
+    # The rejoin keeps that record's position, because it is for the same formation (lead's ruling
+    # 12/16 10:51 AM): before the fix the record was overwritten with "4242 " and the position lost.
+    [ "$STATE_AFTER_REJOIN" = "4242 2026-10-19T09:03:00" ] || { echo "after the rejoin: [$STATE_AFTER_REJOIN]"; return 1; }
     [[ "$REJOIN_OUTPUT" == *"You are back as member 31"* ]] || { echo "$REJOIN_OUTPUT"; return 1; }
-    # So the first poll after the return asks from the start.
-    [[ -n "$RETURN_URL" && "$RETURN_URL" != *"since="* ]] || { echo "poll after the return asked: [$RETURN_URL]"; return 1; }
+    # So the first poll after the return asks from where the session was, timestamp and id.
+    [[ "$RETURN_URL" == *"since=2026-10-19T09%3A03%3A00&sinceId=3"* ]] || { echo "poll after the return asked: [$RETURN_URL]"; return 1; }
 
-    # WHAT REPEATS: the three messages shown before the leave, each exactly once more.
-    for m in m1 m2 m3; do
-        [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
-    done
-    # HOW THEY ARE MARKED: not at all. The batch header counts them as new (7, not 4), each repeated
-    # line is byte for byte the line shown the first time, so nothing tells the assistant it has seen
-    # it before, and none says SENT WHILE YOU WERE AWAY.
-    [[ "$output" == *"MMRY AI Formation Transmission (7 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
-    for m in m1 m2 m3; do
-        local again first
-        again="$(_line "($m)")"
-        first="$(printf '%s\n' "$FIRST_OUTPUT" | grep -F -- "($m)" || true)"
-        [[ -n "$first" && "$again" == "$first" ]] || { echo "($m) first [$first] again [$again]"; return 1; }
-        [[ "$again" != *"SENT WHILE YOU WERE AWAY"* ]] || { echo "($m) marked away: [$again]"; return 1; }
-    done
     # The messages sent while away are marked as such, and those sent after the return are not.
     for m in m4 m5; do
         [[ "$(_line "($m)")" == *"SENT WHILE YOU WERE AWAY: said while away ($m)"* ]] || { echo "[$output]"; return 1; }
