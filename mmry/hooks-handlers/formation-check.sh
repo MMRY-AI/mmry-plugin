@@ -363,6 +363,8 @@ _fc_payload_fields='def _fc_not_work:
   ) catch "";
 [(.session_id // ""), (.hook_event_name // ""), (.agent_id // "" | tostring), (.source // "" | tostring), _fc_not_work] | @tsv'
 hook_not_work=""
+parsed=""
+_fc_parsed=""
 if [[ ! -t 0 ]]; then
     mmry_read_hook_payload "${MMRY_HOOK_READ_TIMEOUT:-2}" || true
     payload="${MMRY_HOOK_PAYLOAD:-}"
@@ -389,6 +391,7 @@ if [[ ! -t 0 ]]; then
         fi
         # @tsv always emits the separator, so a missing tab means jq produced nothing at all.
         if [[ "$parsed" == *$'	'* ]]; then
+            _fc_parsed=1
             session_id="${parsed%%$'	'*}"
             _fc_rest="${parsed#*$'	'}"
             hook_event="${_fc_rest%%$'	'*}"
@@ -409,6 +412,47 @@ if [[ ! -t 0 ]]; then
                 _MMRY_JQ_VERIFIED="$MMRY_JQ"; export MMRY_JQ; _fc_jq_unproved=""
             fi
         fi
+    fi
+fi
+# ---- AN EVENT THAT DID NOT PARSE: WHOSE IS IT? (#32010; the lead's rule, 2026-12-16 9:21 AM PT) ----------
+# A large tool result makes a large event, and the reader above stops at its time limit with only the start
+# of it. That start is not JSON, so jq answered nothing: no agent_id, no session_id, no event name. The
+# session id in the environment used to stand in, and it is the PARENT's (an agent's shell inherits it), so
+# a dispatched agent's cut-off event polled, printed and marked the parent's messages inside the agent,
+# where nobody acts on them (finding-agent-swallow-seat3.md: seven leaks, every one 18,500 characters or more).
+#
+# THE RULE: when the hook cannot tell whose event it is, it shows nothing and does not move the position. The
+# message waits for the next event that can be read. So, from the raw text:
+#   - The three fields are read ONLY from the text before "tool_input". The tool's input and output are
+#     never searched: their keys are real JSON keys and can be the same words.
+#   - agent_id there: an agent's event, handled below exactly as a parsed one (no poll, nothing shown or
+#     marked; its real work still stamps the parent's progress).
+#   - no agent_id, and the text reaches "tool_name" or "tool_input": the session's own event, delivered as
+#     usual. Both hosts send agent_id before tool_name (Claude Code: docs/evidence/31991; Codex: schema.rs
+#     order, the payloads in the Codex suites), so reaching tool_name rules it out.
+#   - anything else (cut off before that, or no session id in it): unknown. No poll, and no falling back to
+#     the environment's session id. The next readable event delivers.
+# Events with no tool fields (a prompt, Stop, session start) that parse are unchanged; cut off, they are
+# unknown, which loses nothing: nothing was read, so nothing moved.
+# An empty read that is not a timeout (no payload at all) is not this case, and keeps its old path.
+# Builtins only, and bash 3.2's: no process is started, and on the normal path nothing here runs.
+if [[ -z "$_fc_parsed" ]] && [[ -n "${payload:-}" || "$hook_read_status" == "timeout" ]]; then
+    _fc_head="${payload:-}"
+    _fc_head="${_fc_head%%\"tool_input\"*}"
+    _fc_reached=""
+    if [[ "${payload:-}" == *'"tool_input"'* || "$_fc_head" == *'"tool_name"'* ]]; then _fc_reached=1; fi
+    _fc_re_raw='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9._-]{1,128})"'
+    _fc_raw_sid=""; [[ "$_fc_head" =~ $_fc_re_raw ]] && _fc_raw_sid="${BASH_REMATCH[1]}"
+    _fc_re_raw='"hook_event_name"[[:space:]]*:[[:space:]]*"([A-Za-z]{1,64})"'
+    _fc_raw_evt=""; [[ "$_fc_head" =~ $_fc_re_raw ]] && _fc_raw_evt="${BASH_REMATCH[1]}"
+    _fc_re_raw='"agent_id"[[:space:]]*:[[:space:]]*("[^"]+"|[0-9]+)'
+    _fc_raw_agent=""; [[ "$_fc_head" =~ $_fc_re_raw ]] && { _fc_raw_agent="${BASH_REMATCH[1]#\"}"; _fc_raw_agent="${_fc_raw_agent%\"}"; }
+    if [[ -n "$_fc_raw_agent" ]]; then
+        session_id="$_fc_raw_sid"; hook_event="$_fc_raw_evt"; hook_agent_id="$_fc_raw_agent"
+    elif [[ -n "$_fc_reached" && -n "$_fc_raw_sid" ]]; then
+        session_id="$_fc_raw_sid"; hook_event="$_fc_raw_evt"
+    else
+        exit 0
     fi
 fi
 # ---- THE SESSION ITSELF, NOT AN AGENT IT DISPATCHED (#31991) ---------------------------------
