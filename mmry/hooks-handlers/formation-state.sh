@@ -411,7 +411,14 @@ mmry_formation_sweep() {
         [[ "$MMRY_FS_ANSWER" == "not-member" ]] && doomed+=("$path")
     done
     (( ${#doomed[@]} > 0 )) || return 0
-    rm -f -- "${doomed[@]}" 2>/dev/null || true
+    # #32010: and the same session's reading position at a Coordination Formation. Its path is built
+    # from a collected record's own name, so nothing outside MMRY_TMPDIR can be named.
+    local -a positions=()
+    for path in "${doomed[@]}"; do
+        name="${path##*/}"
+        positions+=("${MMRY_TMPDIR}/.mmry-table-${name#.mmry-formation-}")
+    done
+    rm -f -- "${doomed[@]}" "${positions[@]}" 2>/dev/null || true
     return 0
 }
 
@@ -512,6 +519,60 @@ mmry_formation_work_read() {
     return 0
 }
 
+# ---------------------------------------------------------------------------------------------
+# WHERE THIS SESSION HAS READ TO AT THE COORDINATION FORMATION (#32010, DD-235 in MMRY-AI/mmry).
+#
+# A lead whose Team holds a seat hears two Formations from one request, and each has its own position:
+# two Formations' messages are not ordered against each other, so one shared position would lose some.
+# The membership record above is rewritten whole from the four lines it knows, so a fifth line there
+# would be lost; this is its own file.
+#
+# One line: "<Coordination Formation id> <sentDate> <transmissionID>". It is a READING POSITION AND
+# NOTHING ELSE. It never says the Team is seated: only the service knows that, and it is asked every
+# time. A leftover file is harmless, because the service ignores a position whose id is not the
+# Coordination Formation the Team sits at now and answers from the start instead.
+#
+# Written only by formation-check.sh, after the lines are printed. Removed with the membership record.
+# Its name must not begin .mmry-formation-: the hooks' gates and the sweep read that as a membership.
+# ---------------------------------------------------------------------------------------------
+mmry_formation_table_path() {
+    mmry_formation_state_path "${1:-}"
+    MMRY_FS_TABLE_PATH="${MMRY_TMPDIR}/.mmry-table-${MMRY_FS_SAFE}"
+}
+
+_MMRY_FS_TABLE_DATE_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{5,20}(Z|[+-][0-9]{2}:?[0-9]{2})?$'
+
+# Sets MMRY_FS_TABLE_ID, MMRY_FS_TABLE_SEEN and MMRY_FS_TABLE_SEEN_ID; returns 1 with all three empty
+# unless the file holds exactly a number, a date and a number. Builtins only: it runs at every check.
+mmry_formation_table_read() {
+    MMRY_FS_TABLE_ID=""; MMRY_FS_TABLE_SEEN=""; MMRY_FS_TABLE_SEEN_ID=""
+    mmry_formation_table_path "${1:-}"
+    [[ -f "$MMRY_FS_TABLE_PATH" ]] || return 1
+    local line="" f="" d="" n="" extra=""
+    { IFS= read -r line || true; } < "$MMRY_FS_TABLE_PATH" 2>/dev/null || true
+    line="${line%$'\r'}"
+    read -r f d n extra <<< "$line" || true
+    [[ -z "$extra" && "$f" =~ ^[0-9]{1,10}$ && "$d" =~ $_MMRY_FS_TABLE_DATE_RE && "$n" =~ ^[0-9]{1,10}$ ]] || return 1
+    MMRY_FS_TABLE_ID="$f"; MMRY_FS_TABLE_SEEN="$d"; MMRY_FS_TABLE_SEEN_ID="$n"
+    return 0
+}
+
+# Usage: mmry_formation_table_save FORMATION_ID SENT_DATE TRANSMISSION_ID [SESSION_ID]
+# Anything that is not a number, a date and a number is not written, so it can never replace a good one.
+mmry_formation_table_save() {
+    local f="${1:-}" d="${2:-}" n="${3:-}"
+    [[ "$f" =~ ^[0-9]{1,10}$ && "$d" =~ $_MMRY_FS_TABLE_DATE_RE && "$n" =~ ^[0-9]{1,10}$ ]] || return 0
+    mmry_formation_table_path "${4:-}"
+    printf '%s %s %s\n' "$f" "$d" "$n" > "$MMRY_FS_TABLE_PATH" 2>/dev/null || true
+    return 0
+}
+
+mmry_formation_table_clear() {
+    mmry_formation_table_path "${1:-}"
+    [[ ! -e "$MMRY_FS_TABLE_PATH" ]] || rm -f -- "$MMRY_FS_TABLE_PATH" 2>/dev/null || true
+    return 0
+}
+
 # Sourced as a library: the functions above are all the caller wants. Run as a command: carry on.
 if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
     return 0
@@ -550,6 +611,7 @@ case "$cmd" in
         rm -f "$MMRY_FS_PATH" 2>/dev/null || true
         mmry_formation_work_path "${2:-}"
         rm -f "$MMRY_FS_WORK_PATH" 2>/dev/null || true
+        mmry_formation_table_clear "${2:-}"  # #32010
         exit 0
         ;;
     work)

@@ -675,6 +675,8 @@ mmry_host_tool_ref() {
         formation_status) ;;
         # #31789: the lead's operations.
         formation_start|formation_assign|formation_report|formation_debrief) ;;
+        # #32010: a Team's seat at a Coordination Formation. The tools themselves are #32011's.
+        formation_seat|formation_unseat) ;;
         # #32270: removing a member whose session has dropped.
         formation_remove) ;;
         # #33849: the work queue.
@@ -711,6 +713,17 @@ _mmry_host_formation_tool() {
             fi
             ;;
         leave)  mmry_host_tool_ref formation_leave ;;
+        # #32010: so that no Codex message shows a slash command or a script that is not there.
+        seat)
+            if (( $# == 0 )); then
+                mmry_host_tool_ref formation_seat
+            elif [[ "$1" =~ ^[0-9]+$ ]]; then
+                mmry_host_tool_ref formation_seat "with formation_id $1"
+            else
+                mmry_host_tool_ref formation_seat "with the Coordination Formation's id"
+            fi
+            ;;
+        unseat) mmry_host_tool_ref formation_unseat ;;
         # #34432: the Formation's idle limit.
         idle-limit) mmry_host_tool_ref formation_idle_limit ;;
         # #34089: the Formation's progress limit.
