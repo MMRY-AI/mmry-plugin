@@ -50,7 +50,10 @@ MMRY_CF_REFUSED='MMRY AI refused this (HTTP %s), and nothing was changed.'
 # ---- start --coordination, rows 17 to 23 ----
 MMRY_CF_STARTED='Started Coordination Formation %s: %s'
 MMRY_CF_STARTED_SEAT='Your Team, Formation %s, holds seat %s in it.'
-MMRY_CF_STARTED_TEAM='This session was not in a Formation, so MMRY AI also started a Team for it, Formation %s, with this session as its lead. Other sessions join the Team with %s.'
+# Row 19 is withdrawn: starting is always two steps (Eric, 2026-12-16), so MMRY AI never makes a Team here.
+# Row 52, "Added after Eric's design approval": a session in no Formation, refused before anything is sent,
+# and the words for the service's start_your_formation_first. %s is the command that starts a Team.
+MMRY_CF_START_NO_TEAM='This session is not in a Formation. Only a Team can start a Coordination Formation, so start a Team first with %s, then start the Coordination Formation from it. Nothing was created.'
 MMRY_CF_STARTED_INVITE='To bring in another Team, its lead runs %s.'
 MMRY_CF_STARTED_USE='Messages from the Coordination Formation arrive here beside your Team'"'"'s own. A command acts on your Team unless you add --coordination.'
 MMRY_CF_STARTED_USE_CODEX='Messages from the Coordination Formation arrive here beside your Team'"'"'s own. A tool acts on your Team unless you set coordination to true.'

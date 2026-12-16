@@ -2026,20 +2026,19 @@ mmry_leave_formation() {
 # have could create one. Requirement 2 of #31104 asks for a message to reach another session with no
 # manual step, and calling the API by hand to start the formation is a manual step.
 mmry_create_formation() {
-    # Usage: mmry_create_formation "objective" SESSION_ID [TASK_ID] [DISPLAY_NAME] [FORMATION_TYPE] [TEAM_NAME]
+    # Usage: mmry_create_formation "objective" SESSION_ID [TASK_ID] [DISPLAY_NAME] [FORMATION_TYPE]
     # #31410: the lead's readable name, omitted entirely when empty.
     # #32010: FORMATION_TYPE "Coordination" starts a Coordination Formation and seats this session's
-    # Team in it; TEAM_NAME names the Team the service creates when the session has none. Both omitted
-    # when empty, so every other start sends exactly the request it always did.
-    local objective="$1" session_id="$2" task_id="${3:-}" display_name="${4:-}" formation_type="${5:-}" team_name="${6:-}"
+    # Team in it (contract 1.5: the service never makes a Team here). Omitted when empty, so every other
+    # start sends exactly the request it always did.
+    local objective="$1" session_id="$2" task_id="${3:-}" display_name="${4:-}" formation_type="${5:-}"
     local body
     body="$(_mmry_build_json \
         "objective"   "$objective" \
         "sessionId"   "$session_id" \
         "taskId"      "$task_id" \
         "displayName" "$display_name" \
-        "formationType" "$formation_type" \
-        "teamName"    "$team_name")"
+        "formationType" "$formation_type")"
     _mmry_request POST "/api/formations" "$body"
 }
 

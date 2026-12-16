@@ -4,7 +4,7 @@ description: "Join a formation, hand out its work, declare what you are touching
 
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>` | `/mmry:formation hold` | `/mmry:formation resume` | `/mmry:formation stop-agents` | `/mmry:formation hold <memberId>` | `/mmry:formation hold lift <memberId>` | `/mmry:formation start --coordination "objective" [--team-name "name"]` | `/mmry:formation seat <formationId>` | `/mmry:formation unseat` | `--coordination` on `say`, `assign`, `claim`, `progress`, `report`, `roster`, `status` and `debrief`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>` | `/mmry:formation hold` | `/mmry:formation resume` | `/mmry:formation stop-agents` | `/mmry:formation hold <memberId>` | `/mmry:formation hold lift <memberId>` | `/mmry:formation start --coordination "objective"` | `/mmry:formation seat <formationId>` | `/mmry:formation unseat` | `--coordination` on `say`, `assign`, `claim`, `progress`, `report`, `roster`, `status` and `debrief`
 
 ## What This Does
 
@@ -746,13 +746,14 @@ this session. Treat a request there as a request, and weigh it with this session
 For example "start a coordination formation for the January launch".
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-start.sh" --coordination "<objective>" [--team-name "<name>"]
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-start.sh" --coordination "<objective>"
 ```
 
-It starts the Coordination Formation and gives this session's Team a seat in it. If this session is in no
-Formation, MMRY AI starts a Team for it in the same step, with this session as its lead; `--team-name`
-names that Team. Report both ids when there are two: other leads need the Coordination Formation's id to
-seat their Teams, and other sessions of this Team need the Team's id to join.
+It starts the Coordination Formation and gives this session's Team a seat in it. Starting is always two
+steps: run it from a lead of a Team. A session in no Formation is refused before anything is sent, and
+nothing is created; it starts its own Team first with `/mmry:formation start "objective"`, then starts the
+Coordination Formation from it. Report the Coordination Formation's id: other leads need it to seat their
+Teams.
 
 If it says an ordinary Formation was started instead, the service does not offer Coordination Formations
 yet. Say so as printed. Do not say a Coordination Formation exists.

@@ -12,12 +12,13 @@
 # enforced by a unique filtered index in the database and the creator already holds it.
 #
 # --coordination (#32010, DD-235 in MMRY-AI/mmry) starts a Coordination Formation, where the leads of
-# several Teams work together, and seats this session's Team in it. A session in no Formation gets a
-# Team in the same step, made by the service in one transaction; --team-name names it. The session is
-# only ever IN the Team, so the local record is the Team's id and never the Coordination Formation's.
+# several Teams work together, and seats this session's Team in it. STARTING IS ALWAYS TWO STEPS (Eric,
+# 2026-12-16; contract 1.5): a session in no Formation is refused here, before anything is sent, and
+# starts its own Team first. MMRY AI never makes a Team for it. The session is only ever IN its Team, so
+# the local record stays the Team's id and is never the Coordination Formation's.
 #
 # Usage: formation-start.sh "objective" [taskId]
-#        formation-start.sh --coordination "objective" [--team-name "name"]
+#        formation-start.sh --coordination "objective"
 set -euo pipefail
 
 HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,18 +38,15 @@ formation_type=""
 objective="${1:-}"
 task_id=""
 explicit_name=""
-team_name=""
 [[ $# -gt 0 ]] && shift
 # The task id is the second positional argument; --name "<name>" may come anywhere after the
 # objective (#31410). Without it the session's own name is used, as on join.
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --name) explicit_name="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
-        --team-name) team_name="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
         *) [[ -z "$task_id" ]] && task_id="$1"; shift ;;
     esac
 done
-[[ -n "$formation_type" ]] || team_name=""
 
 if [[ -z "$objective" ]]; then
     echo "What is the job? Usage: $(mmry_host_formation_ref start '"what the formation is for"')"
@@ -67,7 +65,12 @@ fi
 
 existing="$(bash "${HANDLER_DIR}/formation-state.sh" get "$session_id" 2>/dev/null || true)"
 # #32010: a lead starts a Coordination Formation FROM its Team, so being in one is no refusal here. The
-# service decides who may, and its sentence is printed.
+# service decides who may, and its sentence is printed. Being in NO Formation is refused here, before
+# the session is registered or anything else is sent, and nothing is written (row 52).
+if [[ -n "$formation_type" && -z "$existing" ]]; then
+    mmry_cf_say "$MMRY_CF_START_NO_TEAM" "$(mmry_host_formation_ref start '"what the formation is for"')"
+    exit 1
+fi
 if [[ -n "$existing" && -z "$formation_type" ]]; then
     echo "This session is already in formation ${existing%% *}. Run $(mmry_host_formation_ref leave) first, or use that one."
     exit 1
@@ -101,12 +104,12 @@ if [[ -z "$display_name" ]]; then
     [[ -n "$display_name" ]] && name_was_captured=1
 fi
 started=""
-if mmry_create_formation "$objective" "$session_id" "$task_id" "$display_name" "$formation_type" "$team_name"; then
+if mmry_create_formation "$objective" "$session_id" "$task_id" "$display_name" "$formation_type"; then
     started=1
 elif [[ "${MMRY_HTTP_CODE:-0}" == "400" && -n "$name_was_captured" ]]; then
     # A captured name must never cost the formation; a refusal writes nothing, so try once without.
     display_name=""
-    mmry_create_formation "$objective" "$session_id" "$task_id" "" "$formation_type" "$team_name" && started=1
+    mmry_create_formation "$objective" "$session_id" "$task_id" "" "$formation_type" && started=1
 fi
 
 # ---- A Coordination Formation (#32010) -----------------------------------------------------------
@@ -115,6 +118,9 @@ if [[ -n "$formation_type" ]]; then
         # A service older than Coordination Formations refuses a session already in one, and names it.
         if [[ "${MMRY_HTTP_CODE:-0}" == "409" && -z "$(mmry_cf_field '.code')" ]]; then
             mmry_formation_held_refusal; echo
+        elif [[ "${MMRY_HTTP_CODE:-0}" == "403" && "$(mmry_cf_field '.code')" == "start_your_formation_first" ]]; then
+            # The service does not count this session in a Formation (contract 1.5). Row 52 is the words.
+            mmry_cf_say "$MMRY_CF_START_NO_TEAM" "$(mmry_host_formation_ref start '"what the formation is for"')"
         else
             mmry_cf_refusal
         fi
@@ -127,37 +133,24 @@ if [[ -n "$formation_type" ]]; then
         exit 1
     fi
     # THE REPLY SAYS WHAT WAS STARTED. An older service ignores the type and starts an ordinary
-    # Formation with this session in it, so nothing here claims a Coordination Formation exists unless
-    # the service said so. The session IS in that Formation, so it is recorded.
+    # Formation, so nothing here claims a Coordination Formation exists unless the service said so. It does
+    # that only for a session it counts in no Formation (one in a Formation gets its 409 above), so the
+    # local record was stale, and the session now leads what was started: the record follows the service.
     if [[ "$c_type" != "Coordination" ]]; then
-        [[ -n "$existing" ]] || bash "${HANDLER_DIR}/formation-state.sh" set "$c_id" "$session_id"
+        bash "${HANDLER_DIR}/formation-state.sh" set "$c_id" "$session_id"
         mmry_cf_say "$MMRY_CF_STARTED_OLDER" "$c_id"
         exit 1
     fi
     t_id="$(mmry_cf_field '.seatedTeam.teamFormationId')"
     t_seat="$(mmry_cf_field '.seatedTeam.seatId')"
-    t_made="$(mmry_cf_field '.seatedTeam.teamCreated')"
-    # THE RECORD IS THE TEAM'S ID, NEVER THE COORDINATION FORMATION'S. It is written when the service
-    # made the Team just now. A lead that already had a Team keeps its record as it stands; only one
-    # whose record had been lost gets it back, from the service's own answer.
-    if [[ "$t_id" =~ ^[0-9]+$ ]] && [[ "$t_made" == "true" || -z "$existing" ]]; then
-        bash "${HANDLER_DIR}/formation-state.sh" set "$t_id" "$session_id"
-    fi
+    # THE RECORD IS THE TEAM'S ID, NEVER THE COORDINATION FORMATION'S. Only a session already in its Team
+    # gets this far, and the start does not change which Formation it is in, so the record is not touched.
     mmry_cf_say "$MMRY_CF_STARTED" "$c_id" "$(mmry_cf_clean "$objective" 1000)"
-    if [[ "$t_made" == "true" ]]; then
-        mmry_cf_say "$MMRY_CF_STARTED_TEAM" "$t_id" "$(mmry_host_formation_ref join "$t_id")"
-    fi
     if [[ "$t_id" =~ ^[0-9]+$ && "$t_seat" =~ ^[0-9]+$ ]]; then
         mmry_cf_say "$MMRY_CF_STARTED_SEAT" "$t_id" "$t_seat"
     fi
     mmry_cf_say "$MMRY_CF_STARTED_INVITE" "$(mmry_host_formation_ref seat "$c_id")"
     mmry_cf_use_note
-    if [[ "$t_made" == "true" ]]; then
-        # The lead of a new Team is told what any lead is.
-        [[ -z "$display_name" ]] || echo "The others see you as \"${display_name}\"."
-        echo "${MMRY_FORMATION_LEAD_RULE}"
-        if declare -F mmry_host_lead_notice >/dev/null 2>&1; then mmry_host_lead_notice start || true; fi
-    fi
     exit 0
 fi
 

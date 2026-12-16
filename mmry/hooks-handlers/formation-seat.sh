@@ -65,7 +65,12 @@ if [[ "$arg" == "--release" ]]; then
 fi
 
 if ! mmry_seat_formation_team "$arg" "$team_id" "$session_id"; then
-    mmry_cf_refusal
+    if [[ "${MMRY_HTTP_CODE:-}" == "403" && "$(mmry_cf_field '.code')" == "start_your_formation_first" ]]; then
+        # The service does not count this session in a Formation (contract 1.5): row 25, as above.
+        mmry_cf_say "$MMRY_CF_SEAT_NO_TEAM" "$(mmry_host_formation_ref start '"what the formation is for"')"
+    else
+        mmry_cf_refusal
+    fi
     exit 1
 fi
 

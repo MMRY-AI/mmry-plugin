@@ -21,8 +21,8 @@ _requests() { sed -E 's/\?.*//' "$STUB/log"; }
 _body() { grep -F "$1 $2 " "$STUB/bodies" | tail -1 | sed -E 's/^[^ ]+ [^ ]+ //'; }
 _says() { local t="$1"; shift; local want; printf -v want "$t" "$@"; [[ "$output" == *"$want"* ]] || { echo "wanted: $want"; echo "got: $output"; return 1; }; }
 _no_record() { [ ! -e "${TMPDIR}/.mmry-formation-${SID}" ]; }
-_started() {   # _started TEAM_ID SEAT_ID TEAM_CREATED
-    cf_reply POST /api/formations 201 "{\"id\":160,\"formationType\":\"Coordination\",\"seatedTeam\":{\"teamFormationId\":$1,\"seatId\":$2,\"teamCreated\":$3}}"
+_started() {   # _started TEAM_ID SEAT_ID    (contract 1.5: seatedTeam has no teamCreated)
+    cf_reply POST /api/formations 201 "{\"id\":160,\"formationType\":\"Coordination\",\"seatedTeam\":{\"seatId\":$2,\"teamFormationId\":$1,\"teamName\":\"MMRY 1.42\"}}"
 }
 
 # ---- start --coordination -------------------------------------------------------------------------
@@ -42,24 +42,42 @@ _started() {   # _started TEAM_ID SEAT_ID TEAM_CREATED
     [ "$(cf_state_line 1)" = "145" ]
 }
 
-@test "32010 start: a session in no Formation gets a Team, and it is the Team that is recorded" {
+# STARTING IS ALWAYS TWO STEPS (Eric, 2026-12-16; contract 1.5): a session starts its own Team first,
+# then starts the Coordination Formation from it. MMRY AI never makes a Team for a session in no Formation.
+@test "32010 start: a session in no Formation is refused with row 52 before anything is sent, and nothing is written" {
     bash "${HANDLERS}/formation-state.sh" clear "$SID"
     _no_record
-    _started 170 41 true
-    cf_run start "January launch" --coordination --team-name "Plugin team"
-    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ "$(_body POST /api/formations | jq -r .teamName | tr -d '\r')" = "Plugin team" ] || { cat "$STUB/bodies"; return 1; }
-    _says "$MMRY_CF_STARTED_TEAM" 170 "/mmry:formation join 170"
-    _says "$MMRY_CF_STARTED_SEAT" 170 41
-    [ "$(cf_state_line 1)" = "170" ] || { cat "${TMPDIR}/.mmry-formation-${SID}"; return 1; }
+    _started 170 41 false
+    local a
+    for a in "--coordination|January launch" "January launch|--coordination" "--coordination|January launch|--team-name|Plugin team"; do
+        : > "$STUB/log"
+        local -a args; IFS='|' read -r -a args <<< "$a"
+        cf_run start "${args[@]}"
+        [ "$status" -eq 1 ] || { echo "[$a] $output"; return 1; }
+        local want; printf -v want "$MMRY_CF_START_NO_TEAM" '/mmry:formation start "what the formation is for"'
+        [ "$output" = "$want" ] || { echo "[$a] $output"; return 1; }
+        [ -z "$(_requests)" ] || { echo "[$a] sent:"; _requests; return 1; }
+        _no_record || { echo "[$a] a record was written"; return 1; }
+        [ -z "$(cf_position)" ] || { echo "[$a] a position was written"; return 1; }
+    done
 }
 
-@test "32010 start: a lead whose local record was lost gets its Team back, from the service's answer" {
-    bash "${HANDLERS}/formation-state.sh" clear "$SID"
-    _started 145 31 false
+@test "32010 start: the service's start_your_formation_first is told with row 52, and the Team record stands" {
+    cf_reply POST /api/formations 403 '{"error":"This session is not in a Formation.","code":"start_your_formation_first"}'
     cf_run start --coordination "January launch"
+    [ "$status" -eq 1 ]
+    local want; printf -v want "$MMRY_CF_START_NO_TEAM" '/mmry:formation start "what the formation is for"'
+    [ "$output" = "$want" ] || { echo "$output"; return 1; }
+    [ "$(cf_state_line 1)" = "145" ]
+}
+
+@test "32010 start: no Team is ever made here: no team name is sent, and the withdrawn sentence is gone" {
+    _started 145 31 false
+    cf_run start --coordination "January launch" --team-name "Plugin team"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" != *"This session was not in a Formation"* ]] || { echo "$output"; return 1; }
+    [ "$(_body POST /api/formations | jq -c 'has("teamName")' | tr -d '\r')" = "false" ] || { cat "$STUB/bodies"; return 1; }
+    [ -z "${MMRY_CF_STARTED_TEAM+set}" ] || { echo "row 19 is still defined"; return 1; }
+    ! grep -rn "STARTED_TEAM\|team-name\|teamCreated" "${HANDLERS}" || return 1
     [ "$(cf_state_line 1)" = "145" ]
 }
 
@@ -76,8 +94,9 @@ _started() {   # _started TEAM_ID SEAT_ID TEAM_CREATED
     [ "$(cf_state_line 1)" = "171" ]
 }
 
+# An older service refuses a session it counts in a Formation (409, below). It starts an ordinary one only
+# for a session it counts in none, whose local record was stale; that session now leads what it started.
 @test "32010 start: an older service starts an ordinary Formation, and no Coordination Formation is claimed" {
-    bash "${HANDLERS}/formation-state.sh" clear "$SID"
     cf_reply POST /api/formations 201 '{"id":172,"objective":"January launch"}'
     cf_run start --coordination "January launch"
     [ "$status" -eq 1 ]
@@ -156,6 +175,16 @@ _started() {   # _started TEAM_ID SEAT_ID TEAM_CREATED
     [ "$status" -eq 1 ]
     _says "$MMRY_CF_SEAT_NO_TEAM" '/mmry:formation start "what the formation is for"'
     [ -z "$(_requests)" ] || { _requests; return 1; }
+}
+
+# Contract 1.5: the service gives seat the same refusal as start. Row 25 is the seat's own words for it.
+@test "32010 seat: the service's start_your_formation_first is told with row 25, and the Team record stands" {
+    cf_reply POST "$C/seats" 403 '{"error":"This session is not in a Formation.","code":"start_your_formation_first"}'
+    cf_run seat 160
+    [ "$status" -eq 1 ]
+    local want; printf -v want "$MMRY_CF_SEAT_NO_TEAM" '/mmry:formation start "what the formation is for"'
+    [ "$output" = "$want" ] || { echo "$output"; return 1; }
+    [ "$(cf_state_line 1)" = "145" ]
 }
 
 @test "32010 seat: no answer, a server error or an unreadable answer is never reported as seated" {
