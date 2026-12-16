@@ -546,6 +546,13 @@ _codex_tree() {
                     grep -q "\`formation_${v}\`" "$skill" || missing="${missing} ${v}(tool)"
                 done
                 ! grep -q "formation-hold.sh" "$skill" || missing="${missing} hold(script-named)" ;;
+            # #32011: a Team's seat at a Coordination Formation is two tools, formation_seat and
+            # formation_unseat (one script, formation-seat.sh, serves both).
+            seat)
+                for t in formation_seat formation_unseat; do
+                    grep -q "\`${t}\`" "$skill" || missing="${missing} ${t}(tool)"
+                done
+                ! grep -q "formation-seat.sh" "$skill" || missing="${missing} seat(script-named)" ;;
             *)
                 grep -q "formation-${op}.sh" "$skill" || missing="${missing} ${op}" ;;
         esac
