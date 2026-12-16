@@ -333,8 +333,10 @@ _journey() {
     for m in m1 m2 m3; do
         [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
     done
-    # HOW THEY ARE MARKED: not at all. Each repeated line is byte for byte the line shown the first
-    # time, so nothing tells the assistant it has seen it before, and none says SENT WHILE YOU WERE AWAY.
+    # HOW THEY ARE MARKED: not at all. The batch header counts them as new (7, not 4), each repeated
+    # line is byte for byte the line shown the first time, so nothing tells the assistant it has seen
+    # it before, and none says SENT WHILE YOU WERE AWAY.
+    [[ "$output" == *"MMRY AI Formation Transmission (7 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
     for m in m1 m2 m3; do
         local again first
         again="$(_line "($m)")"
@@ -366,6 +368,7 @@ _journey() {
     for m in m1 m2 m3; do
         [ "$(_times "($m)")" -eq 0 ] || { echo "($m) repeated after the plugin leave: [$output]"; return 1; }
     done
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
     for m in m4 m5; do
         [[ "$(_line "($m)")" == *"SENT WHILE YOU WERE AWAY: said while away ($m)"* ]] || { echo "[$output]"; return 1; }
     done
