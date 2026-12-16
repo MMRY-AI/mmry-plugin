@@ -152,7 +152,7 @@ UNREAD='UNREAD MESSAGE. A message to Member 12 has waited 5 minutes without bein
     cf_table 1001 09:00:00 "said at the new one"
     cf_check tool
     [ "$status" -eq 2 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"said at the new one"* ]]
+    [[ "$output" == *"said at the new one"* ]] || { echo "$output"; return 1; }
     [[ "$(cf_last_poll)" == *"&tableId=159&tableSince=2026-12-16T23%3A00%3A00&tableSinceId=5000"* ]] || { cf_last_poll; return 1; }
     [ "$(cf_position)" = "160 2026-12-16T09:00:00 1001" ]
 }

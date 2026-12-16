@@ -9,7 +9,9 @@ load '../helpers/coordination-stub'
 
 setup() {
     cf_setup
-    source "${HANDLERS}/lib-wording-32010.sh"; set +eu
+    # The wording file switches on nounset and pipefail; those two go back off. errexit stays ON: bats
+    # fails a test only through it, so without it no line of a test below could ever fail.
+    source "${HANDLERS}/lib-wording-32010.sh"; set +u +o pipefail
     C=/api/formations/160
     T=/api/formations/145
     SEATED='{"seatId":31,"coordinationFormationId":160,"coordinationName":"January launch","teamFormationId":145,"teamName":"MMRY 1.42","leftDate":null,"isLive":true}'
@@ -29,7 +31,8 @@ _started() {   # _started TEAM_ID SEAT_ID TEAM_CREATED
     _started 145 31 false
     cf_run start --coordination "January launch"
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [ "$(_requests)" = "POST /api/formations" ] || { _requests; return 1; }
+    # The session is registered first, as for every start; then the one start.
+    [ "$(_requests)" = "POST /api/sessions"$'\n'"POST /api/formations" ] || { _requests; return 1; }
     [ "$(_body POST /api/formations | jq -c '[.objective, .sessionId, .formationType, has("teamName")]' | tr -d '\r')" = "[\"January launch\",\"$SID\",\"Coordination\",false]" ] || { cat "$STUB/bodies"; return 1; }
     _says "$MMRY_CF_STARTED" 160 "January launch"
     _says "$MMRY_CF_STARTED_SEAT" 145 31
@@ -49,6 +52,15 @@ _started() {   # _started TEAM_ID SEAT_ID TEAM_CREATED
     _says "$MMRY_CF_STARTED_TEAM" 170 "/mmry:formation join 170"
     _says "$MMRY_CF_STARTED_SEAT" 170 41
     [ "$(cf_state_line 1)" = "170" ] || { cat "${TMPDIR}/.mmry-formation-${SID}"; return 1; }
+}
+
+@test "32010 start: a lead whose local record was lost gets its Team back, from the service's answer" {
+    bash "${HANDLERS}/formation-state.sh" clear "$SID"
+    _started 145 31 false
+    cf_run start --coordination "January launch"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" != *"This session was not in a Formation"* ]] || { echo "$output"; return 1; }
+    [ "$(cf_state_line 1)" = "145" ]
 }
 
 @test "32010 start: with no flag nothing new is sent, and a session already in a Formation is still refused" {
@@ -158,12 +170,20 @@ _started() {   # _started TEAM_ID SEAT_ID TEAM_CREATED
     done
 }
 
-@test "32010 seat: an upgrade refusal prints its one sentence" {
-    cf_reply POST "$C/seats" 403 '{"error":"Coordination needs the Formation add-on.","code":"upgrade_required","upgradeUrl":"https://mmryai.com/portal"}'
-    cf_run seat 160
-    [ "$status" -eq 1 ]
-    [[ "$output" == *"Coordination needs the Formation add-on."* ]] || { echo "$output"; return 1; }
-    [ "$(cf_state_line 1)" = "145" ]
+# The same rule as every Formation command (#34285): the sentence once, and nothing more is asked for.
+@test "32010 seat: an account without Formation is told once, by seat and by unseat, and the membership is cleared" {
+    local sentence="Formation is not on this account. An account administrator can add it." a
+    for a in 160 --release; do
+        : > "$STUB/replies"; : > "$STUB/log"
+        bash "${HANDLERS}/formation-state.sh" set 145 "$SID"
+        cf_reply POST "$C/seats" 403 "{\"error\":\"$sentence\",\"code\":\"formation_upgrade_required\"}"
+        cf_reply GET "$T" 403 "{\"error\":\"$sentence\",\"code\":\"formation_upgrade_required\"}"
+        cf_run seat "$a"
+        [ "$status" -eq 1 ]
+        [ "$output" = "$sentence" ] || { echo "[$a] $output"; return 1; }
+        _no_record || { echo "[$a] the membership was kept"; return 1; }
+        [ "$(cf_calls)" = "1" ] || { _requests; return 1; }
+    done
 }
 
 # ---- unseat ---------------------------------------------------------------------------------------
@@ -238,4 +258,15 @@ _registered() {
     [ "$status" -eq 0 ]
     [ -z "$output" ] || { echo "$output"; return 1; }
     [ -z "$(_requests)" ] || { _requests; return 1; }
+
+    # The check would stay quiet by itself, so the gate is also watched alone: the real gate, beside a
+    # stand-in for what it opens onto.
+    local root="${BATS_TEST_TMPDIR}/root"; mkdir -p "$root/hooks-handlers"
+    cp "${HANDLERS}/formation-gate.sh" "$root/hooks-handlers/"
+    printf '#!/usr/bin/env bash\necho OPENED\n' > "$root/hooks-handlers/hook-guard.sh"
+    run env "${CF_ENV[@]}" bash "$root/hooks-handlers/formation-gate.sh" formation-check
+    [ -z "$output" ] || { echo "open with only a position left behind"; return 1; }
+    bash "${HANDLERS}/formation-state.sh" set 145 "$SID"
+    run env "${CF_ENV[@]}" bash "$root/hooks-handlers/formation-gate.sh" formation-check
+    [ "$output" = "OPENED" ] || { echo "shut for a member: $output"; return 1; }
 }

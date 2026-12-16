@@ -10,7 +10,9 @@ load '../helpers/coordination-stub'
 setup() {
     cf_setup
     cf_team_record Lead 160 31
-    source "${HANDLERS}/lib-wording-32010.sh"; set +eu
+    # The wording file switches on nounset and pipefail; those two go back off. errexit stays ON: bats
+    # fails a test only through it, so without it no line of a test below could ever fail.
+    source "${HANDLERS}/lib-wording-32010.sh"; set +u +o pipefail
     C=/api/formations/160
     T=/api/formations/145
     SEAT='{"seatId":31,"coordinationFormationId":160,"coordinationName":"January launch","teamFormationId":145,"teamName":"MMRY 1.42","leftDate":null,"isLive":true,"assignment":"Build the plugin","progress":"Assigned"}'
@@ -78,7 +80,7 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     cf_reply POST "$C/transmissions" 201 '{"stored":0}'
     cf_run say "hello" --coordination
     [ "$status" -eq 1 ]
-    [[ "$output" != "Sent"* ]]
+    [[ "$output" != "Sent"* ]] || { echo "$output"; return 1; }
     : > "$STUB/replies"
     cf_team_record Lead 160 31
     cf_reply POST "$C/transmissions" 502 '<html>'
@@ -376,11 +378,14 @@ _each_flagged() {
     cf_reply GET /api/formations/active 200 '[{"id":145,"name":"MMRY 1.42","formationType":"Team"},{"id":160,"name":"January launch","formationType":"Coordination"}]'
     cf_run list
     [ "$status" -eq 0 ]
+    # jq on Windows ends its lines with CR LF; the words are what is tested here.
+    output="${output//$'\r'/}"
     [[ "$output" == '  145  MMRY 1.42  [Team]'$'\n''  160  January launch  [Coordination]'$'\n'* ]] || { echo "$output"; return 1; }
     _says "$MMRY_CF_LIST_NOTE" "/mmry:formation seat <id>"
     # With no Coordination Formation, or an older service, nothing is said about one.
     : > "$STUB/replies"
     cf_reply GET /api/formations/active 200 '[{"id":145,"name":"MMRY 1.42"}]'
     cf_run list
+    output="${output//$'\r'/}"
     [ "$output" = $'  145  MMRY 1.42\nThe list shows each Formation\'s id and name. Join one to see its members and messages.' ] || { echo "$output"; return 1; }
 }

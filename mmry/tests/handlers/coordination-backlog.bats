@@ -92,7 +92,7 @@ _collect() {
     cf_check tool
     [ "$status" -eq 2 ]
     [[ "$output" == *"team one"* && "$output" == *"team two"* && "$output" == *"] m001 "* ]] || { echo "$output"; return 1; }
-    (( ${#output} <= LIMIT ))
+    (( ${#output} <= LIMIT )) || { echo "${#output}"; return 1; }
     local first; first="$(grep -cE '\] m[0-9]{3} ' <<< "$output")"
     [[ "$output" == *"($(( first + 2 )) new)"* ]] || { echo "$output"; return 1; }
     [[ "$output" == *"$(( 15 - first )) more messages from the Coordination Formation are waiting."* ]] || { echo "$output"; return 1; }
@@ -107,7 +107,7 @@ _collect() {
     cf_check tool
     [ "$status" -eq 2 ]
     [[ "$output" == *"zzzz"* && "$output" != *"] m001 "* ]] || { echo "${output: -900}"; return 1; }
-    [[ "$output" == *"(1 new)"* ]]
+    [[ "$output" == *"(1 new)"* ]] || { echo "${output:0:900}"; return 1; }
     [[ "$output" == *"2 more messages from the Coordination Formation are waiting."* ]] || { echo "${output: -900}"; return 1; }
     [ -z "$(cf_position)" ] || { cf_position; return 1; }
     cf_check tool
