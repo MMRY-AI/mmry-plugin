@@ -41,6 +41,25 @@ printf '%s %s\n' "$method" "$url" >> "$FAKE_URL_LOG"
 [[ -n "$body" ]] && printf '%s\n' "$body" >> "$FAKE_BODY_LOG"
 returned='null'
 [[ -n "${FAKE_RETURNED:-}" ]] && returned='"2026-10-19T10:00:00"'
+# THE STATEFUL SERVICE (#32009, R-09 and R-10). Only when FAKE_SVC names a folder; every other test
+# leaves it unset and gets exactly the answers below. $FAKE_SVC/member holds three lines: "member" or
+# "away", when the latest absence began, and when the member came back. $FAKE_SVC/messages holds one
+# message per line. A leave marks the absence, a join during one returns the seat, and the message
+# read answers as usp_Mnemo_GetFormationTransmissions does: nothing to a caller that is not a current
+# member, everything after the exclusive (since, sinceId) position, and sentWhileAway on a message
+# sent inside the absence the member returned from (prod_046, Migration073Edits).
+svc_state=""; svc_from=""; svc_back=""
+if [[ -n "${FAKE_SVC:-}" ]]; then
+    { IFS= read -r svc_state || true; IFS= read -r svc_from || true; IFS= read -r svc_back || true; } < "$FAKE_SVC/member"
+    case "$method $url" in
+        "POST "*/api/formations/leave) printf 'away\n%s\n\n' "$FAKE_NOW" > "$FAKE_SVC/member" ;;
+        "POST "*/api/formations/*/join)
+            if [[ "$svc_state" == away ]]; then
+                printf 'member\n%s\n%s\n' "$svc_from" "$FAKE_NOW" > "$FAKE_SVC/member"
+                returned='"'"$FAKE_NOW"'"'
+            fi ;;
+    esac
+fi
 code=200; resp='{}'
 case "$method $url" in
     "POST "*/api/sessions) code=201; resp='' ;;
@@ -51,6 +70,24 @@ case "$method $url" in
     "GET "*/transmissions/sent*) resp='{"formationId":4242,"member":true,"messages":[]}' ;;
     "GET "*/transmissions*) resp="${FAKE_TX:-[]}" ;;
 esac
+if [[ -n "${FAKE_SVC:-}" && "$method $url" == "GET "*/transmissions\?* ]]; then
+    if [[ "$svc_state" == away ]]; then
+        resp='[]'
+    else
+        since=""; since_id=""; query="${url#*\?}"
+        for kv in ${query//&/ }; do
+            case "$kv" in
+                since=*) since="${kv#since=}"; since="${since//%3A/:}" ;;
+                sinceId=*) since_id="${kv#sinceId=}" ;;
+            esac
+        done
+        resp="$(jq -cs --arg s "$since" --arg i "$since_id" --arg af "$svc_from" --arg rt "$svc_back" '
+            map(select($s == "" or .sentDate > $s
+                       or ($i != "" and .sentDate == $s and .transmissionID > ($i | tonumber))))
+            | sort_by(.sentDate, .transmissionID)
+            | map(.sentWhileAway = ($af != "" and $rt != "" and .sentDate >= $af and .sentDate < $rt))' "$FAKE_SVC/messages" | tr -d '\r')"
+    fi
+fi
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
 printf '%s' "$code"
 exit 0
@@ -187,4 +224,152 @@ TX_OLD_SHAPE='[{"transmissionID":3,"senderRole":"Lead","senderSessionID":null,"s
     [ "$status" -eq 2 ] || { echo "$output"; return 1; }
     [[ "$output" == *"[The lead (12)] older service"* ]] || { echo "$output"; return 1; }
     [[ "$output" != *"SENT WHILE YOU WERE AWAY"* ]] || { echo "$output"; return 1; }
+}
+
+# ---------------------------------------------------------------------------------------------
+# #32009: join through the plugin, leave through the connector, join again through the plugin
+# ---------------------------------------------------------------------------------------------
+# Since #32009 a Codex session that the plugin registered can leave through the connector
+# (mmry_formation_leave), and the service then releases the membership this session holds. That
+# leave runs on the service only: formation-leave.sh never runs, so the local record stays as it was
+# and no delivery position is kept for the return. These two cases measure what the returning
+# session is then shown. The connector leave is stubbed: it changes the service's answer and nothing
+# else. R-10 is the control, the same journey with the plugin's own leave.
+#
+# Seven messages from the lead: m1 to m3 shown before the leave, m4 and m5 sent while away, m6 and
+# m7 sent after the return. No delete of any kind in these cases: the service's state is replaced by
+# writing, never by removing a file.
+
+_svc_start() {
+    export FAKE_SVC="$TEST_TMPDIR/svc"
+    mkdir -p "$FAKE_SVC"
+    printf 'member\n\n\n' > "$FAKE_SVC/member"
+    : > "$FAKE_SVC/messages"
+}
+
+# _say <id> <sentDate> <content>: the lead sends a message to the whole formation.
+_say() {
+    printf '{"transmissionID":%s,"senderRole":"Lead","senderSessionID":null,"senderUserID":1,"senderMemberID":12,"senderName":"The lead","recipientMemberID":null,"content":"%s","sentDate":"%s"}\n' \
+        "$1" "$3" "$2" >> "$FAKE_SVC/messages"
+}
+
+# The stubbed connector leave: the service releases this session's membership. Nothing local changes.
+_connector_leave() { printf 'away\n%s\n\n' "$FAKE_NOW" > "$FAKE_SVC/member"; }
+
+_poll() { run bash "$HH/formation-check.sh" </dev/null; }
+
+# How many lines of the last output carry the tag $1, e.g. "(m1)".
+_times() { printf '%s\n' "$output" | grep -c -F -- "$1" || true; }
+
+# The line of the last output that carries the tag $1.
+_line() { printf '%s\n' "$output" | grep -F -- "$1" || true; }
+
+# The journey up to the poll after the return; $1 is the leave to use: "connector" or "plugin".
+_journey() {
+    _svc_start
+    export FAKE_NOW="2026-10-19T09:00:00"
+    run bash "$HH/formation-join.sh" 4242
+    [ "$status" -eq 0 ] || { echo "first join: $output"; return 1; }
+
+    _say 1 "2026-10-19T09:01:00" "said before the leave (m1)"
+    _say 2 "2026-10-19T09:02:00" "said before the leave (m2)"
+    _say 3 "2026-10-19T09:03:00" "said before the leave (m3)"
+    _poll
+    [ "$status" -eq 2 ] || { echo "first poll: status $status [$output]"; return 1; }
+    FIRST_OUTPUT="$output"
+    [ "$(_state)" = "4242 2026-10-19T09:03:00" ] || { echo "position after the first poll: [$(_state)]"; return 1; }
+
+    export FAKE_NOW="2026-10-19T09:10:00"
+    if [[ "$1" == connector ]]; then
+        _connector_leave
+    else
+        run bash "$HH/formation-leave.sh"
+        [ "$status" -eq 0 ] || { echo "plugin leave: $output"; return 1; }
+    fi
+    STATE_AFTER_LEAVE="$(_state)"
+
+    _say 4 "2026-10-19T09:11:00" "said while away (m4)"
+    _say 5 "2026-10-19T09:12:00" "said while away (m5)"
+    # A check while away. After the connector leave the hooks still poll, and the service answers a
+    # caller that is not a member with nothing; after the plugin's leave nothing polls at all.
+    _poll
+    AWAY_OUTPUT="$output"
+    STATE_WHILE_AWAY="$(_state)"
+
+    export FAKE_NOW="2026-10-19T09:20:00"
+    run bash "$HH/formation-join.sh" 4242
+    [ "$status" -eq 0 ] || { echo "rejoin: $output"; return 1; }
+    REJOIN_OUTPUT="$output"
+    STATE_AFTER_REJOIN="$(_state)"
+
+    _say 6 "2026-10-19T09:21:00" "said after the return (m6)"
+    _say 7 "2026-10-19T09:22:00" "said after the return (m7)"
+    : > "$URLS"
+    _poll
+    [ "$status" -eq 2 ] || { echo "poll after the return: status $status [$output]"; return 1; }
+    RETURN_URL="$(grep 'transmissions?sessionId=' "$URLS" || true)"
+}
+
+@test "R-09 #32009 a rejoin after a connector leave skips nothing, and shows m1 to m3 again, once each, unmarked" {
+    _journey connector
+
+    # NO MESSAGE IS SKIPPED: every message sent while away and after the return arrives, once.
+    for m in m4 m5 m6 m7; do
+        [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
+    done
+
+    # Measured: the connector leave leaves the local record as it was, position included, and the
+    # check made while away was answered with nothing and moved nothing.
+    [ "$STATE_AFTER_LEAVE" = "4242 2026-10-19T09:03:00" ] || { echo "after the connector leave: [$STATE_AFTER_LEAVE]"; return 1; }
+    [ "$STATE_WHILE_AWAY" = "4242 2026-10-19T09:03:00" ] || { echo "while away: [$STATE_WHILE_AWAY]"; return 1; }
+    [[ "$AWAY_OUTPUT" != *"(m4)"* ]] || { echo "a message reached a session that was not a member: [$AWAY_OUTPUT]"; return 1; }
+    # The rejoin overwrites that record and finds no kept position, so the position is lost.
+    [ "$STATE_AFTER_REJOIN" = "4242 " ] || { echo "after the rejoin: [$STATE_AFTER_REJOIN]"; return 1; }
+    [[ "$REJOIN_OUTPUT" == *"You are back as member 31"* ]] || { echo "$REJOIN_OUTPUT"; return 1; }
+    # So the first poll after the return asks from the start.
+    [[ -n "$RETURN_URL" && "$RETURN_URL" != *"since="* ]] || { echo "poll after the return asked: [$RETURN_URL]"; return 1; }
+
+    # WHAT REPEATS: the three messages shown before the leave, each exactly once more.
+    for m in m1 m2 m3; do
+        [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
+    done
+    # HOW THEY ARE MARKED: not at all. Each repeated line is byte for byte the line shown the first
+    # time, so nothing tells the assistant it has seen it before, and none says SENT WHILE YOU WERE AWAY.
+    for m in m1 m2 m3; do
+        local again first
+        again="$(_line "($m)")"
+        first="$(printf '%s\n' "$FIRST_OUTPUT" | grep -F -- "($m)" || true)"
+        [[ -n "$first" && "$again" == "$first" ]] || { echo "($m) first [$first] again [$again]"; return 1; }
+        [[ "$again" != *"SENT WHILE YOU WERE AWAY"* ]] || { echo "($m) marked away: [$again]"; return 1; }
+    done
+    # The messages sent while away are marked as such, and those sent after the return are not.
+    for m in m4 m5; do
+        [[ "$(_line "($m)")" == *"SENT WHILE YOU WERE AWAY: said while away ($m)"* ]] || { echo "[$output]"; return 1; }
+    done
+    for m in m6 m7; do
+        [[ "$(_line "($m)")" != *"SENT WHILE YOU WERE AWAY"* ]] || { echo "[$output]"; return 1; }
+    done
+}
+
+@test "R-10 #32009 control: the same journey with the plugin's own leave skips nothing and repeats nothing" {
+    _journey plugin
+
+    for m in m4 m5 m6 m7; do
+        [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
+    done
+
+    # The plugin's leave stops delivery here and keeps the position; the rejoin restores it.
+    [ -z "$STATE_AFTER_LEAVE" ] || { echo "after the plugin leave: [$STATE_AFTER_LEAVE]"; return 1; }
+    [ "$STATE_AFTER_REJOIN" = "4242 2026-10-19T09:03:00" ] || { echo "after the rejoin: [$STATE_AFTER_REJOIN]"; return 1; }
+    [[ "$RETURN_URL" == *"since=2026-10-19T09%3A03%3A00&sinceId=3"* ]] || { echo "poll after the return asked: [$RETURN_URL]"; return 1; }
+
+    for m in m1 m2 m3; do
+        [ "$(_times "($m)")" -eq 0 ] || { echo "($m) repeated after the plugin leave: [$output]"; return 1; }
+    done
+    for m in m4 m5; do
+        [[ "$(_line "($m)")" == *"SENT WHILE YOU WERE AWAY: said while away ($m)"* ]] || { echo "[$output]"; return 1; }
+    done
+    for m in m6 m7; do
+        [[ "$(_line "($m)")" != *"SENT WHILE YOU WERE AWAY"* ]] || { echo "[$output]"; return 1; }
+    done
 }
