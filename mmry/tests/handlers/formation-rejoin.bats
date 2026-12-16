@@ -57,6 +57,9 @@ if [[ -n "${FAKE_SVC:-}" ]]; then
             if [[ "$svc_state" == away ]]; then
                 printf 'member\n%s\n%s\n' "$svc_from" "$FAKE_NOW" > "$FAKE_SVC/member"
                 returned='"'"$FAKE_NOW"'"'
+            elif [[ "$svc_state" == removed ]]; then
+                # R-12: the first membership ended for good; this join begins a new one, not a return.
+                printf 'member\n\n\n' > "$FAKE_SVC/member"
             fi ;;
     esac
 fi
@@ -71,7 +74,7 @@ case "$method $url" in
     "GET "*/transmissions*) resp="${FAKE_TX:-[]}" ;;
 esac
 if [[ -n "${FAKE_SVC:-}" && "$method $url" == "GET "*/transmissions\?* ]]; then
-    if [[ "$svc_state" == away ]]; then
+    if [[ "$svc_state" == away || "$svc_state" == removed ]]; then
         resp='[]'
     else
         since=""; since_id=""; query="${url#*\?}"
@@ -81,8 +84,11 @@ if [[ -n "${FAKE_SVC:-}" && "$method $url" == "GET "*/transmissions\?* ]]; then
                 sinceId=*) since_id="${kv#sinceId=}" ;;
             esac
         done
-        resp="$(jq -cs --arg s "$since" --arg i "$since_id" --arg af "$svc_from" --arg rt "$svc_back" '
-            map(select($s == "" or .sentDate > $s
+        # R-11: a message that names a formationId is served only by that formation's read.
+        tx_fid="${url%%/transmissions*}"; tx_fid="${tx_fid##*/}"
+        resp="$(jq -cs --arg s "$since" --arg i "$since_id" --arg af "$svc_from" --arg rt "$svc_back" --arg f "$tx_fid" '
+            map(select((.formationId // ($f | tonumber)) == ($f | tonumber)))
+            | map(select($s == "" or .sentDate > $s
                        or ($i != "" and .sentDate == $s and .transmissionID > ($i | tonumber))))
             | sort_by(.sentDate, .transmissionID)
             | map(.sentWhileAway = ($af != "" and $rt != "" and .sentDate >= $af and .sentDate < $rt))' "$FAKE_SVC/messages" | tr -d '\r')"
@@ -248,10 +254,13 @@ _svc_start() {
     : > "$FAKE_SVC/messages"
 }
 
-# _say <id> <sentDate> <content>: the lead sends a message to the whole formation.
+# _say <id> <sentDate> <content> [formationId]: the lead sends a message to the whole formation. With
+# no formationId the message is served by any formation's read, as every case before R-11 expects.
 _say() {
-    printf '{"transmissionID":%s,"senderRole":"Lead","senderSessionID":null,"senderUserID":1,"senderMemberID":12,"senderName":"The lead","recipientMemberID":null,"content":"%s","sentDate":"%s"}\n' \
-        "$1" "$3" "$2" >> "$FAKE_SVC/messages"
+    local f=""
+    [[ -n "${4:-}" ]] && f='"formationId":'"$4"','
+    printf '{%s"transmissionID":%s,"senderRole":"Lead","senderSessionID":null,"senderUserID":1,"senderMemberID":12,"senderName":"The lead","recipientMemberID":null,"content":"%s","sentDate":"%s"}\n' \
+        "$f" "$1" "$3" "$2" >> "$FAKE_SVC/messages"
 }
 
 # The stubbed connector leave: the service releases this session's membership. Nothing local changes.
@@ -283,6 +292,15 @@ _journey() {
     export FAKE_NOW="2026-10-19T09:10:00"
     if [[ "$1" == connector ]]; then
         _connector_leave
+    elif [[ "$1" == removed ]]; then
+        # R-12: the lead removed this member. The service ends the membership; nothing local changes.
+        printf 'removed\n\n\n' > "$FAKE_SVC/member"
+    elif [[ "$1" == plugin-new ]]; then
+        # R-13: the plugin's own leave, and the membership it ended is not given back: the next join
+        # begins a new one.
+        run bash "$HH/formation-leave.sh"
+        [ "$status" -eq 0 ] || { echo "plugin leave: $output"; return 1; }
+        printf 'removed\n\n\n' > "$FAKE_SVC/member"
     else
         run bash "$HH/formation-leave.sh"
         [ "$status" -eq 0 ] || { echo "plugin leave: $output"; return 1; }
@@ -369,4 +387,82 @@ _journey() {
     for m in m6 m7; do
         [[ "$(_line "($m)")" != *"SENT WHILE YOU WERE AWAY"* ]] || { echo "[$output]"; return 1; }
     done
+}
+
+@test "R-11 #32009 a join while holding a record for a DIFFERENT formation starts fresh and mixes nothing in" {
+    _svc_start
+    export FAKE_NOW="2026-10-19T09:00:00"
+    run bash "$HH/formation-join.sh" 5151
+    [ "$status" -eq 0 ] || { echo "join 5151: $output"; return 1; }
+
+    # Formation 4242 has history from before this session's position in 5151, and 5151 has its own.
+    _say 1 "2026-10-19T09:01:00" "said in 4242 (m1)" 4242
+    _say 2 "2026-10-19T09:02:00" "said in 4242 (m2)" 4242
+    _say 10 "2026-10-19T09:05:00" "said in 5151 (x1)" 5151
+    _say 11 "2026-10-19T09:06:00" "said in 5151 (x2)" 5151
+    _say 3 "2026-10-19T09:07:00" "said in 4242 (m3)" 4242
+    _poll
+    [ "$status" -eq 2 ] || { echo "poll in 5151: status $status [$output]"; return 1; }
+    [ "$(_times "(x1)")" -eq 1 ] && [ "$(_times "(m1)")" -eq 0 ] || { echo "poll in 5151: [$output]"; return 1; }
+    [ "$(_state)" = "5151 2026-10-19T09:06:00" ] || { echo "position in 5151: [$(_state)]"; return 1; }
+
+    # Leave 5151 through the connector (the local record stays), and join 4242 as a new member.
+    export FAKE_NOW="2026-10-19T09:10:00"
+    _connector_leave
+    printf 'member\n\n\n' > "$FAKE_SVC/member"
+    run bash "$HH/formation-join.sh" 4242
+    [ "$status" -eq 0 ] || { echo "join 4242: $output"; return 1; }
+
+    # The position starts fresh: 5151's position is neither on the record nor kept for later.
+    [ "$(_state)" = "4242 " ] || { echo "after joining 4242: [$(_state)]"; return 1; }
+    ! compgen -G "$TEST_TMPDIR/.mmry-away-*" >/dev/null || { echo "a position was left kept: $(compgen -G "$TEST_TMPDIR/.mmry-away-*")"; return 1; }
+
+    : > "$URLS"
+    _poll
+    [ "$status" -eq 2 ] || { echo "poll in 4242: status $status [$output]"; return 1; }
+    RETURN_URL="$(grep 'transmissions?sessionId=' "$URLS" || true)"
+    [[ "$RETURN_URL" == *"/formations/4242/transmissions?"* && "$RETURN_URL" != *"since="* ]] || { echo "poll in 4242 asked: [$RETURN_URL]"; return 1; }
+    # Nothing of 4242 is skipped, including what was said before 5151's position, and nothing of 5151
+    # is mixed in.
+    for m in m1 m2 m3; do
+        [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times in 4242: [$output]"; return 1; }
+    done
+    for m in x1 x2; do
+        [ "$(_times "($m)")" -eq 0 ] || { echo "($m) of 5151 arrived in 4242: [$output]"; return 1; }
+    done
+    [[ "$output" == *"MMRY AI Formation Transmission (3 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+}
+
+# The first membership ended and a new one began in the same formation: the service does not give the
+# seat back, so the join is not a return and nothing is marked as sent while away.
+_new_membership() {
+    _journey "$1"
+
+    # NO MESSAGE IS SKIPPED: what was said while out and after the new membership began arrives once.
+    for m in m4 m5 m6 m7; do
+        [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the new join: [$output]"; return 1; }
+    done
+    # Measured: nothing shown in the first membership arrives again.
+    for m in m1 m2 m3; do
+        [ "$(_times "($m)")" -eq 0 ] || { echo "($m) arrived again $(_times "($m)") times after the new join: [$output]"; return 1; }
+    done
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+    [[ "$AWAY_OUTPUT" != *"(m4)"* ]] || { echo "a message reached a session that was not a member: [$AWAY_OUTPUT]"; return 1; }
+    [ "$STATE_AFTER_REJOIN" = "4242 2026-10-19T09:03:00" ] || { echo "after the new join: [$STATE_AFTER_REJOIN]"; return 1; }
+    [[ "$RETURN_URL" == *"since=2026-10-19T09%3A03%3A00&sinceId=3"* ]] || { echo "poll after the new join asked: [$RETURN_URL]"; return 1; }
+    # Measured: a new membership is not called a return, and the service marks nothing as sent while
+    # away, so m4 and m5 arrive unmarked.
+    [[ "$REJOIN_OUTPUT" == *"You are member 31"* && "$REJOIN_OUTPUT" != *"back as member"* ]] || { echo "$REJOIN_OUTPUT"; return 1; }
+    [[ "$output" != *"SENT WHILE YOU WERE AWAY"* ]] || { echo "[$output]"; return 1; }
+}
+
+@test "R-12 #32009 removed, then joined again as a new member: nothing skipped, nothing repeated" {
+    _new_membership removed
+    # The removal ended the membership on the service only: the local record kept its position.
+    [ "$STATE_AFTER_LEAVE" = "4242 2026-10-19T09:03:00" ] || { echo "after the removal: [$STATE_AFTER_LEAVE]"; return 1; }
+}
+
+@test "R-13 #32009 left with the plugin's own leave, then joined again as a new member: nothing skipped, nothing repeated" {
+    _new_membership plugin-new
+    [ -z "$STATE_AFTER_LEAVE" ] || { echo "after the plugin leave: [$STATE_AFTER_LEAVE]"; return 1; }
 }
