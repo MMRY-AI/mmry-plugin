@@ -294,7 +294,8 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     cf_reply POST "$C/debrief" 200 '{"closeOut":{"record":"Who did what"}}'
     cf_run debrief "Everything we set out to do was done." --coordination
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    [[ "$output" == "Who did what"* ]] || { echo "$output"; return 1; }
+    # Run 4: the close-out sentence (R2-5) comes first; the account still comes before the confirmation.
+    [[ "$output" == "$MMRY_CF_DEBRIEF_SAVED_AS_TYPED"$'\n'"Who did what"* ]] || { echo "$output"; return 1; }
     _says "$MMRY_CF_DEBRIEFED" 160
     _no_team_write
     [ "$(cf_state_line 1)" = "145" ]
@@ -308,7 +309,8 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     : > "$STUB/replies"; cf_team_answer Lead 160 31
     cf_reply POST "$C/debrief" 403 '{"error":"Only a seated lead may close it out.","code":"x"}'
     cf_run debrief "Everything we set out to do was done." --coordination
-    [ "$status" -eq 1 ]; [ "$output" = "Only a seated lead may close it out." ] || { echo "$output"; return 1; }
+    # Run 4: the close-out sentence was said before the summary left; the refusal follows it as sent.
+    [ "$status" -eq 1 ]; [ "$output" = "$MMRY_CF_DEBRIEF_SAVED_AS_TYPED"$'\n'"Only a seated lead may close it out." ] || { echo "$output"; return 1; }
     [ "$(cf_state_line 1)" = "145" ]
     _no_team_write
 }
@@ -321,11 +323,12 @@ R25='The summary you write is saved, exactly as you type it, in the close-out re
 # Runs one command with what it prints going to a file, and a curl in front of the stand-in that notes,
 # for every request, how many bytes the command had printed by then. $STUB/at-send: "<bytes> <METHOD> <path>".
 _run_noting_sends() {
-    mv "$STUB/bin/curl" "$STUB/bin/curl-stand-in"
+    # Only the first time: moving again would put this wrapper in the stand-in's place, and it would call itself.
+    [[ -e "$STUB/bin/curl-stand-in" ]] || mv "$STUB/bin/curl" "$STUB/bin/curl-stand-in"
     printf '%s\n' '#!/usr/bin/env bash' \
         'm=GET; u=""; p=""; for a in "$@"; do [[ "$p" == -X ]] && m="$a"; case "$a" in http*) u="${a#http://fake.invalid}" ;; esac; p="$a"; done' \
         'printf "%s %s %s\n" "$(wc -c < "$STUB/out" | tr -d " ")" "$m" "${u%%\?*}" >> "$STUB/at-send"' \
-        'exec "$STUB/bin/curl-stand-in" "$@"' > "$STUB/bin/curl"
+        '"$STUB/bin/curl-stand-in" "$@"' > "$STUB/bin/curl"
     chmod +x "$STUB/bin/curl"
     : > "$STUB/out"; : > "$STUB/at-send"
     local s="$1"; shift

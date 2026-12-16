@@ -810,6 +810,15 @@ writes a message to one Team: pass the number as the second argument. There it i
 refused. Progress with no seat id is for this Team's own seat, and it is separate from the work this
 session holds in its Team: reporting one never changes the other.
 
+**Closing it out: tell the user before writing the summary.** `debrief "summary" --coordination` prints
+this first, before the summary is sent; show it as printed, and say it before you write a summary for the
+user: "The summary you write is saved, exactly as you type it, in the close-out record, and everyone who can read that record will see it. Leave out anything private, such as email addresses."
+A Team's own debrief does not print it.
+
+**Once it is closed out, the roster shows only the saved record:** each seat's Team, its work and how
+it ended, under "Teams whose seat has ended:". No Team holds a seat there any more and nothing can be
+sent there. Do not name anybody as seated or leading there from it.
+
 **If the Coordination Formation cannot be found, nothing is sent.** The message is not sent to the Team
 instead. Pass on what the script prints, and do not send it again without the flag unless the user asks.
 

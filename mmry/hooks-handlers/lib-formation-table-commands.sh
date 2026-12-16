@@ -222,6 +222,17 @@ _mmry_cf_roster() {
     _mmry_cf_open
     if ! mmry_get_formation "$MMRY_CF_ID" "$session_id"; then mmry_cf_refusal; exit 1; fi
     mmry_cf_say "$MMRY_CF_ROSTER_HEAD" "$MMRY_CF_ID" "$(mmry_cf_clean "$(mmry_cf_field '.formation.objective')" 1000)"
+    # CLOSED (contract 1.7 and 1.8, section 9): the answer is the saved record's fields only. Every seat
+    # there has ended, nobody leads at it now, the creator's name is not sent and nothing can be sent
+    # there, so only the seats are printed, under the heading that says their seat has ended.
+    if [[ "$(mmry_cf_field '((.formation.status // "Active") | if type == "string" then ascii_downcase else "active" end)')" != "active" ]]; then
+        gone="$(_mmry_cf_seat_lines '.')"
+        if [[ -n "$gone" ]]; then
+            mmry_cf_say "$MMRY_CF_ROSTER_LEFT"
+            printf '%s\n' "$gone"
+        fi
+        return 0
+    fi
     # Who started it (contract 1.4: createdBy is always an object at a Coordination Formation, its name may
     # be null). Said only when the service names the creator. Its display name only, never an email.
     case "$(mmry_cf_field '.formation.createdBy | if type == "object" then (if ((.displayName // "") | mmry_name_clean) != "" then "named" else "nameless" end) else empty end')" in
@@ -252,9 +263,13 @@ _mmry_cf_seat_lines() {
         | [(.seats // [])[] | '"$1"'] | sort_by(.seatId)[]
         | .seatId as $id
         | ((.teamName // "") | mmry_name_clean | mmry_u16cut(100)) as $team
-        | ("  " + ($id | tostring) + "  " + $team + " (Formation " + ((.teamFormationId // "?") | tostring) + ")"
+        | ("  " + ($id | tostring) + "  " + $team
+            + (if (.teamFormationId | type) == "number" and .teamFormationId > 0 then " (Formation " + (.teamFormationId | tostring) + ")" else "" end)
             + (if ((.assignment // "") | mmry_name_clean) != "" then "  - " + (.assignment | mmry_name_clean) else "" end)
-            + (if (.progress // "") == "" then "" elif .progress == "Assigned" then "  [not started]" else "  [" + (.progress | mmry_name_clean) + "]" end)),
+            + (if ((.progress // "") | type) != "string" or (.progress // "") == "" then
+                 # A closed Coordination Formation sends the outcome its record gives a seat in place of progress.
+                 (if ((.outcome // "") | mmry_name_clean) != "" then "  [" + (.outcome | mmry_name_clean) + "]" else "" end)
+               elif .progress == "Assigned" then "  [not started]" else "  [" + (.progress | mmry_name_clean) + "]" end)),
           (if .leftDate == null then
              ($m[] | select(.seatId == $id and .leftDate == null)
               | "      " + (if ((.displayName // "") | mmry_name_clean) != "" then (.displayName | mmry_name_label)
@@ -273,6 +288,9 @@ _mmry_cf_status() {
 _mmry_cf_debrief() {
     local summary="$1" record="" session_id="" team_id="" ok=1
     _mmry_cf_open
+    # Said before the summary leaves (contract 1.7 section 9): it is saved as typed, for every reader of the
+    # record. After the Coordination Formation is resolved, so a command that sends nothing says nothing.
+    mmry_cf_say "$MMRY_CF_DEBRIEF_SAVED_AS_TYPED"
     mmry_debrief_formation "$MMRY_CF_ID" "$summary" || ok=0
     if [[ "$ok" -eq 0 && "${MMRY_HTTP_CODE:-}" != "409" ]]; then mmry_cf_refusal; exit 1; fi
     # Closed out, now or already. The session is still in its Team, so its record stays; only how far

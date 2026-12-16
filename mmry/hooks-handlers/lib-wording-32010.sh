@@ -101,3 +101,6 @@ MMRY_CF_STATUS='Your Team, Formation %s, holds seat %s in Coordination Formation
 MMRY_CF_LIST_NOTE='Sessions do not join a Coordination Formation. A Team takes a seat in it: its lead runs %s.'
 MMRY_CF_DEBRIEFED='Coordination Formation %s is closed out, and its summary is saved. Your Team carries on as before.'
 MMRY_CF_DEBRIEF_CLOSED='Coordination Formation %s is not active, so there is nothing to close out.'
+# Contract 1.7 section 9 (the closer's summary is saved as typed): 32005 wording R2-5, cmo-mmry, word for
+# word. Printed before the summary is sent, and only for a Coordination Formation's debrief.
+MMRY_CF_DEBRIEF_SAVED_AS_TYPED='The summary you write is saved, exactly as you type it, in the close-out record, and everyone who can read that record will see it. Leave out anything private, such as email addresses.'
