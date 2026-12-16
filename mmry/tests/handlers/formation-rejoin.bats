@@ -94,6 +94,11 @@ if [[ -n "${FAKE_SVC:-}" && "$method $url" == "GET "*/transmissions\?* ]]; then
             | map(.sentWhileAway = ($af != "" and $rt != "" and .sentDate >= $af and .sentDate < $rt))' "$FAKE_SVC/messages" | tr -d '\r')"
     fi
 fi
+# R-14 to R-16: the membership question (the watch renewal's and the sweep's) answers member false while
+# this session is out of the formation, as the service does.
+if [[ -n "${FAKE_SVC:-}" && "$method $url" == "GET "*/transmissions/sent* ]] && [[ "$svc_state" == away || "$svc_state" == removed ]]; then
+    resp='{"formationId":4242,"member":false,"messages":[]}'
+fi
 [[ -n "$out" ]] && printf '%s' "$resp" > "$out"
 printf '%s' "$code"
 exit 0
@@ -274,6 +279,29 @@ _times() { printf '%s\n' "$output" | grep -c -F -- "$1" || true; }
 # The line of the last output that carries the tag $1.
 _line() { printf '%s\n' "$output" | grep -F -- "$1" || true; }
 
+# R-14: one idle watch of two seconds that hears nothing and ends with the renewal's membership
+# question, which the stubbed service answers member false. The record must be gone afterwards.
+_renewal_says_not_member() {
+    : > "$URLS"
+    run env MMRY_FORMATION_MODE=idle MMRY_IDLE_POLL_SECONDS=2 MMRY_IDLE_POLL_INTERVAL=1 \
+        bash "$HH/formation-check.sh" </dev/null
+    grep -q '/transmissions/sent' "$URLS" || { echo "control: the renewal never asked: [$(cat "$URLS")]"; return 1; }
+    [ -z "$(_state)" ] || { echo "control: the renewal left the record: [$(_state)]"; return 1; }
+}
+
+# R-15: the record goes stale, and another session's start runs the sweep, which asks the stubbed
+# service and is told member false. The record must be gone afterwards.
+_sweep_says_not_member() {
+    local rec="$TEST_TMPDIR/.mmry-formation-$SID" t ts
+    t=$(( $(date +%s) - 4 * 86400 ))
+    ts="$(date -d "@${t}" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$t" +%Y%m%d%H%M.%S)"
+    touch -t "$ts" "$rec"
+    : > "$URLS"
+    run bash "$HH/session-init.sh" <<< '{"session_id":"cccc3333-later-start","hook_event_name":"SessionStart"}'
+    grep -q "/transmissions/sent?sessionId=${SID}" "$URLS" || { echo "control: the sweep never asked: [$(cat "$URLS")]"; return 1; }
+    [ -z "$(_state)" ] || { echo "control: the sweep left the record: [$(_state)]"; return 1; }
+}
+
 # The journey up to the poll after the return; $1 is the leave to use: "connector" or "plugin".
 _journey() {
     _svc_start
@@ -292,6 +320,14 @@ _journey() {
     export FAKE_NOW="2026-10-19T09:10:00"
     if [[ "$1" == connector ]]; then
         _connector_leave
+    elif [[ "$1" == renewal ]]; then
+        # R-14: the connector leave, then the watch renewal asks and is told member false.
+        _connector_leave
+        _renewal_says_not_member || return 1
+    elif [[ "$1" == sweep ]]; then
+        # R-15: the connector leave, then a later session start sweeps the record as not a member.
+        _connector_leave
+        _sweep_says_not_member || return 1
     elif [[ "$1" == removed ]]; then
         # R-12: the lead removed this member. The service ends the membership; nothing local changes.
         printf 'removed\n\n\n' > "$FAKE_SVC/member"
@@ -465,4 +501,52 @@ _new_membership() {
 @test "R-13 #32009 left with the plugin's own leave, then joined again as a new member: nothing skipped, nothing repeated" {
     _new_membership plugin-new
     [ -z "$STATE_AFTER_LEAVE" ] || { echo "after the plugin leave: [$STATE_AFTER_LEAVE]"; return 1; }
+}
+
+# Round 5 (brief 5, the lead's ruling 12/16 11:33 AM): the two paths that remove the local record
+# when the service says not a member keep its position first, so the rejoin still resumes from it.
+_after_removal() {
+    _journey "$1"
+
+    # NOTHING REPEATS: the three messages shown before the leave do not arrive again.
+    for m in m1 m2 m3; do
+        [ "$(_times "($m)")" -eq 0 ] || { echo "($m) arrived again $(_times "($m)") times after the return: [$output]"; return 1; }
+    done
+    # NO MESSAGE IS SKIPPED: every message sent while away and after the return arrives, once.
+    for m in m4 m5 m6 m7; do
+        [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
+    done
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+    # The record was removed, and the rejoin resumed from the position kept before the removal.
+    [ -z "$STATE_AFTER_LEAVE" ] || { echo "after the removal: [$STATE_AFTER_LEAVE]"; return 1; }
+    [ "$STATE_AFTER_REJOIN" = "4242 2026-10-19T09:03:00" ] || { echo "after the rejoin: [$STATE_AFTER_REJOIN]"; return 1; }
+    [[ "$RETURN_URL" == *"since=2026-10-19T09%3A03%3A00&sinceId=3"* ]] || { echo "poll after the return asked: [$RETURN_URL]"; return 1; }
+    # The kept position was used once.
+    ! compgen -G "$TEST_TMPDIR/.mmry-away-*" >/dev/null || { echo "a kept position was left: $(compgen -G "$TEST_TMPDIR/.mmry-away-*")"; return 1; }
+}
+
+@test "R-14 #32009 connector leave, the watch renewal is told not a member, then rejoin: nothing skipped, nothing repeated" {
+    _after_removal renewal
+}
+
+@test "R-15 #32009 connector leave, a later session start sweeps the record, then rejoin: nothing skipped, nothing repeated" {
+    _after_removal sweep
+}
+
+@test "R-16 #32009 after the renewal removed the record, a DIFFERENT formation joined starts fresh" {
+    _svc_start
+    export FAKE_NOW="2026-10-19T09:00:00"
+    run bash "$HH/formation-join.sh" 4242
+    [ "$status" -eq 0 ] || { echo "first join: $output"; return 1; }
+    _say 1 "2026-10-19T09:01:00" "said before the leave (m1)"
+    _poll
+    [ "$(_state)" = "4242 2026-10-19T09:01:00" ] || { echo "position after the first poll: [$(_state)]"; return 1; }
+    export FAKE_NOW="2026-10-19T09:10:00"
+    _connector_leave
+    _renewal_says_not_member || return 1
+    printf 'member\n\n\n' > "$FAKE_SVC/member"
+    run bash "$HH/formation-join.sh" 4343
+    [ "$status" -eq 0 ] || { echo "join 4343: $output"; return 1; }
+    [ "$(_state)" = "4343 " ] || { echo "after joining 4343: [$(_state)]"; return 1; }
+    ! compgen -G "$TEST_TMPDIR/.mmry-away-*" >/dev/null || { echo "a position was left kept: $(compgen -G "$TEST_TMPDIR/.mmry-away-*")"; return 1; }
 }
