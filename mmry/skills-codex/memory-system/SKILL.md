@@ -67,8 +67,8 @@ conversation. Tell the customer, and find out why with the missing-tools check u
 tools are missing" below: it is one command, needs no network and changes nothing. The recovery
 keeps this conversation's place in a Formation: quit Codex completely, then reopen THIS SAME
 conversation. Never recover by starting a new conversation, by leaving and rejoining the Formation,
-or by using the `mmry_formation_*` connector tools: each of those joins as someone else. A
-Formation message that arrives while the tools are missing says so itself; tell the customer when
+or by using the `mmry_formation_*` connector tools: each of those joins as someone else, or is
+refused. A Formation message that arrives while the tools are missing says so itself; tell the customer when
 you see it. Do not substitute a script for one of these operations.
 
 ## What happens without you doing anything
@@ -201,26 +201,15 @@ point.
 
 ## Formations
 
-> **Use this plugin's `formation_join` and `formation_leave` tools (server `mmry_plugin`),
-> not the `mmry_formation_*` connector tools, for anything that JOINS or LEAVES a group.**
+> **Join and leave a Formation with this plugin's `formation_join` and `formation_leave` tools (server `mmry_plugin`), not the `mmry_formation_*` connector tools.**
 >
-> Both look like they work. They do not do the same thing. The connector tools reach MMRY directly
-> and enrol you under their own identity; this plugin's tools enrol the identity this
-> conversation's hooks use. Join with the connector and you will appear on the roster, your status
-> will say you are a member, and **no message anyone sends you will ever arrive**. Nothing errors.
-> Nothing warns. You simply never hear from your teammates.
+> Messages arrive here on their own only when this conversation joined, or started the Formation, with this plugin's tools. When MMRY AI recognizes that a conversation has this plugin, it refuses `mmry_formation_join`: nothing is joined, and the refusal says what to do. Follow it in the same turn by calling `formation_join` with the Formation's id. If `formation_join` is not offered, follow "If the MMRY tools are missing" below, and do not start a new conversation for it.
 >
-> Measured on a real machine, twice, on 2026-09-21: a session that joined with the connector tools
-> received nothing from two directed messages, while a session that joined through this plugin
-> received the next one within seconds of its next command.
+> If `mmry_formation_join` reports that it joined, or the roster lists this conversation while `formation_status` says it is not in a Formation, messages will not arrive here on their own. Call `mmry_formation_leave` first, then `formation_join`. Keep that order: once this conversation has joined with `formation_join`, `mmry_formation_leave` releases that place instead.
 >
-> The connector tools are fine for reading. `mmry_formation_list` and `mmry_formation_status`
-> answer questions without changing anything. It is joining and leaving that must go through this
-> plugin's tools.
+> `mmry_formation_list` and `mmry_formation_status` are fine for reading. To check this conversation's own place, use `formation_status`, because the connector looks under a different identity.
 >
-> `mmry_formation_list` shows every Formation running on the account by id and name only.
-> Everything else about a Formation is shown only to its current members and the person who
-> created it.
+> `mmry_formation_list` shows every Formation running on the account by id and name only. Everything else about a Formation is shown only to its current members and the person who created it.
 
 A formation carries messages between assistant sessions that cannot otherwise see each other, so
 two people's assistants can work the same job without colliding.
@@ -500,8 +489,9 @@ The recovery is always the same shape: fix what the check names, quit Codex comp
 THIS SAME conversation (in the desktop app, from the conversation list; in a terminal,
 `codex resume` with the id the check prints). Reopening the same conversation keeps its place in a
 Formation and its member id. Never recover by starting a new conversation, by leaving and rejoining
-the Formation, or by using the `mmry_formation_*` connector tools: each of those joins as someone
-else, so the other members see a new member and this conversation's messages stop arriving.
+the Formation, or by using the `mmry_formation_*` connector tools: each of those is refused, or
+joins as someone else, so the other members see a new member and this conversation's messages stop
+arriving.
 
 If the check says MMRY's launcher is not marked executable, the customer runs the same command with
 `--recover` added, in a terminal; that is the one thing it repairs, and it never touches a Formation
