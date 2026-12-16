@@ -86,6 +86,13 @@ cf_reply() {
     printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$f" >> "$STUB/replies"
 }
 
+# cf_team_record ROLE [COORDINATION_ID SEAT_ID]   the answer to GET the Team, where this session is member 713
+cf_team_record() {
+    local seated=""
+    [[ -z "${2:-}" ]] || seated=",\"seatedInFormationId\":$2,\"seatedInFormationName\":\"January launch\",\"seatId\":$3"
+    cf_reply GET "/api/formations/$CF_TEAM" 200 "{\"formation\":{\"id\":$CF_TEAM,\"objective\":\"MMRY 1.42\",\"formationType\":\"Team\",\"seatCount\":0${seated}},\"members\":[{\"id\":712,\"role\":\"Lead\",\"leftDate\":null},{\"id\":713,\"role\":\"$1\",\"sessionId\":\"$SID\",\"leftDate\":null}],\"seats\":[]}"
+}
+
 # cf_team ID HH:MM:SS CONTENT [JQ changes]      a Team line, from the lead, to everyone
 cf_team() {
     jq -c --argjson id "$1" --arg t "2026-12-16T$2" --arg c "$3" \

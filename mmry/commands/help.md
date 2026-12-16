@@ -49,6 +49,10 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
   - `/mmry:formation leave` takes this session out of the Formation.
   - `/mmry:formation remove <memberId>` takes a member whose session has dropped off the Formation (the lead or an administrator).
   - `/mmry:formation status` shows which Formation this session is in.
+  - `/mmry:formation start --coordination "objective"`: Start a Coordination Formation, where the leads of several Teams work together. Your Team takes a seat in it; if this session is not in a Formation, MMRY AI starts a Team for it.
+  - `/mmry:formation seat <id>`: Take a seat for your Team in a Coordination Formation, so its leads can speak and listen there. Only a lead of the Team can do this. A seat here is a Team's place, not a user seat on your bill.
+  - `/mmry:formation unseat`: Give up your Team's seat in its Coordination Formation. Messages from there stop arriving, and your Team carries on. Only a lead of the Team can do this.
+  - `--coordination`: Act on the Coordination Formation where your Team holds a seat. Without it, the command acts on your own Team. Works with say, assign, claim, progress, report, roster, status and debrief.
   - `/mmry:formation queue add "description" [--host <host>]`: Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host.
   - `/mmry:formation queue list`: Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed.
   - `/mmry:formation queue take <piece>`: Take the queued piece you were offered. It becomes your assignment.

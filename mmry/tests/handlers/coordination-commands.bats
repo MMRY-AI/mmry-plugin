@@ -1,0 +1,386 @@
+#!/usr/bin/env bats
+# coordination-commands.bats - which Formation each command acts on (#32010, DD-235).
+#
+# A command acts on the Team. With --coordination it acts on the Coordination Formation the Team holds
+# a seat in, and when that cannot be resolved it stops with nothing sent: it never falls back to the
+# Team. So every test here reads the stub's request log, not only the words printed.
+
+load '../helpers/coordination-stub'
+
+setup() {
+    cf_setup
+    cf_team_record Lead 160 31
+    source "${HANDLERS}/lib-wording-32010.sh"; set +eu
+    C=/api/formations/160
+    T=/api/formations/145
+    SEAT='{"seatId":31,"coordinationFormationId":160,"coordinationName":"January launch","teamFormationId":145,"teamName":"MMRY 1.42","leftDate":null,"isLive":true,"assignment":"Build the plugin","progress":"Assigned"}'
+    SEAT32='{"seatId":32,"coordinationFormationId":160,"coordinationName":"January launch","teamFormationId":150,"teamName":"Portal team","leftDate":null,"isLive":true,"assignment":"Build the page","progress":"Assigned"}'
+}
+
+# Every request sent, one per line, without the query string.
+_requests() { sed -E 's/\?.*//' "$STUB/log"; }
+# Nothing but the resolver's one read of the Team was sent.
+_only_the_read() { [ "$(_requests)" = "GET $T" ] || { echo "sent:"; _requests; return 1; }; }
+_body() { grep -F "$1 $2 " "$STUB/bodies" | tail -1 | sed -E 's/^[^ ]+ [^ ]+ //'; }
+_says() { local t="$1"; shift; local want; printf -v want "$t" "$@"; [[ "$output" == *"$want"* ]] || { echo "wanted: $want"; echo "got: $output"; return 1; }; }
+_no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
+
+# ---- say ------------------------------------------------------------------------------------------
+
+@test "32010 say: with no flag the message goes to the Team, and the Coordination Formation is not asked about" {
+    cf_reply POST "$T/transmissions" 201 '{"stored":1}'
+    cf_run say "hello"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_requests)" = "POST $T/transmissions" ] || { _requests; return 1; }
+    [[ "$output" == "Sent to formation 145."* ]]
+}
+
+@test "32010 say: with the flag the message goes to the Coordination Formation" {
+    cf_reply POST "$C/transmissions" 201 '{"stored":1}'
+    cf_run say "hello" --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_requests)" = "GET $T"$'\n'"POST $C/transmissions" ] || { _requests; return 1; }
+    _says "$MMRY_CF_SAID_ALL" 160
+    [ "$(_body POST "$C/transmissions" | jq -r '.content, .sessionId, has("recipientSeatId"), has("recipientMemberId")' | tr -d '\r' | tr '\n' ' ')" = "hello $SID false false " ]
+}
+
+@test "32010 say: a number with the flag is a seat, sent as recipientSeatId and never as a member" {
+    cf_reply POST "$C/transmissions" 201 '{"stored":1,"recipientSeatId":32}'
+    cf_run say "hello" 32 --coordination --confirm
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_SAID_SEAT" 32 160
+    [ "$(_body POST "$C/transmissions" | jq -c '[.recipientSeatId, has("recipientMemberId")]' | tr -d '\r')" = "[32,false]" ]
+}
+
+@test "32010 say: a message that is exactly the flag's text is still a message to the Team" {
+    cf_reply POST "$T/transmissions" 201 '{"stored":1}'
+    cf_run say "--coordination"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_body POST "$T/transmissions" | jq -r .content | tr -d '\r')" = "--coordination" ]
+}
+
+@test "32010 say: a recipient that is not a seat id is refused before anything is sent" {
+    cf_run say "hello" dana --coordination
+    [ "$status" -eq 1 ]
+    _says "$MMRY_CF_SEAT_ID" "/mmry:formation roster --coordination"
+    [ -z "$(_requests)" ] || { _requests; return 1; }
+}
+
+@test "32010 say: the service's refusal is printed as sent, and nothing went to the Team" {
+    cf_reply POST "$C/transmissions" 400 '{"message":"That Team no longer holds its seat, so a message addressed to it would reach nobody.","stored":0,"code":"seat_ended"}'
+    cf_run say "hello" 32 --coordination
+    [ "$status" -eq 1 ]
+    [ "$output" = "That Team no longer holds its seat, so a message addressed to it would reach nobody." ] || { echo "$output"; return 1; }
+    _no_team_write
+}
+
+@test "32010 say: a 2xx that recorded nothing, and no answer at all, are never reported as sent" {
+    cf_reply POST "$C/transmissions" 201 '{"stored":0}'
+    cf_run say "hello" --coordination
+    [ "$status" -eq 1 ]
+    [[ "$output" != "Sent"* ]]
+    : > "$STUB/replies"
+    cf_team_record Lead 160 31
+    cf_reply POST "$C/transmissions" 502 '<html>'
+    cf_run say "hello" --coordination
+    [ "$status" -eq 1 ]
+    _says "$MMRY_CF_NOT_CONFIRMED" 502
+}
+
+# ---- assign ---------------------------------------------------------------------------------------
+
+@test "32010 assign: with no flag it changes a Team member; with the flag a seat at the Coordination Formation" {
+    cf_reply PUT "$T/members/12" 200 '{"id":12,"role":"Wingman","assignment":"Build it"}'
+    cf_run assign 12 "Build it"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_requests)" = "PUT $T/members/12" ] || { _requests; return 1; }
+
+    : > "$STUB/log"
+    cf_reply GET "$C" 200 "{\"formation\":{\"id\":160,\"objective\":\"January launch\"},\"members\":[],\"seats\":[${SEAT32}]}"
+    cf_reply PUT "$C/seats/32" 200 "$(jq -c '.assignment = "Test it"' <<< "$SEAT32")"
+    cf_run assign 32 "Test it" --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _no_team_write
+    _says "$MMRY_CF_ASSIGNED" 32 " (Portal team)" 160 "Test it"
+    _says "$MMRY_CF_ASSIGNED_TOLD"
+    [ "$(_body PUT "$C/seats/32" | jq -c . | tr -d '\r')" = "{\"sessionId\":\"$SID\",\"assignment\":\"Test it\"}" ]
+}
+
+@test "32010 assign: the same work again is not reported as having been told to anybody" {
+    cf_reply GET "$C" 200 "{\"formation\":{\"id\":160},\"members\":[],\"seats\":[${SEAT32}]}"
+    cf_reply PUT "$C/seats/32" 200 "$SEAT32"
+    cf_run assign 32 "Build the page" --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_ASSIGNED" 32 " (Portal team)" 160 "Build the page"
+    [[ "$output" != *"$MMRY_CF_ASSIGNED_TOLD"* ]] || { echo "$output"; return 1; }
+    # Nor when what it held before could not be read.
+    : > "$STUB/replies"; cf_team_record Lead 160 31
+    cf_reply PUT "$C/seats/32" 200 "$SEAT32"
+    cf_run assign 32 "Build the page" --coordination
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"$MMRY_CF_ASSIGNED_TOLD"* ]] || { echo "$output"; return 1; }
+}
+
+@test "32010 assign: a role, a name, no work or a bad seat id is refused before anything is sent" {
+    local -a try
+    for try in '32|work|Lead' '32|--name|Dana' '32|work|--name|Dana' '32' ; do
+        IFS='|' read -r -a args <<< "$try"
+        cf_run assign "${args[@]}" --coordination
+        [ "$status" -eq 1 ] || { echo "[$try] $output"; return 1; }
+        _says "$MMRY_CF_ASSIGN_WORK_ONLY" || { echo "[$try]"; return 1; }
+    done
+    cf_run assign Portal "work" --coordination
+    [ "$status" -eq 1 ]
+    _says "$MMRY_CF_SEAT_ID" "/mmry:formation roster --coordination"
+    [ -z "$(_requests)" ] || { _requests; return 1; }
+}
+
+# ---- progress -------------------------------------------------------------------------------------
+
+@test "32010 progress: with no flag it reports this member's work, with its number, to the Team" {
+    cf_reply PUT "$T/members/713/progress" 200 "{\"id\":713,\"role\":\"Lead\",\"progress\":\"Blocked\",\"sessionId\":\"$SID\"}"
+    cf_run progress Blocked "waiting"
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_requests)" = "GET $T"$'\n'"PUT $T/members/713/progress" ] || { _requests; return 1; }
+}
+
+@test "32010 progress: with the flag it reports the Team's own seat, and never sends the Team's work number" {
+    # The number of the work this session holds in its Team, as the delivery check records it.
+    bash -c 'source "$1/formation-state.sh"; mmry_formation_work_save 145 713 7 "$2"' _ "$HANDLERS" "$SID"
+    [ "$(bash "${HANDLERS}/formation-state.sh" work "$SID" | tr -d '\r')" = "145 713 7" ]
+    cf_reply PUT "$C/seats/31/progress" 200 "$(jq -c '.progress = "Done"' <<< "$SEAT")"
+    cf_run progress Done "all of it" --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_requests)" = "GET $T"$'\n'"PUT $C/seats/31/progress" ] || { _requests; return 1; }
+    _says "$MMRY_CF_PROGRESS" 31 " (MMRY 1.42)" 160 Done
+    [ "$(_body PUT "$C/seats/31/progress" | jq -c . | tr -d '\r')" = "{\"sessionId\":\"$SID\",\"progress\":\"Done\",\"note\":\"all of it\"}" ]
+    # And the number it holds for its Team is still there.
+    [ "$(bash "${HANDLERS}/formation-state.sh" work "$SID" | tr -d '\r')" = "145 713 7" ]
+}
+
+@test "32010 progress: a seat id first reports for that seat" {
+    cf_reply PUT "$C/seats/32/progress" 200 "$(jq -c '.progress = "Blocked"' <<< "$SEAT32")"
+    cf_run progress 32 Blocked --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_PROGRESS" 32 " (Portal team)" 160 Blocked
+}
+
+@test "32010 progress: Free and --work are refused before anything is sent" {
+    cf_run progress free --coordination
+    [ "$status" -eq 1 ]; _says "$MMRY_CF_NO_FREE"
+    cf_run progress Free "note" --coordination
+    [ "$status" -eq 1 ]; _says "$MMRY_CF_NO_FREE"
+    cf_run progress Done --work 3 --coordination
+    [ "$status" -eq 1 ]; _says "$MMRY_CF_TEAM_ONLY"
+    [ -z "$(_requests)" ] || { _requests; return 1; }
+}
+
+# ---- claim ----------------------------------------------------------------------------------------
+
+@test "32010 claim: with no flag the area is declared in the Team; with the flag at the Coordination Formation" {
+    cf_reply POST "$T/claims" 201 '{"claimId":4,"isNew":true,"overlaps":[]}'
+    cf_run claim src/Billing mmry
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_requests)" = "POST $T/claims" ] || { _requests; return 1; }
+
+    : > "$STUB/log"
+    cf_reply POST "$C/claims" 201 '{"claimId":5,"seatId":31,"isNew":true,"overlaps":[]}'
+    cf_run claim src/Billing mmry --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$(_requests)" = "GET $T"$'\n'"POST $C/claims" ] || { _requests; return 1; }
+    _says "$MMRY_CF_CLAIMED" mmry src/Billing 160
+    _says "$MMRY_CF_CLAIM_CLEAR"
+}
+
+@test "32010 claim: an overlap names the other Team's seat and its area; an area declared again says nobody was told" {
+    cf_reply POST "$C/claims" 200 '{"claimId":5,"seatId":31,"isNew":false,"overlaps":[{"otherSeatId":32,"otherRepository":"mmry","otherPathPrefix":"src"}]}'
+    cf_run claim src/Billing mmry --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_CLAIMED_ALREADY" mmry src/Billing 160
+    _says "$MMRY_CF_CLAIM_OVERLAP"
+    [[ "$output" == *$'\n''  seat 32  mmry :: src' ]] || { echo "$output"; return 1; }
+}
+
+@test "32010 claim: the list and a release act on the Coordination Formation" {
+    cf_reply GET "$C/claims" 200 '[{"claimId":5,"seatId":31,"repository":"mmry","pathPrefix":"src/Billing"}]'
+    cf_run claim --list --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_CLAIMS_HEAD" 160
+    [[ "$output" == *$'\n''  5  seat 31  mmry :: src/Billing' ]] || { echo "$output"; return 1; }
+
+    cf_reply DELETE "$C/claims/5" 200 '{}'
+    cf_run claim --release 5 --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_CLAIM_RELEASED" 5 160
+    cf_run claim --release five --coordination
+    [ "$status" -eq 1 ]; _says "$MMRY_CF_CLAIM_ID" "/mmry:formation claim --list --coordination"
+    _no_team_write
+
+    : > "$STUB/replies"; cf_team_record Lead 160 31
+    cf_reply GET "$C/claims" 200 '[]'
+    cf_run claim --list --coordination
+    _says "$MMRY_CF_CLAIMS_NONE" 160
+}
+
+# ---- report, roster, status, debrief -------------------------------------------------------------
+
+@test "32010 report: with no flag the Team's record; with the flag the Coordination Formation's; an id and the flag together are refused" {
+    cf_reply GET "$T/close-out" 200 '{"record":"The Team record"}'
+    cf_reply GET "$C/close-out" 200 '{"record":"The Coordination record\nsecond line"}'
+    cf_run report
+    [ "$output" = "The Team record" ] || { echo "$output"; return 1; }
+    cf_run report --coordination
+    [ "$status" -eq 0 ]
+    [ "$output" = $'The Coordination record\nsecond line' ] || { echo "$output"; return 1; }
+    cf_run report 160 --coordination
+    [ "$status" -eq 1 ]; [ "$output" = "$MMRY_CF_ID_OR_FLAG" ] || { echo "$output"; return 1; }
+}
+
+@test "32010 roster: the Teams with a seat, their leads, and the Teams whose seat has ended" {
+    local old; old="$(jq -c '.seatId = 30 | .teamFormationId = 140 | .teamName = "Old team" | .leftDate = "2026-12-15T00:00:00" | .assignment = null | .progress = null' <<< "$SEAT")"
+    cf_reply GET "$C" 200 "{\"formation\":{\"id\":160,\"objective\":\"January launch\",\"formationType\":\"Coordination\"},
+        \"members\":[{\"id\":713,\"seatId\":31,\"displayName\":\"PM MMRY Lead\",\"email\":\"lead@example.com\",\"role\":\"Lead\",\"leftDate\":null},
+                     {\"id\":801,\"seatId\":32,\"displayName\":\"Dana\",\"email\":\"dana@example.com\",\"role\":\"Lead\",\"leftDate\":null}],
+        \"seats\":[$SEAT32,$SEAT,$old]}"
+    cf_run roster --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local want; printf -v want '%s\n' "Coordination Formation 160: January launch" "" "$MMRY_CF_ROSTER_SEATS" \
+        "  31  MMRY 1.42 (Formation 145)  - Build the plugin  [not started]" "      PM MMRY Lead  lead@example.com" \
+        "  32  Portal team (Formation 150)  - Build the page  [not started]" "      Dana  dana@example.com" \
+        "$MMRY_CF_ROSTER_LEFT" "  30  Old team (Formation 140)" "" \
+        "To send a message to one Team, run /mmry:formation say \"...\" --to <seatId> --coordination. Leave out the seat id to send it to every Team there."
+    [ "$output" = "${want%$'\n'}" ] || { diff <(printf '%s' "$want") <(printf '%s\n' "$output"); return 1; }
+
+    # --to is what a person types on Claude Code, as in the Team's roster. Codex takes no flags, so it is
+    # told neither of them.
+    CF_ENV+=(MMRY_HOST=codex)
+    run env "${CF_ENV[@]}" bash "${HANDLERS}/formation-roster.sh" --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *"Teams with a seat:"* && "$output" != *"--to"* && "$output" != *"--coordination"* ]] || { echo "$output"; return 1; }
+}
+
+@test "32010 status: with the flag, the seat and where it is, from one request" {
+    cf_run status --coordination
+    [ "$status" -eq 0 ]
+    _says "$MMRY_CF_STATUS" 145 31 160 "January launch"
+    _only_the_read
+}
+
+@test "32010 debrief: with the flag the Coordination Formation is closed out and the session stays in its Team" {
+    printf '%s\n' "160 2026-12-16T09:00:00 1001" > "${TMPDIR}/.mmry-table-${SID}"
+    cf_reply POST "$C/debrief" 200 '{"closeOut":{"record":"Who did what"}}'
+    cf_run debrief "Everything we set out to do was done." --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == "Who did what"* ]] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_DEBRIEFED" 160
+    _no_team_write
+    [ "$(cf_state_line 1)" = "145" ]
+    [ -z "$(cf_position)" ]
+}
+
+@test "32010 debrief: one already closed says so, a refusal is printed, and neither touches the Team" {
+    cf_reply POST "$C/debrief" 409 '{"error":"That formation is not active."}'
+    cf_run debrief "Everything we set out to do was done." --coordination
+    [ "$status" -eq 1 ]; _says "$MMRY_CF_DEBRIEF_CLOSED" 160
+    : > "$STUB/replies"; cf_team_record Lead 160 31
+    cf_reply POST "$C/debrief" 403 '{"error":"Only a seated lead may close it out.","code":"x"}'
+    cf_run debrief "Everything we set out to do was done." --coordination
+    [ "$status" -eq 1 ]; [ "$output" = "Only a seated lead may close it out." ] || { echo "$output"; return 1; }
+    [ "$(cf_state_line 1)" = "145" ]
+    _no_team_write
+}
+
+# ---- When the Coordination Formation cannot be resolved -------------------------------------------
+
+# Each command, with everything it needs to be sent, through one way of not resolving.
+_each_flagged() {
+    local want="$1" line; shift
+    local -a lines=('say|hello' 'say|hello|32' 'assign|32|work' 'progress|Done' 'progress|32|Done' 'claim|src|mmry' 'claim|--list'
+                    'claim|--release|5' 'report' 'roster' 'status' 'debrief|Everything we set out to do was done.')
+    for line in "${lines[@]}"; do
+        : > "$STUB/log"
+        local -a args=(); IFS='|' read -r -a args <<< "$line"
+        cf_run "${args[@]}" --coordination
+        [ "$status" -eq 1 ] || { echo "[$line] exit $status: $output"; return 1; }
+        [ "$output" = "$want" ] || { echo "[$line] wanted: $want"; echo "got: $output"; return 1; }
+        _only_the_read || { echo "[$line]"; return 1; }
+    done
+}
+
+@test "32010 unresolved: the Team holds no seat, and no command sends anything" {
+    : > "$STUB/replies"; cf_team_record Lead
+    local want; printf -v want "$MMRY_CF_NO_SEAT" "/mmry:formation seat <id>" '/mmry:formation start "what it is for" --coordination'
+    _each_flagged "$want"
+}
+
+@test "32010 unresolved: a Wingman is told only a lead takes part there, and no command sends anything" {
+    : > "$STUB/replies"; cf_team_record Wingman 160 31
+    _each_flagged "$MMRY_CF_NOT_LEAD"
+}
+
+@test "32010 unresolved: the Team could not be read, and no command sends anything" {
+    : > "$STUB/replies"; cf_reply GET "$T" 503 '<html>'
+    local want; printf -v want "$MMRY_CF_UNREAD" 503
+    _each_flagged "$want"
+}
+
+@test "32010 unresolved: an answer that cannot be read is not taken for a seat" {
+    : > "$STUB/replies"; cf_reply GET "$T" 200 'not json'
+    cf_run say "hello" --coordination
+    [ "$status" -eq 1 ]; _says "$MMRY_CF_UNREAD" 200
+    _only_the_read
+}
+
+@test "32010 unresolved: a lead who has since left its Team is not a live lead" {
+    : > "$STUB/replies"
+    cf_reply GET "$T" 200 "{\"formation\":{\"id\":145,\"formationType\":\"Team\",\"seatedInFormationId\":160,\"seatId\":31},\"members\":[{\"id\":713,\"role\":\"Lead\",\"sessionId\":\"$SID\",\"leftDate\":\"2026-12-16T00:00:00\"},{\"id\":712,\"role\":\"Lead\",\"leftDate\":null}]}"
+    cf_run say "hello" --coordination
+    [ "$status" -eq 1 ]; [ "$output" = "$MMRY_CF_NOT_LEAD" ] || { echo "$output"; return 1; }
+    _only_the_read
+}
+
+@test "32010 unresolved: a session in no Formation is told a Team comes first, and nothing is asked" {
+    bash "${HANDLERS}/formation-state.sh" clear "$SID"
+    cf_run say "hello" --coordination
+    [ "$status" -eq 1 ]; _says "$MMRY_CF_SEAT_NO_TEAM" '/mmry:formation start "what the formation is for"'
+    [ -z "$(_requests)" ] || { _requests; return 1; }
+}
+
+# ---- Commands with no meaning there ----------------------------------------------------------------
+
+@test "32010 refused: remove, queue, hold, resume, stop-agents, wait and the limits refuse the flag and send nothing" {
+    local line
+    for line in 'remove|12' 'queue|add|some work' 'queue|list' 'queue|take|3' 'hold|hold' 'hold|hold|12' 'hold|resume' 'hold|stop-agents' \
+                'wait|an answer' 'wait|clear|3' 'idle-limit' 'idle-limit|10' 'progress-limit|10'; do
+        local -a args=(); IFS='|' read -r -a args <<< "$line"
+        cf_run "${args[@]}" --coordination
+        [ "$status" -eq 1 ] || { echo "[$line] $output"; return 1; }
+        [ "$output" = "$MMRY_CF_TEAM_ONLY" ] || { echo "[$line] $output"; return 1; }
+    done
+    [ -z "$(_requests)" ] || { _requests; return 1; }
+    # A hold asked for with the flag paused nothing here.
+    [ ! -e "${TMPDIR}/.mmry-hold-${SID}" ]
+}
+
+@test "32010 refused: leave with the flag leaves nothing, and names the command that gives up the seat" {
+    cf_run leave --coordination
+    [ "$status" -eq 1 ]
+    [ "$output" = "A Team does not leave a Coordination Formation. It gives up its seat with /mmry:formation unseat. Nothing was changed." ] || { echo "$output"; return 1; }
+    [ -z "$(_requests)" ] || { _requests; return 1; }
+    [ "$(cf_state_line 1)" = "145" ]
+}
+
+# ---- list -------------------------------------------------------------------------------------------
+
+@test "32010 list: each line says which kind it is, and how a Coordination Formation is entered" {
+    cf_reply GET /api/formations/active 200 '[{"id":145,"name":"MMRY 1.42","formationType":"Team"},{"id":160,"name":"January launch","formationType":"Coordination"}]'
+    cf_run list
+    [ "$status" -eq 0 ]
+    [[ "$output" == '  145  MMRY 1.42  [Team]'$'\n''  160  January launch  [Coordination]'$'\n'* ]] || { echo "$output"; return 1; }
+    _says "$MMRY_CF_LIST_NOTE" "/mmry:formation seat <id>"
+    # With no Coordination Formation, or an older service, nothing is said about one.
+    : > "$STUB/replies"
+    cf_reply GET /api/formations/active 200 '[{"id":145,"name":"MMRY 1.42"}]'
+    cf_run list
+    [ "$output" = $'  145  MMRY 1.42\nThe list shows each Formation\'s id and name. Join one to see its members and messages.' ] || { echo "$output"; return 1; }
+}

@@ -62,7 +62,7 @@ Everything below goes to mmryai.com, or to the server named in your MMRY AI sett
 - The agent name, when the session runs as a named agent.
 - A task and project number, when the assistant adds one to a save.
 - Feedback you send with /mmry:feedback, with your operating system, shell and bash version.
-- If you use Formations: the Formation objective, the messages and assignments you send to other sessions, progress notes, queued work, close-out summaries, the folders you reserve for your own work and the repository folder name, and the session title shown to the other members. The title is read from the session's own title on your computer unless you give a name.
+- If you use Formations: the Formation objective, a name you give your Team, the messages and assignments you send to other sessions, progress notes, queued work, close-out summaries, the folders you reserve for your own work and the repository folder name, and the session title shown to the other members. The title is read from the session's own title on your computer unless you give a name.
 - If you are a Formation member: when a permission prompt appears, the tool name, the program name and one action word, never the full command; and which messages you have seen, whether a helper agent is running, and whether the session is working or idle.
 - During setup: a one-time device code while you sign in through your browser, or your email and password if you run setup with those options. Your computer's name is also used as the label for the account key that setup creates.
 - Like any web request, your IP address and the name and version of curl.
@@ -195,6 +195,12 @@ Foundation memories are sent to Claude on the moments your account chooses for e
 | `foundationRefreshSeconds` | `86400` | How often (seconds) the Foundation cache re-fetches mid-session so admin changes propagate without a restart. Default is daily; `0` re-fetches only at session start. |
 
 Env overrides: `MMRY_FOUNDATION_REINJECT`, `MMRY_FOUNDATION_REFRESH_SECONDS`. `MMRY_FOUNDATION_TOKEN_CAP` is still read, for the same compatibility reason as the config key, and has no effect.
+
+### Coordination Formations
+
+A Coordination Formation is where the leads of several Teams work together. Start one with `/mmry:formation start --coordination "objective"`; your Team takes a seat in it, and if the session is not in a Formation, MMRY AI starts a Team for it. The lead of another Team brings it in with `/mmry:formation seat <id>`, and gives the seat up with `/mmry:formation unseat`. A seat here is a Team's place, not a user seat on your bill.
+
+A session with a seat stays in its own Team and hears both. Every message starts with the Formation it came from. Commands act on your own Team unless you add `--coordination`, which works with say, assign, claim, progress, report, roster, status and debrief.
 
 ### Formation listening (optional)
 

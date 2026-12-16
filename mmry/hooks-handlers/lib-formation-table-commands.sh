@@ -215,6 +215,8 @@ _mmry_cf_record() {
 
 # roster
 _mmry_cf_roster() {
+    # "--to" is what the person types on Claude Code, as in the Team's own roster; commands/formation.md
+    # turns it into the script's second argument. mmry_cf_ref leaves it out on Codex, which has no flags.
     local session_id="" team_id="" live="" gone="" example='"..." --to <seatId>'
     (( $# == 0 )) || { mmry_cf_id_or_flag; exit 1; }
     _mmry_cf_open
