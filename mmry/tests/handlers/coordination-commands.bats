@@ -313,6 +313,107 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     _no_team_write
 }
 
+# ---- Run 4: the closer is told the summary is saved as typed (contract 1.7 section 9; 32005 R2-5) ---
+
+# Written out here, not read from the wording file, so a change to either is caught: byte for byte.
+R25='The summary you write is saved, exactly as you type it, in the close-out record, and everyone who can read that record will see it. Leave out anything private, such as email addresses.'
+
+# Runs one command with what it prints going to a file, and a curl in front of the stand-in that notes,
+# for every request, how many bytes the command had printed by then. $STUB/at-send: "<bytes> <METHOD> <path>".
+_run_noting_sends() {
+    mv "$STUB/bin/curl" "$STUB/bin/curl-stand-in"
+    printf '%s\n' '#!/usr/bin/env bash' \
+        'm=GET; u=""; p=""; for a in "$@"; do [[ "$p" == -X ]] && m="$a"; case "$a" in http*) u="${a#http://fake.invalid}" ;; esac; p="$a"; done' \
+        'printf "%s %s %s\n" "$(wc -c < "$STUB/out" | tr -d " ")" "$m" "${u%%\?*}" >> "$STUB/at-send"' \
+        'exec "$STUB/bin/curl-stand-in" "$@"' > "$STUB/bin/curl"
+    chmod +x "$STUB/bin/curl"
+    : > "$STUB/out"; : > "$STUB/at-send"
+    local s="$1"; shift
+    run env -u MMRY_HOST "${CF_ENV[@]}" bash -c 'bash "$1/formation-$2.sh" "${@:3}" > "$STUB/out" 2>&1' _ "$HANDLERS" "$s" "$@"
+    output="$(cat "$STUB/out")"
+}
+
+@test "32010 debrief: with the flag the closer is told, before the summary is sent, that it is saved as typed for every reader" {
+    cf_reply POST "$C/debrief" 200 '{"closeOut":{"record":"Who did what"}}'
+    _run_noting_sends debrief "Everything we set out to do was done." --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    # The sentence is the first line, exactly, and nothing else is on it.
+    [ "$(printf '%s\n' "$output" | sed -n 1p)" = "$R25" ] || { echo "first line: $(printf '%s\n' "$output" | sed -n 1p)"; return 1; }
+    [ "$(grep -cF "$R25" "$STUB/out")" -eq 1 ] || { echo "said more than once"; return 1; }
+    # It was printed by the time the summary went: the close-out request saw it already written.
+    local at; at="$(grep " POST $C/debrief$" "$STUB/at-send" | cut -d' ' -f1)"
+    [[ -n "$at" ]] || { echo "no close-out was sent"; cat "$STUB/at-send"; return 1; }
+    (( at >= ${#R25} )) || { echo "the close-out was sent when $at bytes had been printed"; cat "$STUB/at-send"; return 1; }
+    _says "$MMRY_CF_DEBRIEFED" 160
+
+    # A refusal from the service still comes after the sentence, which was said before the summary left.
+    : > "$STUB/replies"; cf_team_answer Lead 160 31
+    cf_reply POST "$C/debrief" 403 '{"error":"Only a seated lead may close it out.","code":"x"}'
+    _run_noting_sends debrief "Everything we set out to do was done." --coordination
+    [ "$status" -eq 1 ]
+    [ "$output" = "$R25"$'\n'"Only a seated lead may close it out." ] || { echo "$output"; return 1; }
+}
+
+@test "32010 debrief: a Team's own debrief does not say it" {
+    cf_reply POST "$T/debrief" 200 '{"status":"Debriefed","closeOut":{"record":"The Team record"}}'
+    cf_run debrief "Everything we set out to do was done."
+    [[ "$(_requests)" == *"POST $T/debrief"* ]] || { echo "the Team was not closed out:"; _requests; echo "$output"; return 1; }
+    [[ "$output" != *"exactly as you type it"* && "$output" != *"Leave out anything private"* ]] || { echo "$output"; return 1; }
+}
+
+@test "32010 debrief: the help for debrief --coordination says it, word for word, and the Team's debrief line does not" {
+    local help="${HANDLERS}/../commands/help.md" page="${HANDLERS}/../commands/formation.md"
+    grep -qF -- "- \`/mmry:formation debrief \"summary\" --coordination\`: $R25" "$help" || { echo "help.md has no debrief --coordination line with the sentence"; return 1; }
+    ! grep -F -- '- `/mmry:formation debrief "summary"` closes' "$help" | grep -qF "$R25" || { echo "the Team's debrief line says it"; return 1; }
+    # The command page: in the Coordination Formation section, and not in the Team's own debrief section.
+    awk '/^## Coordination Formations/{on=1} /^## What Not To Do/{on=0} on' "$page" | tr '\n' ' ' | grep -qF "$R25" \
+        || { echo "formation.md's Coordination Formations section does not say it"; return 1; }
+    ! awk '/^### debrief$/{on=1; next} on && /^##/{exit} on' "$page" | tr '\n' ' ' | grep -qF "$R25" \
+        || { echo "the Team's debrief section says it"; return 1; }
+}
+
+# ---- Run 4: a closed Coordination Formation is read as its saved record (contract 1.7 and 1.8, section 9)
+# The stand-in answers as section 9 says, and as the 32005 build answers it (FormationTablePrivacy.RecordOnly):
+# the objective and dates, per seat the seat id, Team name, assignment, outcome and dates. No members, no
+# progress or note, the creator's name null, no creatorId, projectId or taskId.
+CLOSED='{"formation":{"id":160,"objective":"January launch","status":"Debriefed","createdDate":"2026-12-10T09:00:00","debriefedDate":"2026-12-16T12:00:00","dissolvedDate":null,"memberCount":0,"activeMemberCount":0,"formationType":"Coordination","seatCount":0,"createdBy":{"displayName":null}},
+    "members":[],
+    "seats":[{"seatId":32,"teamName":"Portal team","seatedDate":"2026-12-11T09:00:00","leftDate":"2026-12-16T12:00:00","assignment":null,"outcome":"No assignment"},
+             {"seatId":31,"teamName":"MMRY 1.42","seatedDate":"2026-12-10T09:00:00","leftDate":"2026-12-16T12:00:00","assignment":"Build the plugin","outcome":"Done"}]}'
+
+@test "32010 roster: a closed Coordination Formation prints its saved record's seats, says nobody is seated, and prints no ? and no empty line" {
+    cf_reply GET "$C" 200 "$CLOSED"
+    cf_run roster --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    local want; printf -v want '%s\n' "Coordination Formation 160: January launch" \
+        "$MMRY_CF_ROSTER_LEFT" \
+        "  31  MMRY 1.42  - Build the plugin  [Done]" \
+        "  32  Portal team  [No assignment]"
+    [ "$output" = "${want%$'\n'}" ] || { diff <(printf '%s' "$want") <(printf '%s\n' "$output"); return 1; }
+    [[ "$output" != *"?"* ]] || { echo "a ? was printed"; return 1; }
+    ! printf '%s\n' "$output" | grep -qE '^[[:space:]]*$' || { echo "an empty line was printed"; return 1; }
+    # Nothing false about who is seated or who can act there now.
+    [[ "$output" != *"$MMRY_CF_ROSTER_SEATS"* ]] || { echo "said there are Teams with a seat"; return 1; }
+    [[ "$output" != *"Started by"* && "$output" != *"Lead of"* && "$output" != *"To send a message"* ]] || { echo "$output"; return 1; }
+}
+
+@test "32010 roster: a seat with no team Formation id, assignment or progress prints no ? on an open Coordination Formation either" {
+    cf_reply GET "$C" 200 '{"formation":{"id":160,"objective":"January launch","status":"Active","formationType":"Coordination"},"members":[],"seats":[{"seatId":31,"teamName":"MMRY 1.42","leftDate":null}]}'
+    cf_run roster --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [[ "$output" == *$'\n'"  31  MMRY 1.42"$'\n'* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"?"* ]] || { echo "$output"; return 1; }
+}
+
+@test "32010 report: a closed Coordination Formation prints the saved record as sent, with no ? and nothing added" {
+    local rec=$'Coordination Formation 160: January launch\nClosed out 2026-12-16.\n  Seat 31, MMRY 1.42: Build the plugin. outcome: Done\n  Seat 32, Portal team: outcome: never given anything to do.'
+    cf_reply GET "$C/close-out" 200 "$(jq -c -n --arg r "$rec" '{record:$r, members:[], seats:[{seatId:31,teamFormationId:0,teamName:"MMRY 1.42",assignment:"Build the plugin",outcome:"Done",reported:true,reportedDate:null,note:null,seatedDate:"2026-12-10T09:00:00",leftDate:"2026-12-16T12:00:00"}]}')"
+    cf_run report --coordination
+    [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+    [ "$output" = "$rec" ] || { diff <(printf '%s\n' "$rec") <(printf '%s\n' "$output"); return 1; }
+    [[ "$output" != *"?"* ]] || { echo "$output"; return 1; }
+}
+
 # ---- When the Coordination Formation cannot be resolved -------------------------------------------
 
 # Each command, with everything it needs to be sent, through one way of not resolving.
