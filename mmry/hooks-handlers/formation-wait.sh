@@ -28,6 +28,9 @@ source "${HANDLER_DIR}/mmry-client.sh"
 mmry_formation_command  # #34285: an upgrade refusal (R5) ends this command with its sentence, once
 # shellcheck source=/dev/null
 source "${HANDLER_DIR}/lib-formation-prompts.sh"
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_team_only "$@"  # #32010
 
 # cmo-mmry A1 and A2 (the help text), A13 (a malformed clear) and R3 (an empty need).
 WAIT_A1_TEXT='Mark your work as waiting on the person, and say what you need from them. You are shown as free for other work while you wait.'

@@ -43,6 +43,12 @@ source "${HANDLER_DIR}/lib-formation-roles.sh"
 # shellcheck source=/dev/null
 source "${HANDLER_DIR}/lib-wording-34678.sh"
 
+# #32010: with --coordination the report is for the Team's seat at the Coordination Formation, or for the
+# seat named first. The Team's own work, and its number, are left alone.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_hand_over progress 0 "$@"
+
 # #34682: --work <n>, ANYWHERE ON THE LINE, names the work this report is for (cmo-mmry K4). It is taken
 # out before the positional arguments are read, so it never shifts which one is the id and which the
 # state. A positive whole number only, checked here and refused with nothing sent: the service would

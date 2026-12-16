@@ -38,6 +38,11 @@ HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${HANDLER_DIR}/mmry-client.sh"
 mmry_formation_command  # #34285: an upgrade refusal ends this command with its sentence, once
 
+# #32010: assign <seatId> "<work>" --coordination gives work to a Team's seat at the Coordination Formation.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_hand_over assign 0 "$@"
+
 member_id=""
 assignment=""
 role=""

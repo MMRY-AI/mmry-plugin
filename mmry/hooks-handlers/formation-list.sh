@@ -44,6 +44,14 @@ fi
 printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r '
     if type == "array" then
         .[] | "  " + (.id | tostring) + "  " + (.name // .objective // "")
+              + (if .formationType == "Coordination" or .formationType == "Team" then "  [" + .formationType + "]" else "" end)
     else empty end' 2>/dev/null || { echo "The service answered, but the list could not be read."; exit 1; }
 echo "The list shows each Formation's id and name. Join one to see its members and messages."
+# #32010: each line also says which kind it is when the service does, and a Coordination Formation is
+# not one a session can join.
+if [[ "$(printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r 'any(.[]; .formationType == "Coordination")' 2>/dev/null | tr -d '\r')" == "true" ]]; then
+    # shellcheck source=/dev/null
+    source "${HANDLER_DIR}/lib-formation-table.sh"
+    mmry_cf_say "$MMRY_CF_LIST_NOTE" "$(mmry_host_formation_ref seat '<id>')"
+fi
 exit 0

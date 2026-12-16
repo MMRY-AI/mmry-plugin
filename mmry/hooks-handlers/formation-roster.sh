@@ -29,6 +29,10 @@ mmry_formation_command  # #34285: an upgrade refusal ends this command with its 
 # shellcheck source=/dev/null
 # #33847: the availability label, duration and footer, held once.
 source "${HANDLER_DIR}/lib-formation-prompts.sh"
+# #32010: with --coordination, the Teams with a seat at the Coordination Formation and their leads.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_hand_over roster 0 "$@"
 
 formation_id="${1:-}"
 

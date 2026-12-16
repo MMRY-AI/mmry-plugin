@@ -773,8 +773,16 @@ _mutant_handler_dir() {
             bash '${mutant}/formation-check.sh' \
             < '${BATS_TEST_TMPDIR}/ctl-payload.json' 2>&1"
 
-    [ "$status" -eq 2 ] || {
-        echo "expected the mutant to misread SessionStart as a tool call and exit 2, got ${status}: ${output}"
+    # #32010 run 3 (the lead's rule): an event that does not parse and carries no tool fields cannot be
+    # told apart, so the mutant now shows nothing and exits 0, where it used to fall through to the
+    # PostToolUse contract and exit 2. Either way it does not honour the SessionStart contract, and that
+    # is what this control has to show: no additionalContext, no hookEventName.
+    [[ "$status" -eq 0 || "$status" -eq 2 ]] || {
+        echo "expected the mutant to show nothing (0) or misread the event as a tool call (2), got ${status}: ${output}"
+        return 1
+    }
+    [[ "$output" != *"additionalContext"* ]] || {
+        echo "the mutant delivered at session start, so the no-jq test proves nothing: ${output}"
         return 1
     }
     [[ "$output" != *"hookEventName"* ]] || {

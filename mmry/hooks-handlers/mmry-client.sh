@@ -2026,16 +2026,59 @@ mmry_leave_formation() {
 # have could create one. Requirement 2 of #31104 asks for a message to reach another session with no
 # manual step, and calling the API by hand to start the formation is a manual step.
 mmry_create_formation() {
-    # Usage: mmry_create_formation "objective" SESSION_ID [TASK_ID] [DISPLAY_NAME]
+    # Usage: mmry_create_formation "objective" SESSION_ID [TASK_ID] [DISPLAY_NAME] [FORMATION_TYPE]
     # #31410: the lead's readable name, omitted entirely when empty.
-    local objective="$1" session_id="$2" task_id="${3:-}" display_name="${4:-}"
+    # #32010: FORMATION_TYPE "Coordination" starts a Coordination Formation and seats this session's
+    # Team in it (contract 1.5: the service never makes a Team here). Omitted when empty, so every other
+    # start sends exactly the request it always did.
+    local objective="$1" session_id="$2" task_id="${3:-}" display_name="${4:-}" formation_type="${5:-}"
     local body
     body="$(_mmry_build_json \
         "objective"   "$objective" \
         "sessionId"   "$session_id" \
         "taskId"      "$task_id" \
-        "displayName" "$display_name")"
+        "displayName" "$display_name" \
+        "formationType" "$formation_type")"
     _mmry_request POST "/api/formations" "$body"
+}
+
+# ---- A Team's seat at a Coordination Formation (#32010, DD-235 in MMRY-AI/mmry) ----
+#
+# Every one of these takes a SEAT id, never a member id: a Coordination Formation has no members of its
+# own. None of them changes anything in a Team's own Formation.
+mmry_seat_formation_team() {
+    # Usage: mmry_seat_formation_team COORDINATION_ID TEAM_ID SESSION_ID
+    _mmry_request POST "/api/formations/$1/seats" "$(_mmry_build_json "#teamFormationId" "$2" "sessionId" "$3")"
+}
+
+mmry_release_formation_seat() {
+    # Usage: mmry_release_formation_seat COORDINATION_ID SEAT_ID SESSION_ID
+    _mmry_request DELETE "/api/formations/$1/seats/$2?sessionId=$(_mmry_urlencode "$3")"
+}
+
+mmry_assign_formation_seat() {
+    # Usage: mmry_assign_formation_seat COORDINATION_ID SEAT_ID SESSION_ID ASSIGNMENT
+    _mmry_request PUT "/api/formations/$1/seats/$2" "$(_mmry_build_json "sessionId" "$3" "assignment" "$4")"
+}
+
+mmry_update_formation_seat_progress() {
+    # Usage: mmry_update_formation_seat_progress COORDINATION_ID SEAT_ID SESSION_ID PROGRESS [NOTE]
+    _mmry_request PUT "/api/formations/$1/seats/$2/progress" \
+        "$(_mmry_build_json "sessionId" "$3" "progress" "$4" "note" "${5:-}")"
+}
+
+mmry_send_formation_seat_transmission() {
+    # Usage: mmry_send_formation_seat_transmission COORDINATION_ID SESSION_ID "message" [WORKING_DIR] [SEAT_ID]
+    # With no SEAT_ID every Team seated there hears it. recipientMemberId is never sent: the service
+    # refuses it there.
+    _mmry_request POST "/api/formations/$1/transmissions" "$(_mmry_build_json \
+        "sessionId" "$2" "content" "$3" "workingDirectory" "${4:-}" "#recipientSeatId" "${5:-}")"
+    local rc=$?
+    MMRY_TRANSMISSION_STORED=""
+    if [[ -n "${MMRY_RESPONSE:-}" && -n "${MMRY_JQ:-}" ]]; then
+        MMRY_TRANSMISSION_STORED="$(printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r '.stored // empty' 2>/dev/null | tr -d '\r' || true)"
+    fi
+    return $rc
 }
 
 # The refusal a start or join gets when this session already holds a seat (HTTP 409), as one line
@@ -2158,6 +2201,8 @@ mmry_send_formation_transmission() {
 # an id without its instant names no position, and only as a whole number; it is the last argument
 # so every existing caller is unchanged. The service reads it as an int, so a value past 2147483647
 # is not sent: the request would be refused and the position would never advance.
+#
+# Four more arguments follow SINCE_ID (#32010): WITH_TABLE TABLE_ID TABLE_SINCE TABLE_SINCE_ID, below.
 mmry_get_formation_transmissions() {
     # Usage: mmry_get_formation_transmissions FORMATION_ID SESSION_ID [SINCE_ISO8601] [SHOWN_IDS] [TOOL_MARKER] [IDLE_MARKER] [SINCE_ID]
     #
@@ -2177,6 +2222,17 @@ mmry_get_formation_transmissions() {
     shown="${shown//[!0-9,]/}"
     if [[ -n "${shown//,/}" ]]; then
         path="${path}&shownIds=${shown}"
+    fi
+    # WITH_TABLE "1" (#32010, DD-235 in MMRY-AI/mmry) asks for the lines of the Coordination Formation
+    # this Team sits at too, after the Team's own, in the same request. A Team with no seat, and a
+    # member that is not a lead, get the Team's lines alone, so the caller never has to know. The
+    # position there is the three TABLE values together or nothing: an incomplete one names no position.
+    if [[ "${8:-}" == "1" ]]; then
+        path="${path}&withTable=1"
+        if [[ "${9:-}" =~ ^[0-9]{1,10}$ && -n "${10:-}" && "${11:-}" =~ ^[0-9]{1,10}$ ]] && (( 10#${11} <= 2147483647 )); then
+            _mmry_urlencode_v "${10}"
+            path="${path}&tableId=${9}&tableSince=${_MMRY_URLENC}&tableSinceId=${11}"
+        fi
     fi
     # TOOL_MARKER "1" (#34089, DD-203 in MMRY-AI/mmry) adds the marker last: the check made right after
     # this session did real work, which the service counts as progress on its assignment. Only the

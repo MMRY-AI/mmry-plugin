@@ -43,6 +43,7 @@
 # is sent as today; a service older than the check ignores the field and the send reads as today.
 #
 # Usage: formation-say.sh "message" [recipientMemberId] [--confirm]
+#        formation-say.sh "message" [seatId] --coordination
 # Exits 0 only when the server confirms it stored the transmission.
 set -euo pipefail
 
@@ -69,6 +70,12 @@ if [[ -z "$message" ]]; then
     echo "Say what? Usage: $(mmry_host_formation_ref say '"what you want the others to know" [recipientMemberId]')"
     exit 1
 fi
+
+# #32010: --coordination after the message sends it to the Coordination Formation the Team sits at, and
+# a number is then a seat. It never comes back here, so it can never reach the Team.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_hand_over say 1 "$@"
 
 # Validated here as well as on the server, because this is the one thing the server cannot judge
 # for us: whether the caller meant to address anybody at all. A non-numeric value is a mistake at
