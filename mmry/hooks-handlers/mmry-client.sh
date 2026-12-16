@@ -2202,9 +2202,10 @@ mmry_send_formation_transmission() {
 # an id without its instant names no position, and only as a whole number; it is the last argument
 # so every existing caller is unchanged. The service reads it as an int, so a value past 2147483647
 # is not sent: the request would be refused and the position would never advance.
+#
+# Four more arguments follow SINCE_ID (#32010): WITH_TABLE TABLE_ID TABLE_SINCE TABLE_SINCE_ID, below.
 mmry_get_formation_transmissions() {
     # Usage: mmry_get_formation_transmissions FORMATION_ID SESSION_ID [SINCE_ISO8601] [SHOWN_IDS] [TOOL_MARKER] [IDLE_MARKER] [SINCE_ID]
-    #            [WITH_TABLE] [TABLE_ID] [TABLE_SINCE] [TABLE_SINCE_ID]
     #
     # Both parameters are encoded, as its siblings on the claims endpoints already were. The
     # session id is not ours to assume the shape of, and "since" is an ISO timestamp whose colons
