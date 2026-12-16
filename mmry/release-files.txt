@@ -155,6 +155,7 @@ tests/handlers/codex-session.bats
 tests/handlers/codex-start-budget.bats
 tests/handlers/codex-start-privacy.bats
 tests/handlers/codex-tools-first-output.bats
+tests/handlers/coordination-agent-cutoff.bats
 tests/handlers/coordination-backlog.bats
 tests/handlers/coordination-commands.bats
 tests/handlers/coordination-delivery.bats
