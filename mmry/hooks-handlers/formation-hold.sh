@@ -256,6 +256,9 @@ HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _h_words
 # shellcheck source=/dev/null
 source "${HANDLER_DIR}/lib-host.sh"
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_team_only "$@"  # #32010: hold, resume and stop-agents are about this session's own Team
 
 # Each host is handed the command it can use: the slash commands on Claude Code, the mmry_plugin
 # tools on Codex (codex-customer-strings.bats, "every formation handler hands each host a command").
