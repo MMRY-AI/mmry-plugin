@@ -67,8 +67,8 @@ conversation. Tell the customer, and find out why with the missing-tools check u
 tools are missing" below: it is one command, needs no network and changes nothing. The recovery
 keeps this conversation's place in a Formation: quit Codex completely, then reopen THIS SAME
 conversation. Never recover by starting a new conversation, by leaving and rejoining the Formation,
-or by using the `mmry_formation_*` connector tools: each of those joins as someone else, or is
-refused. A Formation message that arrives while the tools are missing says so itself; tell the customer when
+or by using the `mmry_formation_*` connector tools: each of those joins as someone else. A
+Formation message that arrives while the tools are missing says so itself; tell the customer when
 you see it. Do not substitute a script for one of these operations.
 
 ## What happens without you doing anything
@@ -489,9 +489,8 @@ The recovery is always the same shape: fix what the check names, quit Codex comp
 THIS SAME conversation (in the desktop app, from the conversation list; in a terminal,
 `codex resume` with the id the check prints). Reopening the same conversation keeps its place in a
 Formation and its member id. Never recover by starting a new conversation, by leaving and rejoining
-the Formation, or by using the `mmry_formation_*` connector tools: each of those is refused, or
-joins as someone else, so the other members see a new member and this conversation's messages stop
-arriving.
+the Formation, or by using the `mmry_formation_*` connector tools: each of those joins as someone
+else, so the other members see a new member and this conversation's messages stop arriving.
 
 If the check says MMRY's launcher is not marked executable, the customer runs the same command with
 `--recover` added, in a terminal; that is the one thing it repairs, and it never touches a Formation
