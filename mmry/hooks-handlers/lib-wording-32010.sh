@@ -91,6 +91,11 @@ MMRY_CF_CLAIM_ID='Which area? A claim id is a positive whole number from %s. Not
 MMRY_CF_ROSTER_HEAD='Coordination Formation %s: %s'
 MMRY_CF_ROSTER_SEATS='Teams with a seat:'
 MMRY_CF_ROSTER_LEFT='Teams whose seat has ended:'
+# Rows 50 and 51, "Added after the privacy ruling": the roster prints no email for anybody. A lead with no
+# display name is named by its Team; the creator, when the service names one, by display name or row 51b.
+MMRY_CF_LEAD_OF='Lead of %s'
+MMRY_CF_ROSTER_CREATOR='Started by %s, who can see this roster and close out the Coordination Formation even when their Team has no seat in it.'
+MMRY_CF_ROSTER_CREATOR_NAMELESS='Started by a person with no display name, who can see this roster and close out the Coordination Formation even when their Team has no seat in it.'
 MMRY_CF_ROSTER_SAY='To send a message to one Team, run %s. Leave out the seat id to send it to every Team there.'
 MMRY_CF_STATUS='Your Team, Formation %s, holds seat %s in Coordination Formation %s: %s'
 MMRY_CF_LIST_NOTE='Sessions do not join a Coordination Formation. A Team takes a seat in it: its lead runs %s.'

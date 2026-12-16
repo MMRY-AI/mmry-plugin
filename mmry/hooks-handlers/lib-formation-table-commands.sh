@@ -222,6 +222,12 @@ _mmry_cf_roster() {
     _mmry_cf_open
     if ! mmry_get_formation "$MMRY_CF_ID" "$session_id"; then mmry_cf_refusal; exit 1; fi
     mmry_cf_say "$MMRY_CF_ROSTER_HEAD" "$MMRY_CF_ID" "$(mmry_cf_clean "$(mmry_cf_field '.formation.objective')" 1000)"
+    # Who started it (contract 1.4: createdBy is always an object at a Coordination Formation, its name may
+    # be null). Said only when the service names the creator. Its display name only, never an email.
+    case "$(mmry_cf_field '.formation.createdBy | if type == "object" then (if ((.displayName // "") | mmry_name_clean) != "" then "named" else "nameless" end) else empty end')" in
+        named)    mmry_cf_say "$MMRY_CF_ROSTER_CREATOR" "$(mmry_cf_clean "$(mmry_cf_field '.formation.createdBy.displayName | mmry_name_clean')" 100)" ;;
+        nameless) mmry_cf_say "$MMRY_CF_ROSTER_CREATOR_NAMELESS" ;;
+    esac
     live="$(_mmry_cf_seat_lines 'select(.leftDate == null)')"
     gone="$(_mmry_cf_seat_lines 'select(.leftDate != null)')"
     printf '\n'
@@ -237,19 +243,22 @@ _mmry_cf_roster() {
 
 # One line per seat (its id first, because that is what a command needs), then one per live lead:
 #   31  MMRY 1.42 (Formation 145)  - Build the plugin  [not started]
-#       PM MMRY Lead  lead@example.com
+#       PM MMRY Lead
+# A lead is shown by display name, or as "Lead of <Team>" (row 50) when it has none. NEVER AN EMAIL (the
+# privacy ruling, 32005\lead-rulings-3-privacy.md): no field but the name is read, whatever else is sent.
 _mmry_cf_seat_lines() {
-    printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r "${MMRY_JQ_NAME_DEFS}"'
+    printf '%s' "${MMRY_RESPONSE:-}" | "$MMRY_JQ" -r --arg lead_of "$MMRY_CF_LEAD_OF" "${MMRY_JQ_NAME_DEFS}"'
         (.members // []) as $m
         | [(.seats // [])[] | '"$1"'] | sort_by(.seatId)[]
         | .seatId as $id
-        | ("  " + ($id | tostring) + "  " + ((.teamName // "") | mmry_name_clean | mmry_u16cut(100)) + " (Formation " + ((.teamFormationId // "?") | tostring) + ")"
+        | ((.teamName // "") | mmry_name_clean | mmry_u16cut(100)) as $team
+        | ("  " + ($id | tostring) + "  " + $team + " (Formation " + ((.teamFormationId // "?") | tostring) + ")"
             + (if ((.assignment // "") | mmry_name_clean) != "" then "  - " + (.assignment | mmry_name_clean) else "" end)
             + (if (.progress // "") == "" then "" elif .progress == "Assigned" then "  [not started]" else "  [" + (.progress | mmry_name_clean) + "]" end)),
           (if .leftDate == null then
              ($m[] | select(.seatId == $id and .leftDate == null)
-              | "      " + (if ((.displayName // "") | mmry_name_clean) != "" then (.displayName | mmry_name_label) else (.role // "Lead") end)
-                + "  " + ((.email // "?") | mmry_name_clean))
+              | "      " + (if ((.displayName // "") | mmry_name_clean) != "" then (.displayName | mmry_name_label)
+                           else ($lead_of | sub("%s"; $team)) end))
            else empty end)' 2>/dev/null | tr -d '\r' || true
 }
 

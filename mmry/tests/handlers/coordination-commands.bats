@@ -238,20 +238,41 @@ _no_team_write() { ! _requests | grep -E "^(POST|PUT|DELETE) $T" || return 1; }
     [ "$status" -eq 1 ]; [ "$output" = "$MMRY_CF_ID_OR_FLAG" ] || { echo "$output"; return 1; }
 }
 
+# The privacy ruling (32005\lead-rulings-3-privacy.md 1, 2, 4, 5, 7; wording rows 50 and 51): no email on this
+# roster, ever, not even one the service sends for the creator. The stand-in puts one in every place it can.
 @test "32010 roster: the Teams with a seat, their leads, and the Teams whose seat has ended" {
-    local old; old="$(jq -c '.seatId = 30 | .teamFormationId = 140 | .teamName = "Old team" | .leftDate = "2026-12-15T00:00:00" | .assignment = null | .progress = null' <<< "$SEAT")"
-    cf_reply GET "$C" 200 "{\"formation\":{\"id\":160,\"objective\":\"January launch\",\"formationType\":\"Coordination\"},
-        \"members\":[{\"id\":713,\"seatId\":31,\"displayName\":\"PM MMRY Lead\",\"email\":\"lead@example.com\",\"role\":\"Lead\",\"leftDate\":null},
-                     {\"id\":801,\"seatId\":32,\"displayName\":\"Dana\",\"email\":\"dana@example.com\",\"role\":\"Lead\",\"leftDate\":null}],
-        \"seats\":[$SEAT32,$SEAT,$old]}"
+    local old; old="$(jq -c '.seatId = 30 | .teamFormationId = 140 | .teamName = "Old team" | .leftDate = "2026-12-15T00:00:00" | .assignment = null | .progress = null
+        | .releasedBy = "creator" | .releasedByEmail = "released@example.com"' <<< "$SEAT")"
+    local s31; s31="$(jq -c '.seatedByEmail = "seatedby@example.com" | .releasedByEmail = "own@example.com" | .email = "seat@example.com"' <<< "$SEAT")"
+    cf_reply GET "$C" 200 "{\"formation\":{\"id\":160,\"objective\":\"January launch\",\"formationType\":\"Coordination\",
+            \"createdBy\":{\"displayName\":\"Eric\",\"email\":\"creator@example.com\"},\"createdByEmail\":\"creator2@example.com\",\"email\":\"formation@example.com\"},
+        \"members\":[{\"id\":713,\"seatId\":31,\"displayName\":\"PM MMRY Lead\",\"email\":\"lead@example.com\",\"role\":\"Lead\",\"leftDate\":null,\"assignment\":\"inner work\",\"progress\":\"Accepted\"},
+                     {\"id\":801,\"seatId\":32,\"displayName\":null,\"email\":\"dana@example.com\",\"role\":\"Lead\",\"leftDate\":null}],
+        \"seats\":[$SEAT32,$s31,$old], \"email\":\"top@example.com\"}"
     cf_run roster --coordination
     [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-    local want; printf -v want '%s\n' "Coordination Formation 160: January launch" "" "$MMRY_CF_ROSTER_SEATS" \
-        "  31  MMRY 1.42 (Formation 145)  - Build the plugin  [not started]" "      PM MMRY Lead  lead@example.com" \
-        "  32  Portal team (Formation 150)  - Build the page  [not started]" "      Dana  dana@example.com" \
+    [[ "$output" != *"@"* ]] || { echo "an email was printed:"; echo "$output"; return 1; }
+    [[ "$output" != *"inner work"* ]] || { echo "a lead's own Team work was printed"; return 1; }
+    local want; printf -v want '%s\n' "Coordination Formation 160: January launch" \
+        "Started by Eric, who can see this roster and close out the Coordination Formation even when their Team has no seat in it." \
+        "" "$MMRY_CF_ROSTER_SEATS" \
+        "  31  MMRY 1.42 (Formation 145)  - Build the plugin  [not started]" "      PM MMRY Lead" \
+        "  32  Portal team (Formation 150)  - Build the page  [not started]" "      Lead of Portal team" \
         "$MMRY_CF_ROSTER_LEFT" "  30  Old team (Formation 140)" "" \
         "To send a message to one Team, run /mmry:formation say \"...\" --to <seatId> --coordination. Leave out the seat id to send it to every Team there."
     [ "$output" = "${want%$'\n'}" ] || { diff <(printf '%s' "$want") <(printf '%s\n' "$output"); return 1; }
+
+    # The creator with no display name has its own sentence; with no createdBy at all, nothing is said.
+    local nameless; nameless="$(jq -c '.formation.createdBy = {"displayName":null}' <<< "$(cat "$(tail -1 "$STUB/replies" | cut -f4)")")"
+    : > "$STUB/replies"; cf_team_record Lead 160 31
+    cf_reply GET "$C" 200 "$nameless"
+    cf_run roster --coordination
+    [[ "$output" == *$'\n'"Started by a person with no display name, who can see this roster and close out the Coordination Formation even when their Team has no seat in it."$'\n'* ]] || { echo "$output"; return 1; }
+    [[ "$output" != *"@"* ]] || { echo "$output"; return 1; }
+    : > "$STUB/replies"; cf_team_record Lead 160 31
+    cf_reply GET "$C" 200 "$(jq -c 'del(.formation.createdBy)' <<< "$nameless")"
+    cf_run roster --coordination
+    [[ "$output" != *"Started by"* && "$output" != *"@"* ]] || { echo "$output"; return 1; }
 
     # --to is what a person types on Claude Code, as in the Team's roster. Codex takes no flags, so it is
     # told neither of them.
