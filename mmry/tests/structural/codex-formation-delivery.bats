@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# codex-formation-delivery.bats — requirement 2 on Codex (#31245): a coordination-group message
+# codex-formation-delivery.bats — requirement 2 on Codex (#31245): a Formation message
 # reaches the session as the customer works, without the customer asking.
 #
 # The mechanism is the same handler as on Claude Code; the delivery ROUTE differs, and getting that
@@ -385,7 +385,7 @@ _as_codex() {
     [[ "$output" == *"4243  the other job"* ]] || return 1
     [[ "$output" != *"member(s)"* ]] || return 1
     [[ "$output" != *"no objective"* ]] || return 1
-    [[ "$output" == *"The list shows each Formation's id and name. Join one to see its members and messages."* ]]
+    [[ "$output" == *"The list shows each Formation's id, name and type (Team or Coordination Formation). Join one to see its members and messages."* ]]
 }
 
 @test "31854 codex: a member count from an older service is not shown to a Codex customer" {

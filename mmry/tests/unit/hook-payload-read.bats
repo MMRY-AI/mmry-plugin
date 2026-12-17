@@ -448,6 +448,190 @@ _write_bash32_probe() {
     }
 }
 
+# bash 3.2 does not only report a timeout as 1. It THROWS AWAY the partial input: on SIGALRM its read
+# longjmps out and returns before assigning the variable (bash-3.2 builtins/read.def, the setjmp at
+# line 324). bash 4.0 changed that (CHANGES, bash-4.0 item k). The test above cannot see it, because its
+# partial ends in a newline and so is a complete line. A large hook event cut off at the time limit is
+# one line with no newline, and on a Mac it came back EMPTY, so #32010's cut-off rule had nothing to read
+# and the parent's own event delivered nothing (macOS CI job 154104548655, cut-off 2, 3, 5 and Codex).
+# Simulated here by a `read` that drops what it read when it times out, as 3.2's does.
+_write_bash32_discard_probe() {
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'read() { local __rc=0 __v="${!#}"; builtin read "$@" || __rc=$?; if [ "$__rc" -gt 128 ]; then eval "$__v=\"\""; __rc=1; fi; return "$__rc"; }'
+        echo 'printf "SHIM=%s\n" "$(type -t read)"'
+        echo 'rc=0'
+        echo 'mmry_read_hook_payload "${1:-2}" || rc=$?'
+        echo 'printf "rc=%s\n" "$rc"'
+        echo 'printf "len=%s\n" "${#MMRY_HOOK_PAYLOAD}"'
+        echo 'printf "head=[%s]\n" "${MMRY_HOOK_PAYLOAD:0:40}"'
+    } > "$1"
+}
+
+@test "bash 3.2: a long line cut off at the deadline is still handed back, all but its unfinished end" {
+    local probe32="${BATS_TEST_TMPDIR}/probe32-discard.sh" body
+    _write_bash32_discard_probe "$probe32"
+    body='{"session_id":"s-1","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":'
+    body="${body}$(printf 'r%.0s' $(seq 1 3000))"
+    printf '%s' "$body" > "${BATS_TEST_TMPDIR}/cut"
+    run bash -c "{ cat '${BATS_TEST_TMPDIR}/cut'; sleep 3; } | bash '${probe32}' 1"
+    [[ "$output" == *"SHIM=function"* ]] || { echo "the bash 3.2 simulation was not in effect: ${output}"; return 1; }
+    [[ "$output" == *"rc=3"* ]] || { echo "expected a timeout: ${output}"; return 1; }
+    [[ "$output" == *'head=[{"session_id":"s-1","hook_event_name":"P]'* ]] || {
+        echo "the start of a line cut off at the deadline was lost on bash 3.2: ${output}"; return 1; }
+    local len; len="$(printf '%s' "$output" | sed -n 's/^len=//p')"
+    [ "$len" -ge 2048 ] || { echo "only ${len} characters survived of ${#body}"; return 1; }
+    # And a short payload that ends in a newline, on a pipe the writer holds open, is kept whole: the
+    # newline ends that read before the deadline. A reader that waited for a full piece lost it on 3.2
+    # (macOS CI job 154185356491, "whatever DID arrive"), which this simulation did not cover at first.
+    run bash -c "{ printf 'first\n'; sleep 3; } | bash '${probe32}' 1"
+    [[ "$output" == *"rc=3"* && "$output" == *"head=[first]"* ]] || {
+        echo "a whole line before the deadline was lost on bash 3.2: ${output}"; return 1; }
+}
+
+@test "pieces: an exact multiple of the first piece, and a multi-line payload, arrive complete and still parse" {
+    local probe="${BATS_TEST_TMPDIR}/probe-exact.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 2 || true'
+        echo 'printf "%s" "$MMRY_HOOK_PAYLOAD"'
+    } > "$probe"
+    local f="${BATS_TEST_TMPDIR}/in" want
+    want="$(printf 'a%.0s' $(seq 1 3072))"
+    printf '%s' "$want" > "$f"
+    run bash -c "cat '$f' | bash '$probe'"
+    [ "$output" = "$want" ] || { echo "3072 characters came back as ${#output}"; return 1; }
+    # The newline that ends each line is JSON whitespace and is not put back; nothing else changes.
+    want="$(printf '{\n  "a": 1,\n\n  "b": "x y"\n}')"
+    printf '%s\n' "$want" > "$f"
+    run bash -c "cat '$f' | bash '$probe'"
+    [ "$output" = "${want//$'\n'/}" ] || { echo "got [$output]"; return 1; }
+}
+
+@test "pieces: a long one-line payload is read in a handful of reads, not one per 1024 characters" {
+    # Appending 1000 pieces of 1024 to a growing string took 31 s for 1 MB on a Mac's bash 3.2 (macOS
+    # CI job 154185356491, K-08), against a 2 s read budget. The piece doubles, so 64 KB is 7 or 8
+    # reads, not 64. (64 KB, not 1 MB: Git Bash on Windows reads a pipe at about 12 KB a second.)
+    local probe="${BATS_TEST_TMPDIR}/probe-count.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'n=0; read() { n=$(( n + 1 )); builtin read "$@"; }'
+        echo 'mmry_read_hook_payload 30 || true'
+        echo 'printf "reads=%s len=%s\n" "$n" "${#MMRY_HOOK_PAYLOAD}"'
+    } > "$probe"
+    printf '%0*d' 65536 0 > "${BATS_TEST_TMPDIR}/big"
+    run bash -c "cat '${BATS_TEST_TMPDIR}/big' | bash '$probe'"
+    [[ "$output" == *"len=65536"* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    local reads; reads="$(printf '%s' "$output" | sed -n 's/^reads=\([0-9]*\).*/\1/p')"
+    [ "$reads" -le 10 ] || { echo "${reads} reads for 64 KB"; return 1; }
+}
+
+@test "pieces: nothing quadratic runs over the whole payload: 256 KB from a file is read in seconds" {
+    # `${var%<newline>}` over the whole payload, run on every read, is quadratic in a UTF-8 locale: 256 KB
+    # took 25 s in Git Bash 5.3, and 1 MB made K-08 take 31 s on macOS and 20 s on ubuntu (CI run
+    # 50046442312). Read from a file, not a pipe, so Windows' slow pipe reads do not hide it (1 s here).
+    local probe="${BATS_TEST_TMPDIR}/probe-file.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 30 || true'
+        echo 'printf "len=%s secs=%s\n" "${#MMRY_HOOK_PAYLOAD}" "$SECONDS"'
+    } > "$probe"
+    printf '%0*d' 262144 0 > "${BATS_TEST_TMPDIR}/big"
+    run env LC_ALL=C.UTF-8 bash "$probe" < "${BATS_TEST_TMPDIR}/big"
+    [[ "$output" == *"len=262144"* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    local secs; secs="$(printf '%s' "$output" | sed -n 's/.*secs=\([0-9]*\).*/\1/p')"
+    [ "$secs" -le 8 ] || { echo "256 KB took ${secs} s"; return 1; }
+}
+
+# The piece size each read is given, recorded by a `read` that notes its -n argument and then reads.
+_write_size_probe() {
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'sizes=""; read() { local a p=""; for a in "$@"; do [ "$p" = "-n" ] && sizes="${sizes}${a},"; p="$a"; done; builtin read "$@"; }'
+        echo 'mmry_read_hook_payload 30 || true'
+        echo 'printf "len=%s\n" "${#MMRY_HOOK_PAYLOAD}"'
+        echo 'printf "sizes=%s\n" "$sizes"'
+    } > "$1"
+}
+
+@test "pieces: the piece doubles only after a piece of at least a quarter of it, so short lines never grow it" {
+    # The rule is `${#chunk} -ge size/4`. Doubling after EVERY piece passed every other test here (QA of
+    # aeab9ad, mutant 2), yet it takes -n past 2^31 after about 21 short lines, where read refuses the
+    # number and the loop ends as ok with the rest of the payload missing.
+    local probe="${BATS_TEST_TMPDIR}/probe-size.sh" f="${BATS_TEST_TMPDIR}/in" sizes
+    _write_size_probe "$probe"
+
+    # 40 short lines: every read is given 1024, and all 40 arrive.
+    for i in $(seq 1 40); do printf 'x\n'; done > "$f"
+    run bash "$probe" < "$f"
+    [[ "$output" == *"len=40"* ]] || { echo "40 short lines did not all arrive: ${output}"; return 1; }
+    sizes="$(printf '%s' "$output" | sed -n 's/^sizes=//p')"
+    [ -n "$sizes" ] && [ -z "$(printf '%s' "$sizes" | tr ',' '\n' | grep -v -x 1024)" ] || {
+        echo "short lines changed the piece size: ${sizes}"; return 1; }
+
+    # A line of exactly 256 characters (1024/4) is a full piece: the next read is given 2048.
+    { printf 'a%.0s' $(seq 1 256); printf '\nz\n'; } > "$f"
+    run bash "$probe" < "$f"
+    [[ "$output" == *"len=257"* && "$output" == *"sizes=1024,2048,"* ]] || {
+        echo "a 256-character piece did not double the next one: ${output}"; return 1; }
+
+    # A line of 255 characters is not: the next read is given 1024 again.
+    { printf 'a%.0s' $(seq 1 255); printf '\nz\n'; } > "$f"
+    run bash "$probe" < "$f"
+    [[ "$output" == *"len=256"* && "$output" == *"sizes=1024,1024,"* ]] || {
+        echo "a 255-character piece doubled the next one: ${output}"; return 1; }
+}
+
+@test "head: a head that ends in newlines is joined with none of them left, and keeps the ones inside it" {
+    # codex-hook.sh hands over the first 4 KB it read; when that was the whole payload it can end in
+    # newlines. All of them go, as the line reader returned no trailing newline (QA of aeab9ad, mutant 5:
+    # removing only one passed every test).
+    local probe="${BATS_TEST_TMPDIR}/probe-head.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 2 || true'
+        echo 'printf "status=%s payload=[%s]\n" "$MMRY_HOOK_READ_STATUS" "$MMRY_HOOK_PAYLOAD"'
+    } > "$probe"
+    run env MMRY_HOOK_PAYLOAD_HEAD=$'{\n"a":1}\n\n\n' bash -c "printf '' | bash '$probe'"
+    [ "$output" = $'status=ok payload=[{\n"a":1}]' ] || { echo "got: ${output}"; return 1; }
+    # And a head followed by more of the payload is joined exactly.
+    run env MMRY_HOOK_PAYLOAD_HEAD='{"a":' bash -c "printf '1}\n\n' | bash '$probe'"
+    [ "$output" = 'status=ok payload=[{"a":1}]' ] || { echo "got: ${output}"; return 1; }
+}
+
+@test "pieces: 1 MB from a file is read in under 20 s, with and without a head" {
+    # A bound on the whole call, not only the read: the trailing-newline strip runs after the deadline.
+    # aeab9ad stripped with `${var%<newline>}` over every payload, which is quadratic in a UTF-8 locale:
+    # 1 MB took 67.8 s (QA of aeab9ad) and K-08 20 s on ubuntu and 187 s on macOS (CI run 50046442312).
+    # The same strip over a head joined to the rest took over 120 s here. Fixed, 1 MB takes about 6 s on
+    # a Windows PC; 20 s leaves room for a loaded CI runner and refuses anything quadratic.
+    local probe="${BATS_TEST_TMPDIR}/probe-1m.sh" secs
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 60 || true'
+        echo 'printf "len=%s secs=%s\n" "${#MMRY_HOOK_PAYLOAD}" "$SECONDS"'
+    } > "$probe"
+    printf '%0*d' 1048576 0 > "${BATS_TEST_TMPDIR}/big"
+    run env LC_ALL=C.UTF-8 bash "$probe" < "${BATS_TEST_TMPDIR}/big"
+    echo "# 1 MB, no head: ${output}" >&3
+    [[ "$output" == *"len=1048576 "* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    secs="$(printf '%s' "$output" | sed -n 's/.*secs=\([0-9]*\).*/\1/p')"
+    [ "$secs" -lt 20 ] || { echo "1 MB took ${secs} s"; return 1; }
+
+    run env LC_ALL=C.UTF-8 MMRY_HOOK_PAYLOAD_HEAD="$(printf 'h%.0s' $(seq 1 4096))" bash "$probe" < "${BATS_TEST_TMPDIR}/big"
+    echo "# 1 MB after a 4 KB head: ${output}" >&3
+    [[ "$output" == *"len=1052672 "* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    secs="$(printf '%s' "$output" | sed -n 's/.*secs=\([0-9]*\).*/\1/p')"
+    [ "$secs" -lt 20 ] || { echo "1 MB after a head took ${secs} s"; return 1; }
+}
+
 @test "caller safety: a non-zero outcome does not kill a caller running under set -e and trap ERR" {
     # Every handler that calls this runs `set -euo pipefail`, and formation-check.sh additionally
     # traps ERR and converts it to a silent exit. A reader whose ordinary end-of-input return killed

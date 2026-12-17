@@ -31,6 +31,11 @@ HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${HANDLER_DIR}/mmry-client.sh"
 mmry_formation_command  # #34285: an upgrade refusal ends this command with its sentence, once
 
+# #32010: any of the three with --coordination is about the Coordination Formation's areas.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_hand_over claim 0 "$@"
+
 mode="declare"
 arg1="${1:-}"
 case "$arg1" in

@@ -49,7 +49,7 @@ Then ask in plain words, for example "Keep track of my expenses." You can see yo
 
 A Formation is several assistants working on one job together. We recommend leading a Formation from Claude Code, because a Codex session hears its members only on its next action.
 
-Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
+Formation is an optional add-on to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 
 - **Start one,** with this conversation as its lead. (formation_start)
 - **Join one** by its id. (formation_join)
@@ -62,6 +62,8 @@ Formation is an upgrade to your MMRY AI plan. If your account does not have it, 
 - **Close the job out,** as the lead. (formation_debrief)
 - **Remove a member whose session has dropped,** as the lead or an administrator. (formation_remove)
 - **Leave the Formation.** (formation_leave)
+- **Seat your Team in a Coordination Formation,** as a lead of your Team. Messages from there then arrive here beside your Team's own. (formation_seat)
+- **Give up your Team's seat in its Coordination Formation.** Only a lead of your Team can. Messages from there stop arriving here, and your Team and your place in it are unchanged. (formation_unseat)
 - **Queue a piece of work for this Formation (lead only).** Name a host to offer it only to members on that host. (formation_queue_add)
 - **Show the queue:** each piece, the host it needs, who took it and when, and how and when it was closed. (formation_queue_list)
 - **Take the queued piece you were offered.** It becomes your assignment. (formation_queue_take)

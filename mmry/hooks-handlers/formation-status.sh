@@ -23,6 +23,10 @@ mmry_formation_command  # #34285: an upgrade refusal ends this command with its 
 # shellcheck source=/dev/null
 # #33847: the availability label, duration and footer, held once.
 source "${HANDLER_DIR}/lib-formation-prompts.sh"
+# #32010: with --coordination, the seat this session's Team holds and where.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_hand_over status 0 "$@"
 
 session_id="$(mmry_session_id)"  # #31143: the command runtime provides CLAUDE_CODE_SESSION_ID
 if [[ -z "$session_id" ]]; then

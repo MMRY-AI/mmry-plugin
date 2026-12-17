@@ -194,8 +194,9 @@ _refused_once() {
     done
 }
 
-@test "U-10 the help for Formation names the upgrade in the approved words, on Claude Code and Codex" {
-    local help='Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.'
+@test "U-10 the help for Formation names the optional add-on in the approved words, on Claude Code and Codex" {
+    # #32010: row 53 of plans/MMRY/v1.42/32010/wording-32010-cmo.md, changed at the 32009 merge (lead ruling).
+    local help='Formation is an optional add-on to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.'
     local f
     for f in "$PLUGIN_ROOT/commands/formation.md" "$PLUGIN_ROOT/commands/help.md" \
              "$PLUGIN_ROOT/skills-codex/help/SKILL.md" "$PLUGIN_ROOT/skills-codex/memory-system/SKILL.md" \

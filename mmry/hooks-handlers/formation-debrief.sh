@@ -47,6 +47,12 @@ if [[ "${#summary}" -lt 20 ]]; then
     exit 1
 fi
 
+# #32010: --coordination after the summary closes out the Coordination Formation. It never comes back
+# here, so it can never close out the Team, and the session stays in its Team.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_hand_over debrief 1 "$@"
+
 session_id="$(mmry_session_id)"  # CLAUDE_SESSION_ID is unset in the command runtime; the Bash tool provides CLAUDE_CODE_SESSION_ID (#31143)
 if [[ -z "$session_id" ]]; then
     echo "No session id is available. This needs to run inside a session."

@@ -591,7 +591,7 @@ mmry_host_script_ref() {
     fi
 }
 
-# THE COORDINATION-GROUP INSTRUCTION A CUSTOMER CAN ACTUALLY FOLLOW (#31245 QA round 5).
+# THE FORMATION INSTRUCTION A CUSTOMER CAN ACTUALLY FOLLOW (#31245 QA round 5).
 #
 # WHY THIS EXISTS. Four handlers that are ALREADY on the Codex surface - say, roster, start and
 # join - print remedies naming "/mmry:formation ...". Codex gives plugins no typed slash commands
@@ -675,6 +675,8 @@ mmry_host_tool_ref() {
         formation_status) ;;
         # #31789: the lead's operations.
         formation_start|formation_assign|formation_report|formation_debrief) ;;
+        # #32010: a Team's seat at a Coordination Formation. The tools themselves are #32011's.
+        formation_seat|formation_unseat) ;;
         # #32270: removing a member whose session has dropped.
         formation_remove) ;;
         # #33849: the work queue.
@@ -711,6 +713,17 @@ _mmry_host_formation_tool() {
             fi
             ;;
         leave)  mmry_host_tool_ref formation_leave ;;
+        # #32010: so that no Codex message shows a slash command or a script that is not there.
+        seat)
+            if (( $# == 0 )); then
+                mmry_host_tool_ref formation_seat
+            elif [[ "$1" =~ ^[0-9]+$ ]]; then
+                mmry_host_tool_ref formation_seat "with formation_id $1"
+            else
+                mmry_host_tool_ref formation_seat "with the Coordination Formation's id"
+            fi
+            ;;
+        unseat) mmry_host_tool_ref formation_unseat ;;
         # #34432: the Formation's idle limit.
         idle-limit) mmry_host_tool_ref formation_idle_limit ;;
         # #34089: the Formation's progress limit.
@@ -1139,7 +1152,8 @@ mmry_host_codex_access_hint() {
         # #34433: tool names only, as 34680 added its own; the category words above are unchanged.
         echo "formation_wait, formation_wait_clear,"
         echo "formation_idle_limit, formation_progress_limit, formation_hold, formation_resume,"
-        echo "formation_stop_agents, formation_hold_member, formation_leave), which needs"
+        echo "formation_stop_agents, formation_hold_member, formation_seat, formation_unseat,"
+        echo "formation_leave), which needs"
         echo "none. For anything else, call request_permissions with"
     else
         echo "network access. Assistant: call request_permissions with"

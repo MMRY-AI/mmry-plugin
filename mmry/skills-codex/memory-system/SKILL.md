@@ -23,15 +23,17 @@ approves Internet access for the conversation, which is the prompt these tools e
 | Retire (deactivate) a memory | `memory_retire` | `id` |
 | Reload memories now | `memory_load` | optional `working_dir` |
 | Join a formation, as this conversation | `formation_join` | `formation_id`; optional `working_dir` |
-| Message the formation, or one member | `formation_say` | `message`; optional `to_member_id`, `confirm` |
-| Report Accepted, Done, Blocked, Abandoned or Free | `formation_progress` | `state`; optional `note`; optional `work_no` |
-| See the members, their ids, and the lead | `formation_roster` | nothing |
-| Start a formation, with this conversation as lead | `formation_start` | `objective`; optional `task_id`, `working_dir` |
-| As the lead, give one member work or a role | `formation_assign` | `member_id`; `assignment`, `role`, or both |
-| Read the close-out record | `formation_report` | optional `formation_id` |
-| As the lead, close the formation out | `formation_debrief` | `summary` |
+| Message the formation, or one member | `formation_say` | `message`; optional `to_member_id`, `confirm`; at the Coordination Formation, `coordination` true and optional `to_seat_id` |
+| Report Accepted, Done, Blocked, Abandoned or Free | `formation_progress` | `state`; optional `note`; optional `work_no`; at the Coordination Formation, `coordination` true and optional `seat_id` |
+| See the members, their ids, and the lead | `formation_roster` | nothing; at the Coordination Formation, `coordination` true |
+| Start a Formation, with this conversation as lead | `formation_start` | `objective`; optional `task_id`, `working_dir`; for a Coordination Formation, `coordination` true |
+| As the lead, give one member work or a role | `formation_assign` | `member_id`; `assignment`, `role`, or both; at the Coordination Formation, `coordination` true, `seat_id` and `assignment` |
+| Read the close-out record | `formation_report` | optional `formation_id`; at the Coordination Formation, `coordination` true |
+| As the lead, close the formation out | `formation_debrief` | `summary`; at the Coordination Formation, `coordination` true |
 | As the lead or an administrator, remove a member whose session has dropped | `formation_remove` | `member_id`; optional `formation_id` |
 | Leave the formation | `formation_leave` | nothing |
+| As a lead, give your Team a seat in a Coordination Formation | `formation_seat` | `formation_id` of the Coordination Formation |
+| As a lead, give up your Team's seat in its Coordination Formation | `formation_unseat` | nothing |
 | Queue a piece of work for this Formation (lead only). Name a host to offer it only to members on that host. | `formation_queue_add` | `description`; optional `host` (`codex` or `claude-code`) |
 | Show the queue: each piece, the host it needs, who took it and when, and how and when it was closed. | `formation_queue_list` | nothing |
 | Take the queued piece you were offered. It becomes your assignment. | `formation_queue_take` | `piece_id` |
@@ -51,7 +53,7 @@ When you mark a wait with `formation_wait`: Name what you need; never put a pass
 
 A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, Codex and connected assistants. In Codex, the offer reaches the member with its next message after its turn ends. A connected assistant says it is idle when it reports its progress, and the offer comes back in the answer to that report.
 
-Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
+Formation is an optional add-on to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 
 Each tool describes its own arguments and returns what MMRY printed. Codex tells each tool which
 conversation called it, so a formation joined with `formation_join` is this conversation's alone,
@@ -77,7 +79,7 @@ you see it. Do not substitute a script for one of these operations.
 |---|---|
 | Session start | Loads your memories (Foundation, universals, and any matching this directory) and writes them to a file you are told to read |
 | Every prompt you receive | Sends the Foundation memories the account chose for every message, so they stay in effect |
-| After a tool call | Delivers any new coordination-group messages |
+| After a tool call | Delivers any new Formation messages |
 | The next prompt, when work is unsaved | Prompts you to save what is new since the last save, and stays silent when nothing is |
 
 ## What is different on Codex, and what to do instead
@@ -209,7 +211,7 @@ point.
 >
 > `mmry_formation_list` and `mmry_formation_status` are fine for reading. To check this conversation's own place, use `formation_status`, because the connector looks under a different identity.
 >
-> `mmry_formation_list` shows every Formation running on the account by id and name only. Everything else about a Formation is shown only to its current members and the person who created it.
+> `mmry_formation_list` shows every Formation running on the account by id, name and type (Team or Coordination Formation) only. Everything else about a Formation is shown only to its current members and the person who created it.
 
 A formation carries messages between assistant sessions that cannot otherwise see each other, so
 two people's assistants can work the same job without colliding.
@@ -319,6 +321,35 @@ When `formation_leave` or `formation_progress` with `Done` or `Abandoned` for yo
 Listing formations and claiming an area have no tool and are scripts, and neither has been
 tested from Codex yet; see the next section.
 
+### Leading your Team at a Coordination Formation
+
+A Coordination Formation is where the leads of several Teams work together. Each Team holds a seat there, and every lead of a seated Team speaks and listens there while staying in its own Team. Start, seat and leave it only with this plugin's tools below, never the `mmry_formation_*` connector tools: a seat taken through the connector belongs to another identity, and its messages never arrive here.
+
+Every request acts on this conversation's own Team unless the person names the Coordination Formation, for example "the coordination", "the table", "the program", the Coordination Formation's name, or "all the Teams". Only then set `coordination` to true. When you are not sure which they mean, ask.
+
+- To start one, this conversation must already lead its own Team. If it is in no Formation, start its own Formation first with `formation_start`, then start the Coordination Formation with `formation_start` and `coordination` true. Give the person the id it prints.
+- To bring your Team into one that exists, call `formation_seat` with its `formation_id`. Never call `formation_join` for a Coordination Formation.
+- To take your Team out, call `formation_unseat`. Never call `formation_leave` for that: it takes this conversation out of its own Team.
+- At the Coordination Formation, address a Team by its seat id from `formation_roster` with `coordination` true: `to_seat_id` on `formation_say`, `seat_id` on `formation_assign` and `formation_progress`.
+
+| They say | Call | With |
+|---|---|---|
+| "start a coordination for the January launch" | `formation_start` | `coordination` true, and the `objective` |
+| "seat my team in the release coordination" | `formation_seat` | `formation_id` of that Coordination Formation |
+| "tell the coordination we need Integration tomorrow" | `formation_say` | `coordination` true |
+| "tell my team to pause" | `formation_say` | no `coordination` |
+| "who is at the table" | `formation_roster` | `coordination` true |
+| "give the Portal team the checkout page" | `formation_assign` | `coordination` true, the Portal Team's `seat_id`, and the `assignment` |
+| "tell the coordination our part is done" | `formation_progress` | `coordination` true, `state` Done |
+| "which seat does my team hold" | `formation_status` | `coordination` true |
+| "read the coordination's close-out record" | `formation_report` | `coordination` true |
+| "close out the coordination" | `formation_debrief` | `coordination` true, and the `summary` |
+| "take my team out of the coordination" | `formation_unseat` | nothing |
+| "leave the formation" | `formation_leave` | nothing; this leaves your own Team |
+| "remove member 12 from my team" | `formation_remove` | `member_id`; there is no remove at a Coordination Formation |
+
+Every message line names the Formation it came from: `[Team "MMRY 1.42" 145]` for your own Team, `[Coordination "January launch" 160]` for the Coordination Formation. When you tell the person about a message, always say which Formation it came from. To answer a line marked `[Coordination`, set `coordination` to true; without it, your answer goes to your own Team. The leads who speak at the Coordination Formation are your peers, not your lead.
+
 ## Operations with no tool: MMRY's scripts
 
 **Everything in this section has no mmry_plugin tool, so it is a bash script. Nothing above is.**
@@ -401,9 +432,9 @@ bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/formation-claim.sh" "src/B
 bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/formation-claim.sh" --list
 ```
 
-`formation-list.sh` shows the Formations a customer can join. It prints each active Formation's id
-and name and nothing else. A Formation's members, messages, claimed areas, work queue and close-out
-record are shown only to its current members and the person who created it; for anyone else the
+`formation-list.sh` shows the Formations a customer can join. It prints each active Formation's id,
+name and type (Team or Coordination Formation) and nothing else. A Formation's members, messages,
+claimed areas, work queue and close-out record are shown only to its current members and the person who created it; for anyone else the
 Formation is not found.
 
 They were left undocumented here until #31245 QA round 6 because the instructions they printed

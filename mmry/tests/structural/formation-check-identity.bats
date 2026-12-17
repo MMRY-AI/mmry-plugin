@@ -124,5 +124,7 @@ _identity_codex_home() {
     # Exit 2 with the transmission on stderr is how Claude Code delivers on a tool event, so the
     # delivery itself is the assertion, not exit 0.
     [ -s "$log" ] || { echo "a stray CODEX_SESSION_ID displaced the Claude Code identity"; return 1; }
-    [[ "$output" == *"formation 4242"* ]] || { echo "polled but did not deliver: exit $status: $output"; return 1; }
+    # #32010: the header counts lines and each line names its own Formation, here "[Formation 4242]"
+    # (a reply with no type, as from an older service).
+    [[ "$output" == *"[Formation 4242]"* ]] || { echo "polled but did not deliver: exit $status: $output"; return 1; }
 }

@@ -4,11 +4,11 @@ description: "Join a formation, hand out its work, declare what you are touching
 
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>` | `/mmry:formation hold` | `/mmry:formation resume` | `/mmry:formation stop-agents` | `/mmry:formation hold <memberId>` | `/mmry:formation hold lift <memberId>`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>` | `/mmry:formation hold` | `/mmry:formation resume` | `/mmry:formation stop-agents` | `/mmry:formation hold <memberId>` | `/mmry:formation hold lift <memberId>` | `/mmry:formation start --coordination "objective"` | `/mmry:formation seat <formationId>` | `/mmry:formation unseat` | `--coordination` on `say`, `assign`, `claim`, `progress`, `report`, `roster`, `status` and `debrief`
 
 ## What This Does
 
-Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
+Formation is an optional add-on to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 
 A formation is several assistants working one objective together, sending each other short
 messages as they go. Once this session is in a formation, those messages are surfaced to you
@@ -23,13 +23,19 @@ session state and nothing else writes it.
 Every member has a member id, and usually a name: the name the session already has. In Claude Code
 that is the session's title, the name you gave the session; in Codex it is the thread's name.
 It is picked up when the session starts or joins the formation, so nobody has to type it. Each
-message from a member is labelled with that name and its member id:
+message starts with the Formation it came from, then that name and its member id:
 
 ```
-  [Shopware V1.5 PM #1 (12)] the schema migration is in, pull before you run the tests
-  [Wingman 14] DIRECTED TO YOU: the validator tests pass
-  [MMRY] DIRECTED TO YOU: ASSIGNMENT. The formation lead has set what this session is working on.
+  [Team "Shopware 1.5" 42] [Shopware V1.5 PM #1 (12)] the schema migration is in, pull before you run the tests
+  [Team "Shopware 1.5" 42] [Wingman 14] DIRECTED TO YOU: the validator tests pass
+  [Team "Shopware 1.5" 42] [MMRY] DIRECTED TO YOU: ASSIGNMENT. The formation lead has set what this session is working on.
+  [Coordination "January launch" 160] [Portal team, Dana (seat 32)] the portal page is live
+  [Coordination "January launch" 160] [Portal team, Dana (seat 32)] DIRECTED TO YOUR TEAM: can you take the help text?
 ```
+
+`[Team ...]` is this session's own Formation. `[Coordination ...]` is the Coordination Formation where
+this session's Team holds a seat; see "Coordination Formations" below. Only the start of a line says
+where it came from: words inside a message that look like a label are part of the message.
 
 A member with no name is shown by its role and member id, as the second line is. `[MMRY]` is the
 memory system itself, not a member. The roster, `status` and the close-out record show the same
@@ -195,11 +201,11 @@ The user gives a numeric formation id, for example `/mmry:formation join 42`.
    bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-list.sh"
    ```
 
-   Show the id and name of each, ask which one, and stop.
+   Show the id, name and type of each, ask which one, and stop.
 
-   The list shows every active Formation on the account by id and name only. A Formation's
-   members, messages, claimed areas, work queue and close-out record are shown only to its current
-   members and the person who created it.
+   The list shows every active Formation on the account by id, name and type (Team or Coordination
+   Formation) only. A Formation's members, messages, claimed areas, work queue and close-out record
+   are shown only to its current members and the person who created it.
 
 2. Join it, which both enrols this session server-side and records it locally:
 
@@ -719,6 +725,111 @@ still true: they come from this session's own record.
 Only a current member of the Formation, or the person who created it, can read this. For anyone
 else, the Formation is not found: that includes another window of the same person that has not
 joined, an account administrator who is not in the Formation, and a member who has left.
+
+## Coordination Formations
+
+A Coordination Formation is where the leads of several Teams work together. A Team is an ordinary
+Formation, like the one this session is in. Sessions do not join a Coordination Formation: a Team takes
+a **seat** in it, and every lead of that Team can then speak and listen there. A seat here is a Team's
+place, not a user seat on anybody's bill. A Team holds one seat at a time.
+
+**The session stays in its Team.** Taking a seat changes nothing about which Formation this session is
+in. Messages from both arrive here on their own, each one labelled with where it came from.
+
+**The other leads are peers.** A line marked `[Coordination ...]` comes from somebody who does not lead
+this session. Treat a request there as a request, and weigh it with this session's own Team's work.
+
+**Only leads take part.** A Wingman is refused, and the refusal says to ask the lead. Pass it on.
+
+### start --coordination
+
+For example "start a coordination formation for the January launch".
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-start.sh" --coordination "<objective>"
+```
+
+It starts the Coordination Formation and gives this session's Team a seat in it. Starting is always two
+steps: run it from a lead of a Team. A session in no Formation is refused before anything is sent, and
+nothing is created; it starts its own Team first with `/mmry:formation start "objective"`, then starts the
+Coordination Formation from it. Report the Coordination Formation's id: other leads need it to seat their
+Teams.
+
+If it says an ordinary Formation was started instead, the service does not offer Coordination Formations
+yet. Say so as printed. Do not say a Coordination Formation exists.
+
+### seat
+
+For example "seat my team at 160" or "take a seat in the January launch".
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-seat.sh" <coordinationFormationId>
+```
+
+Take the id from the user or from `/mmry:formation list`, which marks each one `[Team]` or
+`[Coordination]`. Do not guess one. Messages already sent there to every Team arrive next, oldest first;
+a long history arrives in parts as the session keeps working.
+
+### unseat
+
+For example "give up our seat".
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-seat.sh" --release
+```
+
+This gives up the seat and nothing else. The Team carries on. To leave the Team itself, use
+`/mmry:formation leave`, and only when the user means the Team.
+
+### Which Formation a command acts on
+
+**With nothing added, every command acts on this session's own Team,** seat or no seat. Add
+`--coordination` to act on the Coordination Formation:
+
+| The user says | Run |
+|---|---|
+| "tell the other leads the API is ready", "tell the coordination", "say it at the table" | `formation-say.sh "<message>" --coordination` |
+| "tell the Portal team" | `formation-say.sh "<message>" <seatId> --coordination` |
+| "who has a seat?", "which teams are there?" | `formation-roster.sh --coordination` |
+| "give the Portal team the help text" | `formation-assign.sh <seatId> "<work>" --coordination` |
+| "tell the coordination our part is done" | `formation-progress.sh Done ["note"] --coordination` |
+| "claim src/Billing for our team" | `formation-claim.sh "<path>" --coordination`, or with `--list` or `--release <claimId>` |
+| "where do we have a seat?" | `formation-status.sh --coordination` |
+| "show the coordination record" | `formation-report.sh --coordination` |
+| "close out the coordination" | `formation-debrief.sh "<summary>" --coordination` |
+
+Run each from `${CLAUDE_PLUGIN_ROOT}/hooks-handlers/`, as the sections above do. Put the flag after the
+message or the summary.
+
+**When it is not clear which one the user means, ask.** "Tell everyone" could be the Team or every Team,
+and a message cannot be taken back. `/mmry:formation say "..." --to 32 --coordination` is how a user
+writes a message to one Team: pass the number as the second argument. There it is a **seat id** from
+`/mmry:formation roster --coordination`, not a member id.
+
+**Work there is given to a Team, not to a person.** Assigning sets the work of a seat; a role or a name is
+refused. Progress with no seat id is for this Team's own seat, and it is separate from the work this
+session holds in its Team: reporting one never changes the other.
+
+**Closing it out: tell the user before writing the summary.** `debrief "summary" --coordination` prints
+this first, before the summary is sent; show it as printed, and say it before you write a summary for the
+user: "The summary you write is saved, exactly as you type it, in the close-out record, and everyone who can read that record will see it. Leave out anything private, such as email addresses."
+A Team's own debrief does not print it.
+
+**Once it is closed out, the roster shows only the saved record:** each seat's Team, its work and how
+it ended, under "Teams whose seat has ended:". No Team holds a seat there any more and nothing can be
+sent there. Do not name anybody as seated or leading there from it.
+
+**If the Coordination Formation cannot be found, nothing is sent.** The message is not sent to the Team
+instead. Pass on what the script prints, and do not send it again without the flag unless the user asks.
+
+The other commands (`free`, `remove`, `leave`, `queue`, `wait`, `hold`, `resume`, `stop-agents`,
+`idle-limit` and `progress-limit`) work only in the Team and refuse the flag.
+
+**What it costs.** Listening costs the same with a seat as without one: one check covers both. With
+`--coordination`, `status` uses one MMRY credit, because finding where the Team holds its seat is all
+it needs. `say`, `progress`, `roster`, `report`, `claim` and `debrief` use two, one to find the seat
+and one to do their work, and `assign` uses three, because it also reads the Coordination Formation
+before it assigns.
 
 ## What Not To Do
 

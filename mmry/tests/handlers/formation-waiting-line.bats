@@ -94,7 +94,8 @@ _deliver() {
 _ctx() { printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext' | tr -d '\r'; }
 _sys() { printf '%s' "$output" | jq -r '.systemMessage // "<none>"' | tr -d '\r'; }
 # The service directs each notice to the lead's own entry, so it renders as a directed [MMRY] line.
-FIRST="  [MMRY] DIRECTED TO YOU: "
+# #32010: every line opens with the Formation it came from; these answers carry no type or name.
+FIRST="  [Formation 4242] [MMRY] DIRECTED TO YOU: "
 
 @test "L-01 34519 R2: the waiting notice opens the lead's turn, ahead of the batch header and of earlier lines (Codex)" {
     _deliver codex "[$(_member_msg 'please look at the build'),$(_notice "$L_PROG" name)]"
@@ -133,7 +134,8 @@ FIRST="  [MMRY] DIRECTED TO YOU: "
 @test "L-05 34519 R2 guard: a batch with no waiting notice keeps the Claude Code route exactly (stderr, exit 2)" {
     _deliver claude "[$(_member_msg 'please look at the build')]"
     [ "$status" -eq 2 ]
-    [[ "$output" == "MMRY AI Formation Transmission (1 new, formation 4242)"* ]] || { echo "$output"; return 1; }
+    # #32010: the header counts, and the line names the Formation.
+    [[ "$output" == "MMRY AI Formation Transmission (1 new)"*"  [Formation 4242] ["* ]] || { echo "$output"; return 1; }
 }
 
 @test "L-06 34519 R2: on Claude Code the person line also rides the UserPromptSubmit route" {

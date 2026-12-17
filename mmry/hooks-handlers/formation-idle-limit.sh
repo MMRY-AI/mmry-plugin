@@ -19,6 +19,9 @@ HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
 source "${HANDLER_DIR}/mmry-client.sh"
 mmry_formation_command  # #34285: an upgrade refusal ends this command with its sentence, once
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_team_only "$@"  # #32010
 
 # cmo-mmry item 12, approved 2026-11-21: the help line, naming all three forms. #34521: 5 by default
 # (wording-33205-34521-cmo-approved.md item 4), and the same for the range sentence below.

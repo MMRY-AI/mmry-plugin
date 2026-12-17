@@ -93,6 +93,11 @@ fi
 
 if [[ -z "$joined" ]]; then
     code="${MMRY_HTTP_CODE:-0}"
+    # #32010: a Coordination Formation is not joined, and the service says what to do instead.
+    if [[ "$code" == "400" && "${MMRY_RESPONSE:-}" == *'"join_by_seat"'* && -n "${MMRY_JQ:-}" ]]; then
+        said="$(mmry_text_clean_line "$(printf '%s' "$MMRY_RESPONSE" | "$MMRY_JQ" -r '.error // empty' 2>/dev/null || true)" 500)"
+        if [[ -n "$said" ]]; then printf '%s\n' "$said"; exit 1; fi
+    fi
     case "$code" in
         403) echo "Refused. Either you share no access group with whoever created formation ${formation_id}, or your account is not active. An administrator can add you to the group." ;;
         404) echo "Formation ${formation_id} does not exist, or it belongs to another account." ;;
