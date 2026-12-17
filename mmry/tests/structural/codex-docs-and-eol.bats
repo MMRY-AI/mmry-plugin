@@ -511,6 +511,8 @@ _codex_tree() {
         # gate (#35389) is the Claude Code membership gate in front of check, moved out of hooks.json
         # into a file for the Claude plugin directory; Codex keeps its own gate inline.
         case "$op" in state|check|waiting|helper|gate) continue ;; esac
+        # seat is skipped in #32010 only: the Codex skill text for seat comes in #32011, and 32011 removes this line.
+        case "$op" in seat) continue ;; esac
         # #31743: an operation MMRY's tool server covers is documented as the TOOL, and its
         # script must not be there to be reached for first. The rest are documented as scripts.
         # #32270 added remove (formation_remove) to the tool server, and #31410 status
