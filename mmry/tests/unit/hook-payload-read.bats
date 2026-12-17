@@ -448,6 +448,61 @@ _write_bash32_probe() {
     }
 }
 
+# bash 3.2 does not only report a timeout as 1. It THROWS AWAY the partial input: on SIGALRM its read
+# longjmps out and returns before assigning the variable (bash-3.2 builtins/read.def, the setjmp at
+# line 324). bash 4.0 changed that (CHANGES, bash-4.0 item k). The test above cannot see it, because its
+# partial ends in a newline and so is a complete line. A large hook event cut off at the time limit is
+# one line with no newline, and on a Mac it came back EMPTY, so #32010's cut-off rule had nothing to read
+# and the parent's own event delivered nothing (macOS CI job 154104548655, cut-off 2, 3, 5 and Codex).
+# Simulated here by a `read` that drops what it read when it times out, as 3.2's does.
+_write_bash32_discard_probe() {
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'read() { local __rc=0 __v="${!#}"; builtin read "$@" || __rc=$?; if [ "$__rc" -gt 128 ]; then eval "$__v=\"\""; __rc=1; fi; return "$__rc"; }'
+        echo 'printf "SHIM=%s\n" "$(type -t read)"'
+        echo 'rc=0'
+        echo 'mmry_read_hook_payload "${1:-2}" || rc=$?'
+        echo 'printf "rc=%s\n" "$rc"'
+        echo 'printf "len=%s\n" "${#MMRY_HOOK_PAYLOAD}"'
+        echo 'printf "head=[%s]\n" "${MMRY_HOOK_PAYLOAD:0:40}"'
+    } > "$1"
+}
+
+@test "bash 3.2: a long line cut off at the deadline is still handed back, all but its unfinished end" {
+    local probe32="${BATS_TEST_TMPDIR}/probe32-discard.sh" body
+    _write_bash32_discard_probe "$probe32"
+    body='{"session_id":"s-1","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":'
+    body="${body}$(printf 'r%.0s' $(seq 1 3000))"
+    printf '%s' "$body" > "${BATS_TEST_TMPDIR}/cut"
+    run bash -c "{ cat '${BATS_TEST_TMPDIR}/cut'; sleep 3; } | bash '${probe32}' 1"
+    [[ "$output" == *"SHIM=function"* ]] || { echo "the bash 3.2 simulation was not in effect: ${output}"; return 1; }
+    [[ "$output" == *"rc=3"* ]] || { echo "expected a timeout: ${output}"; return 1; }
+    [[ "$output" == *'head=[{"session_id":"s-1","hook_event_name":"P]'* ]] || {
+        echo "the start of a line cut off at the deadline was lost on bash 3.2: ${output}"; return 1; }
+    local len; len="$(printf '%s' "$output" | sed -n 's/^len=//p')"
+    [ "$len" -ge 2048 ] || { echo "only ${len} characters survived of ${#body}"; return 1; }
+}
+
+@test "chunked read: a multi-line payload with blank lines and a payload of an exact chunk multiple arrive byte for byte" {
+    local probe="${BATS_TEST_TMPDIR}/probe-exact.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 2 || true'
+        echo 'printf "%s" "$MMRY_HOOK_PAYLOAD"'
+    } > "$probe"
+    local f="${BATS_TEST_TMPDIR}/in" want
+    want="$(printf 'a%.0s' $(seq 1 1024))"
+    printf '%s' "$want" > "$f"
+    run bash -c "cat '$f' | bash '$probe'"
+    [ "$output" = "$want" ] || { echo "1024 characters came back as ${#output}"; return 1; }
+    want="$(printf '{\n  "a": 1,\n\n  "b": "x y"\n}')"
+    printf '%s\n' "$want" > "$f"
+    run bash -c "cat '$f' | bash '$probe'"
+    [ "$output" = "$want" ] || { echo "got [$output]"; return 1; }
+}
+
 @test "caller safety: a non-zero outcome does not kill a caller running under set -e and trap ERR" {
     # Every handler that calls this runs `set -euo pipefail`, and formation-check.sh additionally
     # traps ERR and converts it to a silent exit. A reader whose ordinary end-of-input return killed

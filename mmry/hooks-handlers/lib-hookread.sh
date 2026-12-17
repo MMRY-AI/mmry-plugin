@@ -93,7 +93,7 @@ mmry_read_hook_payload() {
     # not a per-line one: a stream that emits a line just inside the per-read timeout forever would
     # otherwise never expire, which is the exact hang the old 2s cap existed to prevent.
     local deadline=$(( SECONDS + budget ))
-    local line rc remaining timed_out=0
+    local chunk rc remaining timed_out=0
 
     while :; do
         remaining=$(( deadline - SECONDS ))
@@ -103,25 +103,24 @@ mmry_read_hook_payload() {
             break
         fi
 
-        line=""
+        chunk=""
         rc=0
+        # IN CHUNKS, NOT LINES (#32010, macOS CI job 154104548655). bash 3.2 THROWS AWAY what a `read -t`
+        # had read when it times out: its read longjmps out on SIGALRM before assigning the variable
+        # (bash-3.2 builtins/read.def, the setjmp at line 324; bash 4.0 changed it, CHANGES item k). A
+        # large hook event cut off at the deadline is one line with no newline, so a line read lost ALL
+        # of it on a Mac, and #32010's cut-off rule had nothing to read. Reading 1024 characters at a
+        # time with no delimiter (-d '' keeps newlines in the data) loses at most the unfinished last
+        # chunk there, and nothing on bash 4 and later. The chunks join exactly, newlines included.
         # `|| rc=$?` keeps this a tested command, so a caller running under `set -e` (every handler
         # here does) is not killed by the ordinary non-zero that read returns at end-of-input.
-        IFS= read -r -t "$remaining" line || rc=$?
+        IFS= read -r -d '' -n 1024 -t "$remaining" chunk || rc=$?
 
-        # Data arrives on a partial final line too, where read reports failure and still fills the
-        # variable. Appending before inspecting rc is what keeps a payload with no trailing newline
-        # from being silently dropped — and a hook payload frequently has none.
-        if [ -n "$line" ]; then
-            if [ -n "$MMRY_HOOK_PAYLOAD" ]; then
-                MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD}
-${line}"
-            else
-                MMRY_HOOK_PAYLOAD="$line"
-            fi
-        fi
+        # Data arrives on a partial final chunk too, where read reports failure and still fills the
+        # variable. Appending before inspecting rc is what keeps the end of a payload.
+        MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD}${chunk}"
 
-        # rc 0 is a complete line: there may be more.
+        # rc 0 is a full chunk: there may be more.
         [ "$rc" -eq 0 ] && continue
 
         # THE DEADLINE IS THE AUTHORITY, NOT THE RETURN CODE.
@@ -145,12 +144,13 @@ ${line}"
         break
     done
 
-    if [ -n "$head" ]; then
-        MMRY_HOOK_PAYLOAD="${head}${MMRY_HOOK_PAYLOAD}"
-        # As the line reader does: no trailing newline (a head that was the whole payload may end in one).
+    MMRY_HOOK_PAYLOAD="${head}${MMRY_HOOK_PAYLOAD}"
+    # No trailing newline, as the line reader this replaced returned (a pipe of only newlines is empty).
+    while [ "${MMRY_HOOK_PAYLOAD%
+}" != "$MMRY_HOOK_PAYLOAD" ]; do
         MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD%
 }"
-    fi
+    done
     if [ "$timed_out" -eq 1 ]; then
         MMRY_HOOK_READ_STATUS="timeout"
         return 3
