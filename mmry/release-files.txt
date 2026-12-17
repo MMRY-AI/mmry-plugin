@@ -318,6 +318,7 @@ tests/structural/formation-claim.bats
 tests/structural/formation-compaction-rearm.bats
 tests/structural/formation-control-bytes.bats
 tests/structural/formation-debrief.bats
+tests/structural/formation-delivery-client-identity.bats
 tests/structural/formation-delivery.bats
 tests/structural/formation-directed.bats
 tests/structural/formation-gate.bats
