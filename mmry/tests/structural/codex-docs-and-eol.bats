@@ -623,16 +623,50 @@ _codex_tree() {
     # THE DEFECT THIS PREVENTS, observed twice on a real machine 2026-09-21. Asked in plain words
     # to join a formation, a Codex session reaches for the mmry_formation_* connector tools,
     # because they are native and right in front of it. The connector enrols the member under ITS
-    # identity; the PostToolUse hook polls for the identity Codex gave the session. They never
-    # match, so the session appears on the roster, reports inFormation true, and NEVER receives a
-    # pushed message. Nothing errors and nothing warns.
+    # identity; the PostToolUse hook polls for the identity Codex gave the session, so the session
+    # stood on the roster, reported inFormation true, and no message was ever pushed to it.
     #
-    # Two directed messages were lost to this before the handler path was forced by hand.
-    local skill="$PLUGIN_ROOT/skills-codex/memory-system/SKILL.md"
-    grep -q "mmry_formation_\*" "$skill" || { echo "the skill never names the connector tools"; return 1; }
-    grep -qi "not the .mmry_formation" "$skill" || { echo "the skill does not steer joins away from them"; return 1; }
-    grep -qi "will ever arrive" "$skill" || { echo "the skill does not say what goes wrong"; return 1; }
-    grep -qi "Nothing errors" "$skill" || { echo "the skill does not warn that the failure is silent"; return 1; }
+    # Since #32009 (DD-234 in MMRY-AI/mmry) the service refuses that join for a conversation it
+    # recognises, so the skill says what now happens rather than asking to be obeyed. The wording is
+    # cmo-mmry's (plans/MMRY/v1.42/32009/wording-32009-cmo.md, W4), and each claim is read from the
+    # warning block itself, so the same words elsewhere in the skill cannot stand in for it.
+    local skill="$PLUGIN_ROOT/skills-codex/memory-system/SKILL.md" block want
+    block="$(awk '/^## Formations$/{f=1; next} f && /^>/{print; next} f && NF{exit}' "$skill")"
+    [[ -n "$block" ]] || { echo "no warning block under ## Formations"; return 1; }
+    while IFS= read -r want; do
+        [[ "$block" == *"$want"* ]] || { echo "the warning block does not say: $want"; return 1; }
+    done <<'WANT'
+tools (server `mmry_plugin`), not the `mmry_formation_*` connector tools.**
+it refuses `mmry_formation_join`: nothing is joined, and the refusal says what to do.
+Follow it in the same turn by calling `formation_join` with the Formation's id.
+If `formation_join` is not offered, follow "If the MMRY tools are missing" below
+Call `mmry_formation_leave` first, then `formation_join`. Keep that order
+WANT
+    grep -q '^### If the MMRY tools are missing$' "$skill" || { echo "the section the warning points at is gone"; return 1; }
+    # What it used to say is no longer true: the join does not succeed in silence.
+    ! grep -qi "Nothing errors" "$skill" || { echo "the skill still says the connector join fails in silence"; return 1; }
+}
+
+@test "docs: the guide's row for a Formation that stays silent gives the order that works (#32009)" {
+    # Leaving through the connector AFTER joining with formation_join releases the place just taken, so
+    # the order is the instruction. W5 of the same wording file.
+    local row
+    row="$(grep '^| You joined a Formation but no message ever arrives |' "$PLUGIN_ROOT/../docs/codex.md")" \
+        || { echo "the row is gone"; return 1; }
+    [[ "$row" == *"leave with the connector's \`mmry_formation_leave\` tool first, and then join with MMRY's own \`formation_join\` tool"* ]] \
+        || { echo "the row does not give the order"; return 1; }
+    [[ "$row" == *"the connector's leave releases that place instead"* ]] || { echo "the row does not say why"; return 1; }
+    ! grep -q "with no error" <<< "$row" || { echo "the row still says the join is silent"; return 1; }
+}
+
+@test "tools: the plugin's formation_join says the connector join is refused (#32009)" {
+    # W7, read from the list the server answers tools/list with.
+    local tools desc
+    tools="$(sed -n "/^MMRY_MCP_TOOLS='\[/,/^\]'/p" "$PLUGIN_ROOT/hooks-handlers/mcp-server.sh")"
+    desc="$(grep -A2 '"name": "formation_join"' <<< "$tools")"
+    [[ "$desc" == *'"title": "Join a Formation"'* ]] || { echo "$desc"; return 1; }
+    [[ "$desc" == *"it refuses the connector join and nothing is joined."* ]] || { echo "$desc"; return 1; }
+    [[ "$desc" != *"no message would ever arrive"* ]] || { echo "$desc"; return 1; }
 }
 
 @test "docs: no customer surface promises a moment Codex does not have" {

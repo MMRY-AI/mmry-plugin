@@ -201,26 +201,15 @@ point.
 
 ## Formations
 
-> **Use this plugin's `formation_join` and `formation_leave` tools (server `mmry_plugin`),
-> not the `mmry_formation_*` connector tools, for anything that JOINS or LEAVES a group.**
+> **Join and leave a Formation with this plugin's `formation_join` and `formation_leave` tools (server `mmry_plugin`), not the `mmry_formation_*` connector tools.**
 >
-> Both look like they work. They do not do the same thing. The connector tools reach MMRY directly
-> and enrol you under their own identity; this plugin's tools enrol the identity this
-> conversation's hooks use. Join with the connector and you will appear on the roster, your status
-> will say you are a member, and **no message anyone sends you will ever arrive**. Nothing errors.
-> Nothing warns. You simply never hear from your teammates.
+> Messages arrive here on their own only when this conversation joined, or started the Formation, with this plugin's tools. When MMRY AI recognizes that a conversation has this plugin, it refuses `mmry_formation_join`: nothing is joined, and the refusal says what to do. Follow it in the same turn by calling `formation_join` with the Formation's id. If `formation_join` is not offered, follow "If the MMRY tools are missing" below, and do not start a new conversation for it.
 >
-> Measured on a real machine, twice, on 2026-09-21: a session that joined with the connector tools
-> received nothing from two directed messages, while a session that joined through this plugin
-> received the next one within seconds of its next command.
+> If `mmry_formation_join` reports that it joined, or the roster lists this conversation while `formation_status` says it is not in a Formation, messages will not arrive here on their own. Call `mmry_formation_leave` first, then `formation_join`. Keep that order: once this conversation has joined with `formation_join`, `mmry_formation_leave` releases that place instead.
 >
-> The connector tools are fine for reading. `mmry_formation_list` and `mmry_formation_status`
-> answer questions without changing anything. It is joining and leaving that must go through this
-> plugin's tools.
+> `mmry_formation_list` and `mmry_formation_status` are fine for reading. To check this conversation's own place, use `formation_status`, because the connector looks under a different identity.
 >
-> `mmry_formation_list` shows every Formation running on the account by id and name only.
-> Everything else about a Formation is shown only to its current members and the person who
-> created it.
+> `mmry_formation_list` shows every Formation running on the account by id and name only. Everything else about a Formation is shown only to its current members and the person who created it.
 
 A formation carries messages between assistant sessions that cannot otherwise see each other, so
 two people's assistants can work the same job without colliding.
