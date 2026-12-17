@@ -321,7 +321,6 @@ When `formation_leave` or `formation_progress` with `Done` or `Abandoned` for yo
 Listing formations and claiming an area have no tool and are scripts, and neither has been
 tested from Codex yet; see the next section.
 
-<!-- PLACEHOLDER-32011: the section below is a draft (wording-32011-draft.md, W20 to W29) until cmo-mmry approves it. -->
 ### Leading your Team at a Coordination Formation
 
 A Coordination Formation is where the leads of several Teams work together. Each Team holds a seat there, and every lead of a seated Team speaks and listens there while staying in its own Team. Start, seat and leave it only with this plugin's tools below, never the `mmry_formation_*` connector tools: a seat taken through the connector belongs to another identity, and its messages never arrive here.
@@ -340,7 +339,7 @@ Every request acts on this conversation's own Team unless the person names the C
 | "tell the coordination we need Integration tomorrow" | `formation_say` | `coordination` true |
 | "tell my team to pause" | `formation_say` | no `coordination` |
 | "who is at the table" | `formation_roster` | `coordination` true |
-| "give the Portal team the checkout page" | `formation_assign` | `coordination` true, the Portal team's `seat_id`, and the `assignment` |
+| "give the Portal team the checkout page" | `formation_assign` | `coordination` true, the Portal Team's `seat_id`, and the `assignment` |
 | "tell the coordination our part is done" | `formation_progress` | `coordination` true, `state` Done |
 | "which seat does my team hold" | `formation_status` | `coordination` true |
 | "read the coordination's close-out record" | `formation_report` | `coordination` true |

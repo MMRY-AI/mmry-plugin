@@ -143,9 +143,9 @@ _mcp_tool_text() {
 # collided with the Coordination Formation: a model asked to "tell the coordination" matched every one of
 # them. structural/codex-coordination-words.bats keeps it out of every file.
 #
-# PLACEHOLDER-32011: every title and description added or changed by #32011 below, the instructions
-# and the refusals in MMRY_MCP_ARGV_JQ are DRAFTS (plans/MMRY/v1.42/32011/wording-32011-draft.md,
-# items W1 to W30) until cmo-mmry approves them. Replace each with the approved text and remove this.
+# Every title and description added or changed by #32011 below, the instructions and the refusals in
+# MMRY_MCP_ARGV_JQ are cmo-mmry's approved text (plans/MMRY/v1.42/32011/wording-32011-cmo.md, W1 to
+# W19k), word for word.
 # ---------------------------------------------------------------------------------------------
 MMRY_MCP_TOOLS='[
   {
@@ -565,8 +565,8 @@ def opt($flag; $v): if $v == null or $v == "" then [] else [$flag, $v] end;
 # is the Team, exactly as before.
 def coord: (.arguments.coordination // false) == true;
 def cflag: if coord then ["--coordination"] else [] end;
-def only_with_coord($k): if (coord | not) and int($k) != null then error("\($k) is used only with coordination true, at a Coordination Formation") else . end;
-def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) is not used with coordination true; give \($use), from formation_roster with coordination true") else . end;
+def only_with_coord($k): if (coord | not) and int($k) != null then error("\($k) is used only with coordination true, for a Coordination Formation.") else . end;
+def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) is not used with coordination true. Give \($use), from formation_roster with coordination true.") else . end;
 (.name // "") as $n
 | (._meta // {}) as $m
 | (($m.sessionId // $m.threadId // "") | tostring) as $sid
@@ -576,7 +576,7 @@ def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) i
 # call to the Coordination Formation. Refused before any script runs.
 | ([(.arguments // {}) | if type == "object" then to_entries[] else empty end
     | select(.value == "--coordination" and (.key | IN("message", "summary") | not)) | .key] | first // null) as $flagtext
-| (if $flagtext != null then error("\($flagtext) cannot be the text --coordination") else null end) as $_guard
+| (if $flagtext != null then error("\($flagtext) cannot be the text --coordination.") else null end) as $_guard
 | (if $n == "memory_save" then
       ["save-memory.sh", "--context", (str("content") | need("content")), "--source", "codex"]
       + opt("--supersedes"; int("supersedes"))
@@ -754,7 +754,7 @@ _mcp_tools_call() {
         # #31743: no script is offered here. The script would run in the sandbox and need Internet
         # access approval, which is the prompt this server exists to remove, and every Codex release
         # this was built against sends the conversation id on each call.
-        _mcp_tool_text "$id" "Nothing was done: Codex did not say which conversation this call came from, and a Formation is joined by one conversation. Tell the customer, and that updating Codex should fix it." true
+        _mcp_tool_text "$id" "Nothing was done: Codex did not say which conversation this call came from, and a Formation is joined by one conversation. Tell the person, and suggest updating Codex." true
         return 0
     fi
     _mcp_run_handler
