@@ -1,4 +1,4 @@
-# mmry release files 2.23.0
+# mmry release files 2.24.0
 .claude-plugin/icon.png
 .claude-plugin/plugin.json
 .codex-plugin/plugin.json
