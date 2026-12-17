@@ -139,8 +139,9 @@ _mcp_tool_text() {
 # (start, say, assign, progress, roster, status, report, debrief); without it, or with false, every
 # call acts on the conversation's own Team exactly as before. formation_seat and formation_unseat give
 # the Team a seat at a Coordination Formation, or give it up, through formation-seat.sh (#32010).
-# The titles said "coordination group" until #32011. That was never a product name, and it collided with
-# the Coordination Formation: a model asked to "tell the coordination" matched every one of them.
+# Until #32011 the titles called a Formation by a name that was never the product's, and that name
+# collided with the Coordination Formation: a model asked to "tell the coordination" matched every one of
+# them. structural/codex-coordination-words.bats keeps it out of every file.
 #
 # PLACEHOLDER-32011: every title and description added or changed by #32011 below, the instructions
 # and the refusals in MMRY_MCP_ARGV_JQ are DRAFTS (plans/MMRY/v1.42/32011/wording-32011-draft.md,

@@ -61,9 +61,12 @@ _reaches() {
     t="$(_tool "$tool")"
     [ -n "$t" ] || { echo "the server offers no $tool"; return 1; }
     title="$(jq -r .title <<< "$t")"
-    # Renamed: the title is no longer a coordination group, and says Formation or Team.
+    # Renamed (or new): the title is no longer a coordination group, and says Formation or Team.
+    # formation_progress kept its title, "Report progress", which never said it.
     ! grep -qiP "$OLD" <<< "$title" || { echo "$tool title: $title"; return 1; }
-    [[ "$title" == *Formation* || "$title" == *Team* ]] || { echo "$tool title: $title"; return 1; }
+    if [[ "$tool" != formation_progress ]]; then
+        [[ "$title" == *Formation* || "$title" == *Team* ]] || { echo "$tool title: $title"; return 1; }
+    fi
     [ "$(jq -r .annotations.title <<< "$t")" = "$title" ] || { echo "$tool: annotations.title differs"; return 1; }
     row="$(_row "$words" "$tool")"
     [ -n "$row" ] || { echo "the skill has no example sending \"$words\" to $tool"; return 1; }
@@ -140,12 +143,19 @@ _reaches() {
 }
 
 @test "32011 connector: every join, seat, start and leave tool runs the plugin's own script, never another route" {
-    local t want
+    local t want block scripts
     for t in formation_join:formation-join.sh formation_start:formation-start.sh formation_seat:formation-seat.sh \
              formation_unseat:formation-seat.sh formation_leave:formation-leave.sh; do
         want="${t#*:}"; t="${t%%:*}"
-        grep -qE "^ *(el)?if \\\$n == \"${t}\" then[^\"]*\\[\"${want}\"" "$SERVER" \
-            || { echo "$t does not map to $want"; grep -n "\"$t\"" "$SERVER"; return 1; }
+        # The tool's branch of the argument builder: from its test to the next tool's.
+        block="$(tr -d '\r' < "$SERVER" | awk -v t="\"$t\"" '
+            on && /^ *elif \$n == "/ {exit}
+            index($0, "$n == " t) && /^ *(el)?if \$n == / {on=1}
+            on {print}')"
+        [ -n "$block" ] || { echo "no branch for $t"; return 1; }
+        # Every script it can run is the plugin's own, and it is the one expected.
+        scripts="$(grep -oE '\["[a-z-]+\.sh"' <<< "$block" | tr -d '["' | sort -u)"
+        [ "$scripts" = "$want" ] || { echo "$t runs: ${scripts:-nothing}"; echo "$block"; return 1; }
     done
     # And no tool description invites the connector, other than the warning that says not to.
     local hits; hits="$(jq -r '.description' <<< "$TOOLS" | grep -oE 'mmry_formation_[a-z_*]+' | grep -v '^mmry_formation_\*$' || true)"

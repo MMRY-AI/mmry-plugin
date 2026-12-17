@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# codex-formation-delivery.bats — requirement 2 on Codex (#31245): a coordination-group message
+# codex-formation-delivery.bats — requirement 2 on Codex (#31245): a Formation message
 # reaches the session as the customer works, without the customer asking.
 #
 # The mechanism is the same handler as on Claude Code; the delivery ROUTE differs, and getting that

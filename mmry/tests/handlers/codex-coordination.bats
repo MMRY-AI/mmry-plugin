@@ -26,6 +26,8 @@ setup() {
     T=/api/formations/145
     SKILL="${HANDLERS}/../skills-codex/memory-system/SKILL.md"
     SERVER="${HANDLERS}/mcp-server.sh"
+    # How a Codex sentence names the start tool (lib-host.sh, #32010's two-step sentences).
+    START_REF='the mmry_plugin formation_start tool with objective "what the formation is for"'
     SEAT32='{"seatId":32,"coordinationFormationId":160,"coordinationName":"January launch","teamFormationId":150,"teamName":"Portal team","leftDate":null,"isLive":true,"assignment":"Build the page","progress":"Assigned"}'
 }
 
@@ -41,7 +43,8 @@ cx() {
         CLAUDE_SESSION_ID=claude-intruder CLAUDE_CODE_SESSION_ID=claude-intruder \
         bash -c 'bash "$1" < "$2"' _ "$SERVER" "$STUB/req"
     CX_RAW="$output"
-    CX_ERR="$(jq -r 'select(.id == 5) | .result.isError // "protocol-error"' <<< "$CX_RAW" | tr -d '\r')"
+    # isError false must read as false, so not jq's //, which treats false as absent.
+    CX_ERR="$(jq -r 'select(.id == 5) | if .result then (.result.isError | tostring) else "protocol-error" end' <<< "$CX_RAW" | tr -d '\r')"
     output="$(jq -r 'select(.id == 5) | .result.content[0].text // .error.message' <<< "$CX_RAW" | tr -d '\r')"
 }
 
@@ -74,16 +77,16 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
 
 @test "32011 route: start without coordination starts an ordinary Formation, as before" {
     rm -f "${TMPDIR}/.mmry-formation-${SID}"
-    cf_reply POST /api/formations 201 '{"id":170,"objective":"Ship it"}'
-    cx formation_start '{"objective":"Ship it"}'
-    [ "$(_body POST /api/formations | jq -r 'has("formationType")' | tr -d '\r')" = "false" ] || { _body POST /api/formations; return 1; }
+    cf_reply POST /api/formations 201 '{"id":170,"objective":"Ship the checkout page this week"}'
+    cx formation_start '{"objective":"Ship the checkout page this week"}'
+    [ "$(_body POST /api/formations | jq -r 'has("formationType")' | tr -d '\r')" = "false" ] || { echo "$output"; _requests; _body POST /api/formations; return 1; }
 }
 
 @test "32011 route: start with coordination true from a conversation in no Formation is refused, and nothing is created" {
     local other="codex-no-team-$$"
     cx formation_start '{"objective":"January launch","coordination":true}' "$other"
     [ "$CX_ERR" = "true" ] || { echo "$CX_ERR: $output"; return 1; }
-    _says "$MMRY_CF_START_NO_TEAM" "the mmry_plugin formation_start tool"
+    _says "$MMRY_CF_START_NO_TEAM" "$START_REF"
     [[ "$output" != *"/mmry:"* ]] || { echo "$output"; return 1; }
     ! _requests | grep -q "^POST /api/formations$" || { _requests; return 1; }
     [ ! -e "${TMPDIR}/.mmry-formation-${other}" ]
@@ -93,7 +96,7 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
     cf_reply POST /api/formations 403 '{"code":"start_your_formation_first","error":"This session is in no Formation."}'
     cx formation_start '{"objective":"January launch","coordination":true}'
     [ "$CX_ERR" = "true" ]
-    _says "$MMRY_CF_START_NO_TEAM" "the mmry_plugin formation_start tool"
+    _says "$MMRY_CF_START_NO_TEAM" "$START_REF"
 }
 
 @test "32011 route: seat sends the Team's seat request to the Coordination Formation given, from this conversation" {
@@ -155,7 +158,7 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
 @test "32011 identity: a second conversation in no Formation cannot seat the first one's Team" {
     cx formation_seat '{"formation_id":160}' "codex-other-$$"
     [ "$CX_ERR" = "true" ]
-    _says "$MMRY_CF_SEAT_NO_TEAM" "the mmry_plugin formation_start tool"
+    _says "$MMRY_CF_SEAT_NO_TEAM" "$START_REF"
     _nothing_sent
 }
 
@@ -352,10 +355,17 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
     [[ "$said" != *"$MMRY_CF_PEERS_CLAUDE"* ]] || { echo "$said"; return 1; }
 }
 
-@test "32011 label: at a Codex Stop, a waiting Coordination line is delivered named" {
+@test "32011 label: a Coordination line waiting at a Codex Stop is kept, and the lead's next message delivers it named" {
+    # Codex's main-thread Stop is a one-shot check that shows nothing (#34678): what it finds is shown by
+    # the next prompt or tool check. So the line must survive the Stop and arrive, labelled, next.
     cf_table 1001 09:00:00 "table words at stop"
-    cf_check idle MMRY_HOST=codex MMRY_FORMATION_MODE=idle CODEX_SESSION_ID="$SID"
-    [[ "$CF_RAW" == *'[Coordination "January launch" 160]'*"table words at stop"* ]] || { echo "$CF_RAW"; return 1; }
+    cf_check idle MMRY_HOST=codex CODEX_SESSION_ID="$SID"
+    [[ "$CF_RAW" != *"table words at stop"* ]] || { echo "the Stop showed it: $CF_RAW"; return 1; }
+    [ -z "$(cf_position)" ] || { echo "the Stop moved the position: $(cf_position)"; return 1; }
+    cf_check prompt MMRY_HOST=codex CODEX_SESSION_ID="$SID"
+    [[ "$output" == *'  [Coordination "January launch" 160] [Portal team, Dana (seat 32)] table words at stop'* ]] || { echo "$CF_RAW"; return 1; }
+    [[ "$output" == *"$MMRY_CF_PEERS_CODEX"* ]] || { echo "$output"; return 1; }
+    [ "$(cf_position)" = "160 2026-12-16T09:00:00 1001" ]
 }
 
 @test "32011 label: the skill tells the model to name the Formation whenever it relays a message" {
