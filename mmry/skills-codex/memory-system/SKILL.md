@@ -26,7 +26,7 @@ approves Internet access for the conversation, which is the prompt these tools e
 | Message the formation, or one member | `formation_say` | `message`; optional `to_member_id`, `confirm`; at the Coordination Formation, `coordination` true and optional `to_seat_id` |
 | Report Accepted, Done, Blocked, Abandoned or Free | `formation_progress` | `state`; optional `note`; optional `work_no`; at the Coordination Formation, `coordination` true and optional `seat_id` |
 | See the members, their ids, and the lead | `formation_roster` | nothing; at the Coordination Formation, `coordination` true |
-| Start a formation, with this conversation as lead | `formation_start` | `objective`; optional `task_id`, `working_dir`; for a Coordination Formation, `coordination` true |
+| Start a Formation, with this conversation as lead | `formation_start` | `objective`; optional `task_id`, `working_dir`; for a Coordination Formation, `coordination` true |
 | As the lead, give one member work or a role | `formation_assign` | `member_id`; `assignment`, `role`, or both; at the Coordination Formation, `coordination` true, `seat_id` and `assignment` |
 | Read the close-out record | `formation_report` | optional `formation_id`; at the Coordination Formation, `coordination` true |
 | As the lead, close the formation out | `formation_debrief` | `summary`; at the Coordination Formation, `coordination` true |
