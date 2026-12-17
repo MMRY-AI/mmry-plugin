@@ -93,7 +93,7 @@ mmry_read_hook_payload() {
     # not a per-line one: a stream that emits a line just inside the per-read timeout forever would
     # otherwise never expire, which is the exact hang the old 2s cap existed to prevent.
     local deadline=$(( SECONDS + budget ))
-    local chunk rc remaining timed_out=0
+    local chunk rc remaining timed_out=0 size=1024
 
     while :; do
         remaining=$(( deadline - SECONDS ))
@@ -105,23 +105,35 @@ mmry_read_hook_payload() {
 
         chunk=""
         rc=0
-        # IN CHUNKS, NOT LINES (#32010, macOS CI job 154104548655). bash 3.2 THROWS AWAY what a `read -t`
-        # had read when it times out: its read longjmps out on SIGALRM before assigning the variable
-        # (bash-3.2 builtins/read.def, the setjmp at line 324; bash 4.0 changed it, CHANGES item k). A
-        # large hook event cut off at the deadline is one line with no newline, so a line read lost ALL
-        # of it on a Mac, and #32010's cut-off rule had nothing to read. Reading 1024 characters at a
-        # time with no delimiter (-d '' keeps newlines in the data) loses at most the unfinished last
-        # chunk there, and nothing on bash 4 and later. The chunks join exactly, newlines included.
+        # A LINE, OR A PIECE OF ONE (#32010, macOS CI jobs 154104548655 and 154185356491). bash 3.2 THROWS
+        # AWAY what a `read -t` had read when it times out: its read longjmps out on SIGALRM before
+        # assigning the variable (bash-3.2 builtins/read.def, the setjmp at line 324; bash 4.0 changed it,
+        # CHANGES item k). A large hook event cut off at the deadline is one line with no newline, so a
+        # plain line read lost ALL of it on a Mac and #32010's cut-off rule had nothing to read. With -n a
+        # read also ends after $size characters, so on 3.2 only the piece in progress is lost; a newline
+        # still ends a read, so a short payload that ends in one is kept whole even when the pipe stays
+        # open. $size doubles after every full piece: the first 1024 characters, where the fields are,
+        # are always kept, at least half of what arrived survives, and a 1 MB payload is about 11 reads,
+        # not 1000 (appending to a growing string 1000 times took 31 s on a Mac).
         # `|| rc=$?` keeps this a tested command, so a caller running under `set -e` (every handler
         # here does) is not killed by the ordinary non-zero that read returns at end-of-input.
-        IFS= read -r -d '' -n 1024 -t "$remaining" chunk || rc=$?
+        IFS= read -r -n "$size" -t "$remaining" chunk || rc=$?
 
-        # Data arrives on a partial final chunk too, where read reports failure and still fills the
+        # Data arrives on a partial final piece too, where read reports failure and still fills the
         # variable. Appending before inspecting rc is what keeps the end of a payload.
+        # THE NEWLINE THAT ENDS A READ IS NOT PUT BACK. Whether a read stopped at a newline or at $size
+        # cannot be told on 3.2 (-n counts bytes there, ${#chunk} counts characters), and a newline put
+        # back in the wrong place could land inside a JSON string. A hook payload is JSON, where a raw
+        # newline can only be whitespace between tokens, so leaving it out keeps the same value; the
+        # line reader this replaced already dropped blank lines.
         MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD}${chunk}"
 
-        # rc 0 is a full chunk: there may be more.
-        [ "$rc" -eq 0 ] && continue
+        # rc 0 is a full piece or a whole line: there may be more.
+        if [ "$rc" -eq 0 ]; then
+            # A full piece: at least a quarter of $size in characters, even on 3.2 with 4-byte UTF-8.
+            [ "${#chunk}" -ge $(( size / 4 )) ] && size=$(( size * 2 ))
+            continue
+        fi
 
         # THE DEADLINE IS THE AUTHORITY, NOT THE RETURN CODE.
         #

@@ -482,9 +482,15 @@ _write_bash32_discard_probe() {
         echo "the start of a line cut off at the deadline was lost on bash 3.2: ${output}"; return 1; }
     local len; len="$(printf '%s' "$output" | sed -n 's/^len=//p')"
     [ "$len" -ge 2048 ] || { echo "only ${len} characters survived of ${#body}"; return 1; }
+    # And a short payload that ends in a newline, on a pipe the writer holds open, is kept whole: the
+    # newline ends that read before the deadline. A reader that waited for a full piece lost it on 3.2
+    # (macOS CI job 154185356491, "whatever DID arrive"), which this simulation did not cover at first.
+    run bash -c "{ printf 'first\n'; sleep 3; } | bash '${probe32}' 1"
+    [[ "$output" == *"rc=3"* && "$output" == *"head=[first]"* ]] || {
+        echo "a whole line before the deadline was lost on bash 3.2: ${output}"; return 1; }
 }
 
-@test "chunked read: a multi-line payload with blank lines and a payload of an exact chunk multiple arrive byte for byte" {
+@test "pieces: an exact multiple of the first piece, and a multi-line payload, arrive complete and still parse" {
     local probe="${BATS_TEST_TMPDIR}/probe-exact.sh"
     {
         echo 'set -euo pipefail'
@@ -493,14 +499,34 @@ _write_bash32_discard_probe() {
         echo 'printf "%s" "$MMRY_HOOK_PAYLOAD"'
     } > "$probe"
     local f="${BATS_TEST_TMPDIR}/in" want
-    want="$(printf 'a%.0s' $(seq 1 1024))"
+    want="$(printf 'a%.0s' $(seq 1 3072))"
     printf '%s' "$want" > "$f"
     run bash -c "cat '$f' | bash '$probe'"
-    [ "$output" = "$want" ] || { echo "1024 characters came back as ${#output}"; return 1; }
+    [ "$output" = "$want" ] || { echo "3072 characters came back as ${#output}"; return 1; }
+    # The newline that ends each line is JSON whitespace and is not put back; nothing else changes.
     want="$(printf '{\n  "a": 1,\n\n  "b": "x y"\n}')"
     printf '%s\n' "$want" > "$f"
     run bash -c "cat '$f' | bash '$probe'"
-    [ "$output" = "$want" ] || { echo "got [$output]"; return 1; }
+    [ "$output" = "${want//$'\n'/}" ] || { echo "got [$output]"; return 1; }
+}
+
+@test "pieces: a long one-line payload is read in a handful of reads, not one per 1024 characters" {
+    # Appending 1000 pieces of 1024 to a growing string took 31 s for 1 MB on a Mac's bash 3.2 (macOS
+    # CI job 154185356491, K-08), against a 2 s read budget. The piece doubles, so 64 KB is 7 or 8
+    # reads, not 64. (64 KB, not 1 MB: Git Bash on Windows reads a pipe at about 12 KB a second.)
+    local probe="${BATS_TEST_TMPDIR}/probe-count.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'n=0; read() { n=$(( n + 1 )); builtin read "$@"; }'
+        echo 'mmry_read_hook_payload 30 || true'
+        echo 'printf "reads=%s len=%s\n" "$n" "${#MMRY_HOOK_PAYLOAD}"'
+    } > "$probe"
+    printf '%0*d' 65536 0 > "${BATS_TEST_TMPDIR}/big"
+    run bash -c "cat '${BATS_TEST_TMPDIR}/big' | bash '$probe'"
+    [[ "$output" == *"len=65536"* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    local reads; reads="$(printf '%s' "$output" | sed -n 's/^reads=\([0-9]*\).*/\1/p')"
+    [ "$reads" -le 10 ] || { echo "${reads} reads for 64 KB"; return 1; }
 }
 
 @test "caller safety: a non-zero outcome does not kill a caller running under set -e and trap ERR" {
