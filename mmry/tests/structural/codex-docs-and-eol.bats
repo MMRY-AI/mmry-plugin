@@ -511,8 +511,6 @@ _codex_tree() {
         # gate (#35389) is the Claude Code membership gate in front of check, moved out of hooks.json
         # into a file for the Claude plugin directory; Codex keeps its own gate inline.
         case "$op" in state|check|waiting|helper|gate) continue ;; esac
-        # seat is skipped in #32010 only: the Codex skill text for seat comes in #32011, and 32011 removes this line.
-        case "$op" in seat) continue ;; esac
         # #31743: an operation MMRY's tool server covers is documented as the TOOL, and its
         # script must not be there to be reached for first. The rest are documented as scripts.
         # #32270 added remove (formation_remove) to the tool server, and #31410 status
@@ -548,6 +546,13 @@ _codex_tree() {
                     grep -q "\`formation_${v}\`" "$skill" || missing="${missing} ${v}(tool)"
                 done
                 ! grep -q "formation-hold.sh" "$skill" || missing="${missing} hold(script-named)" ;;
+            # #32011: a Team's seat at a Coordination Formation is two tools, formation_seat and
+            # formation_unseat (one script, formation-seat.sh, serves both).
+            seat)
+                for t in formation_seat formation_unseat; do
+                    grep -q "\`${t}\`" "$skill" || missing="${missing} ${t}(tool)"
+                done
+                ! grep -q "formation-seat.sh" "$skill" || missing="${missing} seat(script-named)" ;;
             *)
                 grep -q "formation-${op}.sh" "$skill" || missing="${missing} ${op}" ;;
         esac

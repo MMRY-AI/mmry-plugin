@@ -591,7 +591,7 @@ mmry_host_script_ref() {
     fi
 }
 
-# THE COORDINATION-GROUP INSTRUCTION A CUSTOMER CAN ACTUALLY FOLLOW (#31245 QA round 5).
+# THE FORMATION INSTRUCTION A CUSTOMER CAN ACTUALLY FOLLOW (#31245 QA round 5).
 #
 # WHY THIS EXISTS. Four handlers that are ALREADY on the Codex surface - say, roster, start and
 # join - print remedies naming "/mmry:formation ...". Codex gives plugins no typed slash commands
@@ -1152,7 +1152,8 @@ mmry_host_codex_access_hint() {
         # #34433: tool names only, as 34680 added its own; the category words above are unchanged.
         echo "formation_wait, formation_wait_clear,"
         echo "formation_idle_limit, formation_progress_limit, formation_hold, formation_resume,"
-        echo "formation_stop_agents, formation_hold_member, formation_leave), which needs"
+        echo "formation_stop_agents, formation_hold_member, formation_seat, formation_unseat,"
+        echo "formation_leave), which needs"
         echo "none. For anything else, call request_permissions with"
     else
         echo "network access. Assistant: call request_permissions with"

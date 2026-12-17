@@ -198,13 +198,15 @@ Env overrides: `MMRY_FOUNDATION_REINJECT`, `MMRY_FOUNDATION_REFRESH_SECONDS`. `M
 
 ### Coordination Formations
 
-Coordination Formations work from Claude Code. Support for Codex comes in a later release.
+Coordination Formations work from Claude Code and from Codex.
 
 A Coordination Formation is where the leads of several Teams work together. Start one with `/mmry:formation start --coordination "objective"`; your Team takes a seat in it. Run it from a lead of your Team; a session in no Formation starts its own Team first. The lead of another Team brings it in with `/mmry:formation seat <id>`, and gives the seat up with `/mmry:formation unseat`. A seat here is a Team's place, not a user seat on your bill.
 
 A session with a seat stays in its own Team and hears both. Every message starts with the Formation it came from.
 
 Commands act on your own Team unless you add `--coordination`, which works with say, assign, claim, progress, report, roster, status and debrief.
+
+From Codex, ask your assistant in plain words. If you lead a Team, it can start a Coordination Formation, seat your Team in one by its id, take your Team out, and speak there. Anything you ask acts on your own Team unless you name the Coordination Formation. Start your own Formation first: only a Team's lead can start a Coordination Formation or take a seat in one.
 
 ### Formation listening (optional)
 
