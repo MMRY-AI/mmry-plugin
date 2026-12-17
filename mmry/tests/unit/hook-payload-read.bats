@@ -529,6 +529,24 @@ _write_bash32_discard_probe() {
     [ "$reads" -le 10 ] || { echo "${reads} reads for 64 KB"; return 1; }
 }
 
+@test "pieces: nothing quadratic runs over the whole payload: 256 KB from a file is read in seconds" {
+    # `${var%<newline>}` over the whole payload, run on every read, is quadratic in a UTF-8 locale: 256 KB
+    # took 25 s in Git Bash 5.3, and 1 MB made K-08 take 31 s on macOS and 20 s on ubuntu (CI run
+    # 50046442312). Read from a file, not a pipe, so Windows' slow pipe reads do not hide it (1 s here).
+    local probe="${BATS_TEST_TMPDIR}/probe-file.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 30 || true'
+        echo 'printf "len=%s secs=%s\n" "${#MMRY_HOOK_PAYLOAD}" "$SECONDS"'
+    } > "$probe"
+    printf '%0*d' 262144 0 > "${BATS_TEST_TMPDIR}/big"
+    run env LC_ALL=C.UTF-8 bash "$probe" < "${BATS_TEST_TMPDIR}/big"
+    [[ "$output" == *"len=262144"* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    local secs; secs="$(printf '%s' "$output" | sed -n 's/.*secs=\([0-9]*\).*/\1/p')"
+    [ "$secs" -le 8 ] || { echo "256 KB took ${secs} s"; return 1; }
+}
+
 @test "caller safety: a non-zero outcome does not kill a caller running under set -e and trap ERR" {
     # Every handler that calls this runs `set -euo pipefail`, and formation-check.sh additionally
     # traps ERR and converts it to a silent exit. A reader whose ordinary end-of-input return killed

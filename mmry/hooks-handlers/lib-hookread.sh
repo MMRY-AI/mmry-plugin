@@ -156,13 +156,15 @@ mmry_read_hook_payload() {
         break
     done
 
-    MMRY_HOOK_PAYLOAD="${head}${MMRY_HOOK_PAYLOAD}"
-    # No trailing newline, as the line reader this replaced returned (a pipe of only newlines is empty).
-    while [ "${MMRY_HOOK_PAYLOAD%
-}" != "$MMRY_HOOK_PAYLOAD" ]; do
+    # The reads above never store a newline, so only a head can bring one. Kept to the head case: on a
+    # long payload `${var%<newline>}` is quadratic in a UTF-8 locale (1 MB: 356 s in Git Bash 5.3; run
+    # on every payload it made K-08 take 31 s on macOS and 20 s on ubuntu, CI run 50046442312).
+    if [ -n "$head" ]; then
+        MMRY_HOOK_PAYLOAD="${head}${MMRY_HOOK_PAYLOAD}"
+        # As the line reader does: no trailing newline (a head that was the whole payload may end in one).
         MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD%
 }"
-    done
+    fi
     if [ "$timed_out" -eq 1 ]; then
         MMRY_HOOK_READ_STATUS="timeout"
         return 3
