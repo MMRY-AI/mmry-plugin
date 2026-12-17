@@ -24,13 +24,13 @@ setup() {
 _tool() { jq -c --arg n "$1" 'select(.name == $n)' <<< "$TOOLS"; }
 
 # The old phrase, whole words, any case, with or without a hyphen or a plural.
-OLD='\bcoordination[ -]groups?\b'
+OLD='coordination[ -]groups?'
 
 # ---- the scan, and its control ------------------------------------------------------------------
 
 @test "32011 words: no file under mmry/ says coordination group" {
     local hits
-    hits="$(grep -rniP "$OLD" "$PLUGIN_ROOT" --exclude-dir=libs --exclude=codex-coordination-words.bats || true)"
+    hits="$(grep -rniwE "$OLD" "$PLUGIN_ROOT" --exclude-dir=libs --exclude=codex-coordination-words.bats || true)"
     [ -z "$hits" ] || { echo "$hits"; return 1; }
 }
 
@@ -40,12 +40,12 @@ OLD='\bcoordination[ -]groups?\b'
     printf 'Message the Coordination-Group now.\n' > "$d/a.md"
     printf '"title": "Show the coordination groups"\n' > "$d/b.json"
     printf 'a coordinationgroup is not the phrase, nor is coordination grouping\n' > "$d/c.txt"
-    [ "$(grep -rliP "$OLD" "$d" | sort | xargs -n1 basename | tr '\n' ' ')" = "a.md b.json " ]
+    [ "$(grep -rliwE "$OLD" "$d" | sort | xargs -n1 basename | tr '\n' ' ')" = "a.md b.json " ]
 }
 
 @test "32011 words: no tool title, description, argument help or server instruction says coordination group" {
     local hits
-    hits="$( { printf '%s\n' "$TOOLS" | jq -r '.. | strings'; printf '%s\n' "$INSTR"; } | grep -iP "$OLD" || true)"
+    hits="$( { printf '%s\n' "$TOOLS" | jq -r '.. | strings'; printf '%s\n' "$INSTR"; } | grep -iwE "$OLD" || true)"
     [ -z "$hits" ] || { echo "$hits"; return 1; }
 }
 
@@ -63,7 +63,7 @@ _reaches() {
     title="$(jq -r .title <<< "$t")"
     # Renamed (or new): the title is no longer a coordination group, and says Formation or Team.
     # formation_progress kept its title, "Report progress", which never said it.
-    ! grep -qiP "$OLD" <<< "$title" || { echo "$tool title: $title"; return 1; }
+    ! grep -qiwE "$OLD" <<< "$title" || { echo "$tool title: $title"; return 1; }
     if [[ "$tool" != formation_progress ]]; then
         [[ "$title" == *Formation* || "$title" == *Team* ]] || { echo "$tool title: $title"; return 1; }
     fi
