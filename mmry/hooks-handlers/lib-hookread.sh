@@ -112,9 +112,11 @@ mmry_read_hook_payload() {
         # plain line read lost ALL of it on a Mac and #32010's cut-off rule had nothing to read. With -n a
         # read also ends after $size characters, so on 3.2 only the piece in progress is lost; a newline
         # still ends a read, so a short payload that ends in one is kept whole even when the pipe stays
-        # open. $size doubles after every full piece: the first 1024 characters, where the fields are,
-        # are always kept, at least half of what arrived survives, and a 1 MB payload is about 11 reads,
-        # not 1000 (appending to a growing string 1000 times took 31 s on a Mac).
+        # open. $size doubles after every full piece, so a 1 MB payload is about 11 reads, not 1000
+        # (appending to a growing string 1000 times took 31 s on a Mac). On 3.2 a cut-off with no newline
+        # loses its unfinished piece: once 1024 characters have arrived the first 1024, where the fields
+        # are, are kept, but under 1024 nothing is, as with the line read this replaced, and the share kept
+        # can be as low as a third (1024 of 3002). On bash 4 and later nothing is lost.
         # `|| rc=$?` keeps this a tested command, so a caller running under `set -e` (every handler
         # here does) is not killed by the ordinary non-zero that read returns at end-of-input.
         IFS= read -r -n "$size" -t "$remaining" chunk || rc=$?
@@ -156,14 +158,17 @@ mmry_read_hook_payload() {
         break
     done
 
-    # The reads above never store a newline, so only a head can bring one. Kept to the head case: on a
-    # long payload `${var%<newline>}` is quadratic in a UTF-8 locale (1 MB: 356 s in Git Bash 5.3; run
-    # on every payload it made K-08 take 31 s on macOS and 20 s on ubuntu, CI run 50046442312).
+    # The reads above never store a newline, so only a head can bring one. As the line reader did: no
+    # trailing newline, however many a head that was the whole payload ends in. Tested one character at a
+    # time from the end: `${var%<newline>}` over a long payload is quadratic in a UTF-8 locale (1 MB: 356 s
+    # in Git Bash 5.3, and 288 s after a 4 KB head; run on every payload it made K-08 take 31 s on macOS
+    # and 20 s on ubuntu, CI run 50046442312). The last-character test takes under a second at 1 MB.
     if [ -n "$head" ]; then
         MMRY_HOOK_PAYLOAD="${head}${MMRY_HOOK_PAYLOAD}"
-        # As the line reader does: no trailing newline (a head that was the whole payload may end in one).
-        MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD%
-}"
+        while [ "${MMRY_HOOK_PAYLOAD: -1}" = "
+" ]; do
+            MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD:0:${#MMRY_HOOK_PAYLOAD}-1}"
+        done
     fi
     if [ "$timed_out" -eq 1 ]; then
         MMRY_HOOK_READ_STATUS="timeout"
