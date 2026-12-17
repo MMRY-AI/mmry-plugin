@@ -547,6 +547,91 @@ _write_bash32_discard_probe() {
     [ "$secs" -le 8 ] || { echo "256 KB took ${secs} s"; return 1; }
 }
 
+# The piece size each read is given, recorded by a `read` that notes its -n argument and then reads.
+_write_size_probe() {
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'sizes=""; read() { local a p=""; for a in "$@"; do [ "$p" = "-n" ] && sizes="${sizes}${a},"; p="$a"; done; builtin read "$@"; }'
+        echo 'mmry_read_hook_payload 30 || true'
+        echo 'printf "len=%s\n" "${#MMRY_HOOK_PAYLOAD}"'
+        echo 'printf "sizes=%s\n" "$sizes"'
+    } > "$1"
+}
+
+@test "pieces: the piece doubles only after a piece of at least a quarter of it, so short lines never grow it" {
+    # The rule is `${#chunk} -ge size/4`. Doubling after EVERY piece passed every other test here (QA of
+    # aeab9ad, mutant 2), yet it takes -n past 2^31 after about 21 short lines, where read refuses the
+    # number and the loop ends as ok with the rest of the payload missing.
+    local probe="${BATS_TEST_TMPDIR}/probe-size.sh" f="${BATS_TEST_TMPDIR}/in" sizes
+    _write_size_probe "$probe"
+
+    # 40 short lines: every read is given 1024, and all 40 arrive.
+    for i in $(seq 1 40); do printf 'x\n'; done > "$f"
+    run bash "$probe" < "$f"
+    [[ "$output" == *"len=40"* ]] || { echo "40 short lines did not all arrive: ${output}"; return 1; }
+    sizes="$(printf '%s' "$output" | sed -n 's/^sizes=//p')"
+    [ -n "$sizes" ] && [ -z "$(printf '%s' "$sizes" | tr ',' '\n' | grep -v -x 1024)" ] || {
+        echo "short lines changed the piece size: ${sizes}"; return 1; }
+
+    # A line of exactly 256 characters (1024/4) is a full piece: the next read is given 2048.
+    { printf 'a%.0s' $(seq 1 256); printf '\nz\n'; } > "$f"
+    run bash "$probe" < "$f"
+    [[ "$output" == *"len=257"* && "$output" == *"sizes=1024,2048,"* ]] || {
+        echo "a 256-character piece did not double the next one: ${output}"; return 1; }
+
+    # A line of 255 characters is not: the next read is given 1024 again.
+    { printf 'a%.0s' $(seq 1 255); printf '\nz\n'; } > "$f"
+    run bash "$probe" < "$f"
+    [[ "$output" == *"len=256"* && "$output" == *"sizes=1024,1024,"* ]] || {
+        echo "a 255-character piece doubled the next one: ${output}"; return 1; }
+}
+
+@test "head: a head that ends in newlines is joined with none of them left, and keeps the ones inside it" {
+    # codex-hook.sh hands over the first 4 KB it read; when that was the whole payload it can end in
+    # newlines. All of them go, as the line reader returned no trailing newline (QA of aeab9ad, mutant 5:
+    # removing only one passed every test).
+    local probe="${BATS_TEST_TMPDIR}/probe-head.sh"
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 2 || true'
+        echo 'printf "status=%s payload=[%s]\n" "$MMRY_HOOK_READ_STATUS" "$MMRY_HOOK_PAYLOAD"'
+    } > "$probe"
+    run env MMRY_HOOK_PAYLOAD_HEAD=$'{\n"a":1}\n\n\n' bash -c "printf '' | bash '$probe'"
+    [ "$output" = $'status=ok payload=[{\n"a":1}]' ] || { echo "got: ${output}"; return 1; }
+    # And a head followed by more of the payload is joined exactly.
+    run env MMRY_HOOK_PAYLOAD_HEAD='{"a":' bash -c "printf '1}\n\n' | bash '$probe'"
+    [ "$output" = 'status=ok payload=[{"a":1}]' ] || { echo "got: ${output}"; return 1; }
+}
+
+@test "pieces: 1 MB from a file is read in under 20 s, with and without a head" {
+    # A bound on the whole call, not only the read: the trailing-newline strip runs after the deadline.
+    # aeab9ad stripped with `${var%<newline>}` over every payload, which is quadratic in a UTF-8 locale:
+    # 1 MB took 67.8 s (QA of aeab9ad) and K-08 20 s on ubuntu and 187 s on macOS (CI run 50046442312).
+    # The same strip over a head joined to the rest took over 120 s here. Fixed, 1 MB takes about 6 s on
+    # a Windows PC; 20 s leaves room for a loaded CI runner and refuses anything quadratic.
+    local probe="${BATS_TEST_TMPDIR}/probe-1m.sh" secs
+    {
+        echo 'set -euo pipefail'
+        echo "source \"${LIB}\""
+        echo 'mmry_read_hook_payload 60 || true'
+        echo 'printf "len=%s secs=%s\n" "${#MMRY_HOOK_PAYLOAD}" "$SECONDS"'
+    } > "$probe"
+    printf '%0*d' 1048576 0 > "${BATS_TEST_TMPDIR}/big"
+    run env LC_ALL=C.UTF-8 bash "$probe" < "${BATS_TEST_TMPDIR}/big"
+    echo "# 1 MB, no head: ${output}" >&3
+    [[ "$output" == *"len=1048576 "* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    secs="$(printf '%s' "$output" | sed -n 's/.*secs=\([0-9]*\).*/\1/p')"
+    [ "$secs" -lt 20 ] || { echo "1 MB took ${secs} s"; return 1; }
+
+    run env LC_ALL=C.UTF-8 MMRY_HOOK_PAYLOAD_HEAD="$(printf 'h%.0s' $(seq 1 4096))" bash "$probe" < "${BATS_TEST_TMPDIR}/big"
+    echo "# 1 MB after a 4 KB head: ${output}" >&3
+    [[ "$output" == *"len=1052672 "* ]] || { echo "the payload did not arrive whole: ${output}"; return 1; }
+    secs="$(printf '%s' "$output" | sed -n 's/.*secs=\([0-9]*\).*/\1/p')"
+    [ "$secs" -lt 20 ] || { echo "1 MB after a head took ${secs} s"; return 1; }
+}
+
 @test "caller safety: a non-zero outcome does not kill a caller running under set -e and trap ERR" {
     # Every handler that calls this runs `set -euo pipefail`, and formation-check.sh additionally
     # traps ERR and converts it to a silent exit. A reader whose ordinary end-of-input return killed
