@@ -143,7 +143,8 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
         : > "$STUB/log"
         cx "$t" '{"formation_id":160}' ""
         [ "$CX_ERR" = "true" ] || { echo "$t: $output"; return 1; }
-        [[ "$output" == "Nothing was done: Codex did not say which conversation this call came from"* ]] || { echo "$t: $output"; return 1; }
+        # cmo-mmry W19h, word for word (wording-32011-cmo.md).
+        [ "$output" = "Nothing was done: Codex did not say which conversation this call came from, and a Formation is joined by one conversation. Tell the person, and suggest updating Codex." ] || { echo "$t: $output"; return 1; }
         _nothing_sent
     done
 }
@@ -206,23 +207,25 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
 }
 
 @test "32011 route: to_seat_id or seat_id without coordination is refused before anything is sent" {
+    # cmo-mmry W19i, word for word (wording-32011-cmo.md).
     cx formation_say '{"message":"hello","to_seat_id":32}'
-    [ "$CX_ERR" = "true" ]; [[ "$output" == "Nothing was done: "*"to_seat_id"* ]] || { echo "$output"; return 1; }
+    [ "$CX_ERR" = "true" ]; [ "$output" = "Nothing was done: to_seat_id is used only with coordination true, for a Coordination Formation." ] || { echo "$output"; return 1; }
     _nothing_sent
     cx formation_assign '{"seat_id":32,"assignment":"Test it"}'
-    [ "$CX_ERR" = "true" ]; [[ "$output" == "Nothing was done: "*"seat_id"* ]] || { echo "$output"; return 1; }
+    [ "$CX_ERR" = "true" ]; [ "$output" = "Nothing was done: seat_id is used only with coordination true, for a Coordination Formation." ] || { echo "$output"; return 1; }
     _nothing_sent
     cx formation_progress '{"state":"Done","seat_id":32}'
-    [ "$CX_ERR" = "true" ]; [[ "$output" == "Nothing was done: "*"seat_id"* ]] || { echo "$output"; return 1; }
+    [ "$CX_ERR" = "true" ]; [ "$output" = "Nothing was done: seat_id is used only with coordination true, for a Coordination Formation." ] || { echo "$output"; return 1; }
     _nothing_sent
 }
 
 @test "32011 route: member_id or to_member_id with coordination is refused before anything is sent" {
+    # cmo-mmry W19j, word for word (wording-32011-cmo.md).
     cx formation_say '{"message":"hello","coordination":true,"to_member_id":12}'
-    [ "$CX_ERR" = "true" ]; [[ "$output" == "Nothing was done: "*"to_member_id"* ]] || { echo "$output"; return 1; }
+    [ "$CX_ERR" = "true" ]; [ "$output" = "Nothing was done: to_member_id is not used with coordination true. Give to_seat_id, from formation_roster with coordination true." ] || { echo "$output"; return 1; }
     _nothing_sent
     cx formation_assign '{"member_id":12,"assignment":"Test it","coordination":true}'
-    [ "$CX_ERR" = "true" ]; [[ "$output" == "Nothing was done: "*"member_id"* ]] || { echo "$output"; return 1; }
+    [ "$CX_ERR" = "true" ]; [ "$output" = "Nothing was done: member_id is not used with coordination true. Give seat_id, from formation_roster with coordination true." ] || { echo "$output"; return 1; }
     _nothing_sent
 }
 
@@ -274,7 +277,8 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
             name)       cx formation_start '{"objective":"Ship it","name":"--coordination"}' ;;
         esac
         [ "$CX_ERR" = "true" ] || { echo "$field: $output"; return 1; }
-        [[ "$output" == "Nothing was done: "*"$field"* ]] || { echo "$field: $output"; return 1; }
+        # cmo-mmry W19k, word for word (wording-32011-cmo.md), the field's name filled in.
+        [ "$output" = "Nothing was done: $field cannot be the text --coordination." ] || { echo "$field: $output"; return 1; }
         _nothing_sent
     done
     # A message is never read as the flag, so it is sent as written, to the Team.

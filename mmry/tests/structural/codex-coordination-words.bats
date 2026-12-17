@@ -123,6 +123,37 @@ _reaches() {
     [ -z "$(_row "take my team out of the coordination" formation_leave)" ]
 }
 
+# ---- cmo-mmry's cleared wording, word for word (wording-32011-cmo.md) ------------------------------
+
+@test "32011 words: every renamed title is cmo-mmry's W1 to W11, word for word, in title and annotations.title" {
+    local pair tool want t
+    for pair in \
+        "formation_say|Message your Formation" \
+        "formation_roster|Show your Formation's roster" \
+        "formation_start|Start a Formation" \
+        "formation_assign|Assign work in your Formation" \
+        "formation_report|Read your Formation's close-out record" \
+        "formation_debrief|Close out your Formation" \
+        "formation_remove|Remove a member from your Formation" \
+        "formation_status|Show this conversation's Formation status" \
+        "formation_leave|Leave your Formation" \
+        "formation_seat|Seat your Team in a Coordination Formation" \
+        "formation_unseat|Give up your Team's seat in its Coordination Formation"; do
+        tool="${pair%%|*}"; want="${pair#*|}"
+        t="$(_tool "$tool")"
+        [ "$(jq -r .title <<< "$t")" = "$want" ] || { echo "$tool title: $(jq -r .title <<< "$t")"; return 1; }
+        [ "$(jq -r .annotations.title <<< "$t")" = "$want" ] || { echo "$tool annotations.title: $(jq -r .annotations.title <<< "$t")"; return 1; }
+    done
+}
+
+@test "32011 words: the README says Coordination Formations work from Codex, with cmo-mmry's W31 paragraph, and no later release" {
+    local readme
+    readme="$(tr -d '\r' < "$PLUGIN_ROOT/README.md")"
+    grep -qxF "Coordination Formations work from Claude Code and from Codex." <<< "$readme" || { echo "W31 line missing"; return 1; }
+    grep -qxF "From Codex, ask your assistant in plain words. If you lead a Team, it can start a Coordination Formation, seat your Team in one by its id, take your Team out, and speak there. Anything you ask acts on your own Team unless you name the Coordination Formation. Start your own Formation first: only a Team's lead can start a Coordination Formation or take a seat in one." <<< "$readme" || { echo "W31 paragraph missing"; return 1; }
+    ! grep -qiF "Support for Codex comes in a later release" <<< "$readme" || { echo "the old line is still there"; return 1; }
+}
+
 # ---- no join, seat or leave path goes through the connector (test case 4) -------------------------
 
 @test "32011 connector: the skill sends no join, seat, start or leave of a Coordination Formation to the mmry_formation_* tools" {
