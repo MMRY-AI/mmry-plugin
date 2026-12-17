@@ -51,7 +51,7 @@ When you mark a wait with `formation_wait`: Name what you need; never put a pass
 
 A member whose work is running in a helper agent can also be offered one more piece on its next check, once its own window has finished its turn. It then holds two: one in its helper and one of its own, and the roster shows both. Work started as a background command, rather than a helper agent, does not count. This works in Claude Code, Codex and connected assistants. In Codex, the offer reaches the member with its next message after its turn ends. A connected assistant says it is idle when it reports its progress, and the offer comes back in the answer to that report.
 
-Formation is an upgrade to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
+Formation is an optional add-on to your MMRY AI plan. If your account does not have it, an account administrator can add it on the account page at mmryai.com/account.
 
 Each tool describes its own arguments and returns what MMRY printed. Codex tells each tool which
 conversation called it, so a formation joined with `formation_join` is this conversation's alone,
@@ -209,7 +209,7 @@ point.
 >
 > `mmry_formation_list` and `mmry_formation_status` are fine for reading. To check this conversation's own place, use `formation_status`, because the connector looks under a different identity.
 >
-> `mmry_formation_list` shows every Formation running on the account by id and name only. Everything else about a Formation is shown only to its current members and the person who created it.
+> `mmry_formation_list` shows every Formation running on the account by id, name and type (Team or Coordination Formation) only. Everything else about a Formation is shown only to its current members and the person who created it.
 
 A formation carries messages between assistant sessions that cannot otherwise see each other, so
 two people's assistants can work the same job without colliding.
@@ -401,9 +401,9 @@ bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/formation-claim.sh" "src/B
 bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/formation-claim.sh" --list
 ```
 
-`formation-list.sh` shows the Formations a customer can join. It prints each active Formation's id
-and name and nothing else. A Formation's members, messages, claimed areas, work queue and close-out
-record are shown only to its current members and the person who created it; for anyone else the
+`formation-list.sh` shows the Formations a customer can join. It prints each active Formation's id,
+name and type (Team or Coordination Formation) and nothing else. A Formation's members, messages,
+claimed areas, work queue and close-out record are shown only to its current members and the person who created it; for anyone else the
 Formation is not found.
 
 They were left undocumented here until #31245 QA round 6 because the instructions they printed

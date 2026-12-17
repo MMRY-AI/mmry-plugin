@@ -154,7 +154,7 @@ _assert_whole_chars() {
     # cleaner removed (lead 439 ruling, 2026-11-28; a CR before a newline alone refused on Windows only).
     _check claude "[$(_notice 'IDLE MEMBERS. Line one of four.\r\n  member 12: line two\r of four\r\n  member 14: line three of four\r\nLine four of four.')]"
     [ "$status" -eq 2 ] || { echo "status $status: $output"; return 1; }
-    local want=("  [MMRY] DIRECTED TO YOU: IDLE MEMBERS. Line one of four." "  member 12: line two of four" \
+    local want=("  [Formation 4242] [MMRY] DIRECTED TO YOU: IDLE MEMBERS. Line one of four." "  member 12: line two of four" \
                 "  member 14: line three of four" "Line four of four.")
     local got=() line
     while IFS= read -r line || [[ -n "$line" ]]; do got+=("$line"); done <<< "$output"

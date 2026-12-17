@@ -44,6 +44,7 @@ hooks-handlers/formation-remove.sh
 hooks-handlers/formation-report.sh
 hooks-handlers/formation-roster.sh
 hooks-handlers/formation-say.sh
+hooks-handlers/formation-seat.sh
 hooks-handlers/formation-start.sh
 hooks-handlers/formation-state.sh
 hooks-handlers/formation-status.sh
@@ -59,6 +60,8 @@ hooks-handlers/installed-hook.sh
 hooks-handlers/lib-codex-key.sh
 hooks-handlers/lib-formation-prompts.sh
 hooks-handlers/lib-formation-roles.sh
+hooks-handlers/lib-formation-table-commands.sh
+hooks-handlers/lib-formation-table.sh
 hooks-handlers/lib-foundation-key.sh
 hooks-handlers/lib-foundation-switch.sh
 hooks-handlers/lib-helper-clear.sh
@@ -68,6 +71,7 @@ hooks-handlers/lib-jq.sh
 hooks-handlers/lib-release-files.sh
 hooks-handlers/lib-tool-server.sh
 hooks-handlers/lib-waiting-actions.sh
+hooks-handlers/lib-wording-32010.sh
 hooks-handlers/lib-wording-34678.sh
 hooks-handlers/list-databases.sh
 hooks-handlers/list-groups.sh
@@ -151,6 +155,13 @@ tests/handlers/codex-session.bats
 tests/handlers/codex-start-budget.bats
 tests/handlers/codex-start-privacy.bats
 tests/handlers/codex-tools-first-output.bats
+tests/handlers/coordination-agent-cutoff.bats
+tests/handlers/coordination-backlog.bats
+tests/handlers/coordination-commands.bats
+tests/handlers/coordination-delivery.bats
+tests/handlers/coordination-labels.bats
+tests/handlers/coordination-old-plugin.bats
+tests/handlers/coordination-seat.bats
 tests/handlers/correction-31847.bats
 tests/handlers/database-command.bats
 tests/handlers/deactivate-memory.bats
@@ -219,6 +230,7 @@ tests/handlers/visibility.bats
 tests/helpers/codex-hook-group.ps1
 tests/helpers/codex-interrupt-budget.bash
 tests/helpers/codex-per-message.bash
+tests/helpers/coordination-stub.bash
 tests/helpers/count-processes.ps1
 tests/helpers/formation-waiting-helpers.sh
 tests/helpers/foundation-set.bash
@@ -304,6 +316,7 @@ tests/structural/formation-claim.bats
 tests/structural/formation-compaction-rearm.bats
 tests/structural/formation-control-bytes.bats
 tests/structural/formation-debrief.bats
+tests/structural/formation-delivery-client-identity.bats
 tests/structural/formation-delivery.bats
 tests/structural/formation-directed.bats
 tests/structural/formation-gate.bats

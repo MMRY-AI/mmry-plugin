@@ -20,6 +20,15 @@ HANDLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
 source "${HANDLER_DIR}/mmry-client.sh"
 mmry_formation_command  # #34285: an upgrade refusal ends this command with its sentence, once
+# #32010: a Team gives up its seat; it does not leave. Said before anything is read, because leaving is
+# what would take this session out of its Team.
+# shellcheck source=/dev/null
+source "${HANDLER_DIR}/lib-formation-table.sh"
+mmry_cf_take_flag 0 "$@"
+if [[ -n "$MMRY_CF_FLAG" ]]; then
+    mmry_cf_say "$MMRY_CF_LEAVE" "$(mmry_host_formation_ref unseat)"
+    exit 1
+fi
 # shellcheck source=/dev/null
 source "${HANDLER_DIR}/lib-formation-prompts.sh"
 

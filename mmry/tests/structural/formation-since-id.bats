@@ -255,7 +255,7 @@ _last_url() { tail -n 1 "$URLS"; }
 
     _check
     [ "$status" -eq 2 ] || { echo "$output"; return 1; }
-    [[ "$output" == *"(3 new, formation 4242)"* ]] || return 1
+    [[ "$output" == *"(3 new)"* ]] || return 1  # #32010: each line names its Formation, not the header
 
     run cat "$(_state_file)"
     [ "${lines[1]}" = "2026-12-02T10:00:02.0000000Z" ] || return 1

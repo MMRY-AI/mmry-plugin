@@ -13,7 +13,7 @@ setup() {
 }
 
 @test "command page: the list is described as every active formation by id and name only" {
-    [[ "$CMD" == *"The list shows every active Formation on the account by id and name only. A Formation's members, messages, claimed areas, work queue and close-out record are shown only to its current members and the person who created it."* ]]
+    [[ "$CMD" == *"The list shows every active Formation on the account by id, name and type (Team or Coordination Formation) only. A Formation's members, messages, claimed areas, work queue and close-out record are shown only to its current members and the person who created it."* ]]
 }
 
 @test "command page: a formation's details are described as for current members and the starter" {
@@ -30,7 +30,7 @@ setup() {
 @test "command page: the list is not said to show an objective or a member count" {
     [[ "$CMD" != *"Show the objective and id of each"* ]] || return 1
     [[ "$CMD" != *"active member(s)"* ]] || return 1
-    [[ "$CMD" == *"Show the id and name of each, ask which one, and stop."* ]]
+    [[ "$CMD" == *"Show the id, name and type of each, ask which one, and stop."* ]]
 }
 
 @test "command page: joining from the list is still the guidance" {
@@ -39,11 +39,11 @@ setup() {
 }
 
 @test "codex skill: the list is names only and everything else is for members and the starter" {
-    [[ "$CODEX" == *"\`mmry_formation_list\` shows every Formation running on the account by id and name only. Everything else about a Formation is shown only to its current members and the person who created it."* ]]
+    [[ "$CODEX" == *"\`mmry_formation_list\` shows every Formation running on the account by id, name and type (Team or Coordination Formation) only. Everything else about a Formation is shown only to its current members and the person who created it."* ]]
 }
 
 @test "codex skill: the list script is described as printing ids and names only" {
-    [[ "$CODEX" == *"\`formation-list.sh\` shows the Formations a customer can join. It prints each active Formation's id and name and nothing else. A Formation's members, messages, claimed areas, work queue and close-out record are shown only to its current members and the person who created it; for anyone else the Formation is not found."* ]]
+    [[ "$CODEX" == *"\`formation-list.sh\` shows the Formations a customer can join. It prints each active Formation's id, name and type (Team or Coordination Formation) and nothing else. A Formation's members, messages, claimed areas, work queue and close-out record are shown only to its current members and the person who created it; for anyone else the Formation is not found."* ]]
 }
 
 @test "command page: the close-out record is no longer said to be readable by people never in the formation" {

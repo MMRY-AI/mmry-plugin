@@ -378,7 +378,8 @@ _journey() {
     for m in m1 m2 m3; do
         [ "$(_times "($m)")" -eq 0 ] || { echo "($m) arrived again $(_times "($m)") times after the return: [$output]"; return 1; }
     done
-    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+    # #32011 merge: since #32010 the header carries the count only, and each line names its Formation.
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new)"* && "$output" == *"  [Formation 4242] "* ]] || { echo "[$output]"; return 1; }
 
     # The connector leave leaves the local record as it was, position included, and the check made
     # while away was answered with nothing and moved nothing.
@@ -416,7 +417,8 @@ _journey() {
     for m in m1 m2 m3; do
         [ "$(_times "($m)")" -eq 0 ] || { echo "($m) repeated after the plugin leave: [$output]"; return 1; }
     done
-    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+    # #32011 merge: since #32010 the header carries the count only, and each line names its Formation.
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new)"* && "$output" == *"  [Formation 4242] "* ]] || { echo "[$output]"; return 1; }
     for m in m4 m5; do
         [[ "$(_line "($m)")" == *"SENT WHILE YOU WERE AWAY: said while away ($m)"* ]] || { echo "[$output]"; return 1; }
     done
@@ -466,7 +468,8 @@ _journey() {
     for m in x1 x2; do
         [ "$(_times "($m)")" -eq 0 ] || { echo "($m) of 5151 arrived in 4242: [$output]"; return 1; }
     done
-    [[ "$output" == *"MMRY AI Formation Transmission (3 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+    # #32011 merge: since #32010 the header carries the count only, and each line names its Formation.
+    [[ "$output" == *"MMRY AI Formation Transmission (3 new)"* && "$output" == *"  [Formation 4242] "* ]] || { echo "[$output]"; return 1; }
 }
 
 # The first membership ended and a new one began in the same formation: the service does not give the
@@ -482,7 +485,8 @@ _new_membership() {
     for m in m1 m2 m3; do
         [ "$(_times "($m)")" -eq 0 ] || { echo "($m) arrived again $(_times "($m)") times after the new join: [$output]"; return 1; }
     done
-    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+    # #32011 merge: since #32010 the header carries the count only, and each line names its Formation.
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new)"* && "$output" == *"  [Formation 4242] "* ]] || { echo "[$output]"; return 1; }
     [[ "$AWAY_OUTPUT" != *"(m4)"* ]] || { echo "a message reached a session that was not a member: [$AWAY_OUTPUT]"; return 1; }
     [ "$STATE_AFTER_REJOIN" = "4242 2026-10-19T09:03:00" ] || { echo "after the new join: [$STATE_AFTER_REJOIN]"; return 1; }
     [[ "$RETURN_URL" == *"since=2026-10-19T09%3A03%3A00&sinceId=3"* ]] || { echo "poll after the new join asked: [$RETURN_URL]"; return 1; }
@@ -516,7 +520,8 @@ _after_removal() {
     for m in m4 m5 m6 m7; do
         [ "$(_times "($m)")" -eq 1 ] || { echo "($m) arrived $(_times "($m)") times after the return: [$output]"; return 1; }
     done
-    [[ "$output" == *"MMRY AI Formation Transmission (4 new, formation 4242)"* ]] || { echo "[$output]"; return 1; }
+    # #32011 merge: since #32010 the header carries the count only, and each line names its Formation.
+    [[ "$output" == *"MMRY AI Formation Transmission (4 new)"* && "$output" == *"  [Formation 4242] "* ]] || { echo "[$output]"; return 1; }
     # The record was removed, and the rejoin resumed from the position kept before the removal.
     [ -z "$STATE_AFTER_LEAVE" ] || { echo "after the removal: [$STATE_AFTER_LEAVE]"; return 1; }
     [ "$STATE_AFTER_REJOIN" = "4242 2026-10-19T09:03:00" ] || { echo "after the rejoin: [$STATE_AFTER_REJOIN]"; return 1; }
