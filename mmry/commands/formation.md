@@ -201,11 +201,11 @@ The user gives a numeric formation id, for example `/mmry:formation join 42`.
    bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-list.sh"
    ```
 
-   Show the id and name of each, ask which one, and stop.
+   Show the id, name and type of each, ask which one, and stop.
 
-   The list shows every active Formation on the account by id and name only. A Formation's
-   members, messages, claimed areas, work queue and close-out record are shown only to its current
-   members and the person who created it.
+   The list shows every active Formation on the account by id, name and type (Team or Coordination
+   Formation) only. A Formation's members, messages, claimed areas, work queue and close-out record
+   are shown only to its current members and the person who created it.
 
 2. Join it, which both enrols this session server-side and records it locally:
 
@@ -825,9 +825,11 @@ instead. Pass on what the script prints, and do not send it again without the fl
 The other commands (`free`, `remove`, `leave`, `queue`, `wait`, `hold`, `resume`, `stop-agents`,
 `idle-limit` and `progress-limit`) work only in the Team and refuse the flag.
 
-**What it costs.** Listening costs the same with a seat as without one: one check covers both. A command
-with `--coordination` uses two MMRY credits instead of one, because it first asks where the Team holds
-its seat, and `assign` uses three.
+**What it costs.** Listening costs the same with a seat as without one: one check covers both. With
+`--coordination`, `status` uses one MMRY credit, because finding where the Team holds its seat is all
+it needs. `say`, `progress`, `roster`, `report`, `claim` and `debrief` use two, one to find the seat
+and one to do their work, and `assign` uses three, because it also reads the Coordination Formation
+before it assigns.
 
 ## What Not To Do
 

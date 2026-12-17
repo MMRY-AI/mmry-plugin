@@ -512,5 +512,5 @@ _each_flagged() {
     cf_reply GET /api/formations/active 200 '[{"id":145,"name":"MMRY 1.42"}]'
     cf_run list
     output="${output//$'\r'/}"
-    [ "$output" = $'  145  MMRY 1.42\nThe list shows each Formation\'s id and name. Join one to see its members and messages.' ] || { echo "$output"; return 1; }
+    [ "$output" = $'  145  MMRY 1.42\nThe list shows each Formation\'s id, name and type (Team or Coordination Formation). Join one to see its members and messages.' ] || { echo "$output"; return 1; }
 }

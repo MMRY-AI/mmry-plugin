@@ -66,7 +66,7 @@ FAKECURL
     NAMES_ONLY='[{"id":4242,"name":"the names job"},{"id":4243,"name":"the other job"}]'
     # What a service older than 1.38 sent: the same formations, with counts.
     WITH_COUNTS='[{"id":4242,"objective":"the names job","status":"Active","memberCount":7,"activeMemberCount":7},{"id":4243,"objective":"the other job","status":"Active","memberCount":3,"activeMemberCount":2}]'
-    W1="The list shows each Formation's id and name. Join one to see its members and messages."
+    W1="The list shows each Formation's id, name and type (Team or Coordination Formation). Join one to see its members and messages."
 }
 
 teardown() {
@@ -90,7 +90,9 @@ _detail_reads() { grep -E '^GET http://fake\.invalid/api/formations/4242(\?|$)' 
     [[ "$output" == *"4243  the other job"* ]] || return 1
     [[ "$output" != *"active member"* ]] || return 1
     [[ "$output" != *"no objective"* ]] || return 1
-    [[ "$output" != *"("* ]] || return 1
+    # The cleared line under the list names the two types in parentheses (#32010, wording-32005-list-type-cmo.md text 5);
+    # any other parenthesis, such as a member count, is still refused.
+    [[ "${output/"$W1"/}" != *"("* ]] || return 1
 }
 
 @test "list: the line under the list says what it shows and how to see more" {
