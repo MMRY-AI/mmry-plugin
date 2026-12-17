@@ -211,7 +211,7 @@ point.
 >
 > `mmry_formation_list` and `mmry_formation_status` are fine for reading. To check this conversation's own place, use `formation_status`, because the connector looks under a different identity.
 >
-> `mmry_formation_list` shows every Formation running on the account by id and name only. Everything else about a Formation is shown only to its current members and the person who created it.
+> `mmry_formation_list` shows every Formation running on the account by id, name and type (Team or Coordination Formation) only. Everything else about a Formation is shown only to its current members and the person who created it.
 
 A formation carries messages between assistant sessions that cannot otherwise see each other, so
 two people's assistants can work the same job without colliding.
@@ -432,9 +432,9 @@ bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/formation-claim.sh" "src/B
 bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/formation-claim.sh" --list
 ```
 
-`formation-list.sh` shows the Formations a customer can join. It prints each active Formation's id
-and name and nothing else. A Formation's members, messages, claimed areas, work queue and close-out
-record are shown only to its current members and the person who created it; for anyone else the
+`formation-list.sh` shows the Formations a customer can join. It prints each active Formation's id,
+name and type (Team or Coordination Formation) and nothing else. A Formation's members, messages,
+claimed areas, work queue and close-out record are shown only to its current members and the person who created it; for anyone else the
 Formation is not found.
 
 They were left undocumented here until #31245 QA round 6 because the instructions they printed
