@@ -408,6 +408,8 @@ mmry_formation_sweep() {
         _mmry_formation_sweep_ask "$fid" "$sid" "$per" || true
         [[ "$MMRY_FS_ANSWER" == "stop" ]] && break
         [[ "$MMRY_FS_ANSWER" == "member" ]] && _mmry_formation_sweep_refresh "$sid" "$path"
+        # #32009: keep that session's delivery position first, as its own leave would, for its rejoin.
+        [[ "$MMRY_FS_ANSWER" == "not-member" ]] && { mmry_formation_state_keep "$sid" || true; }
         [[ "$MMRY_FS_ANSWER" == "not-member" ]] && doomed+=("$path")
     done
     (( ${#doomed[@]} > 0 )) || return 0

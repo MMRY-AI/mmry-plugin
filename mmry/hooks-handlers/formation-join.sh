@@ -112,6 +112,15 @@ if [[ -z "$joined" ]]; then
     exit 1
 fi
 
+# A record this session already holds for THIS formation keeps its position (#32009): a leave
+# through the connector ends the membership on the service only, so formation-leave.sh never kept
+# it, and writing the record afresh would show the whole earlier history again as new. It is kept
+# through the same keep and resume that leave and join use. A record for another formation is not.
+_mmry_prior="$(bash "${HANDLER_DIR}/formation-state.sh" get "$session_id" 2>/dev/null || true)"
+if [[ "${_mmry_prior%% *}" == "$formation_id" ]]; then
+    bash "${HANDLER_DIR}/formation-state.sh" keep "$session_id"
+fi
+
 # Only now record it locally. Writing state first would leave a session believing it was in a
 # formation the server had refused, and the hook would poll it after every tool call forever.
 bash "${HANDLER_DIR}/formation-state.sh" set "$formation_id" "$session_id"

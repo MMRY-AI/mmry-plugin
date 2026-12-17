@@ -1849,6 +1849,8 @@ _fc_lift_note() {
 _fc_forget_membership() {
     mmry_formation_state_read "$session_id" || return 0
     [[ "$MMRY_FS_FORMATION" == "$formation_id" ]] || return 0
+    # #32009: keep the delivery position first, as leave does, so a rejoin of this formation resumes.
+    mmry_formation_state_keep "$session_id" || true
     rm -f "$MMRY_FS_PATH" 2>/dev/null || true
     mmry_formation_table_clear "$session_id"  # #32010
     # #34465: the membership is over, so is any hold on this session's helpers.

@@ -188,8 +188,8 @@ MMRY_MCP_TOOLS='[
   },
   {
     "name": "formation_join",
-    "title": "Join a coordination group",
-    "description": "Join this conversation to a formation (coordination group) by its id. Messages from the other members then arrive on their own as you work. Use this, not the mmry_formation_* connector tools, to join: the connector enrols a different identity and no message would ever arrive. Joining prints two standing rules; follow them while in the formation. The others see this conversation by its Codex thread name unless name is given.",
+    "title": "Join a Formation",
+    "description": "Join this conversation to a Formation by its id. Messages from the other members then arrive on their own as you work. Use this tool, not the mmry_formation_* connector tools, to join: when MMRY AI recognizes that a conversation has this plugin, it refuses the connector join and nothing is joined. Joining prints the standing rules; follow them while in the Formation. The other members see this conversation by its Codex thread name unless name is given.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -199,7 +199,7 @@ MMRY_MCP_TOOLS='[
       },
       "required": ["formation_id"]
     },
-    "annotations": {"title": "Join a coordination group", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+    "annotations": {"title": "Join a Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
   },
   {
     "name": "formation_say",
