@@ -321,17 +321,16 @@ which member is the lead.
 
 When `formation_leave` or `formation_progress` with `Done` or `Abandoned` for your own work ends with a prompt to save what you did, act on it with `memory_save` (#32682).
 
-**Claim the area you are working in.** When the person asks you to claim an area, or before you
-change part of a repository other members may be working in, call `formation_claim` with the path
-as `area` and, when you know it, the `repository`. If another member has already claimed an area
-that overlaps it, you and that member are each told, and the answer names that member. Nothing is
-blocked: agree with that member who takes it. To see every claimed area and the member holding
-each one, call `formation_claims`. When you have finished with an area, release it with
-`formation_release` and its claim id from `formation_claims`. Only your own areas can be released,
-and leaving the Formation releases all of yours.
+**Claim the area you are working in.** When asked, or before changing a path another Formation
+member may be working in, call `formation_claim` with the path as `area` and the `repository` if
+known. If a new claim overlaps another member's claim, MMRY AI alerts both of you privately and
+shows you the member's ID. Work can continue. Agree on who will handle any shared files. Repeating
+a claim sends no new alert. Call `formation_claims` to see the areas, members and claim IDs. When
+done, call `formation_release` with your claim ID. You can release only your own claims. Leaving
+the Formation releases all of them.
 
-Listing the active formations has no tool and is a script, and it has not been tested from Codex
-yet; see "The formation operations with no tool".
+To list active Formations, see "The formation operations with no tool". The listing script has not
+been tested in Codex.
 
 ### Leading your Team at a Coordination Formation
 
@@ -435,9 +434,9 @@ question, never wait, and never change visibility on your own.
 
 ### The formation operations with no tool
 
-Listing the active formations has no tool, and it has not been tested from Codex yet. If a
-customer asks for it, run it and tell them it has not been tested on Codex. Claiming, releasing
-and listing claimed areas are tools: `formation_claim`, `formation_release` and `formation_claims`.
+The MMRY AI plugin uses a script to list active Formations. If asked, run it and tell the person
+the script has not been tested in Codex. For areas, use `formation_claim`, `formation_release` and
+`formation_claims`.
 
 ```bash
 bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/formation-list.sh"
@@ -633,10 +632,8 @@ plan-accepted prompt. Never imply any of them works here.
 The formation operations tested on Codex are: start, join, say (to the formation or to one member),
 assign, progress, roster, report, debrief and leave, all as tools. Do not tell a customer any of
 them is unavailable. Removing a member (`formation_remove`) is a tool here too, but it has not been
-tested live from Codex yet: never tell a customer it is proven here. Claiming an area, releasing
-it and listing the claimed areas work here as tools (`formation_claim`, `formation_release` and
-`formation_claims`): do not tell a customer any of them is unavailable. Listing the formations has
-not been tested from Codex yet: never tell a customer it is proven here, and if you run its script,
-say it has not been tested on Codex. Do tell a customer who
-leads from Codex that a lead here hears its members only on its next action, and that we recommend a
+tested live from Codex yet: never tell a customer it is proven here. Use `formation_claim` to claim
+an area, `formation_release` to release it and `formation_claims` to list claimed areas. Listing
+active Formations is separate. If you run the listing script, say it has not been tested in Codex.
+Do tell a customer who leads from Codex that a lead here hears its members only on its next action, and that we recommend a
 Claude Code session lead (see "Leading a formation on Codex").

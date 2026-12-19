@@ -513,12 +513,12 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_claim",
     "title": "Claim an area of the work",
-    "description": "Claim the area of the work this conversation is about to change, a path in a repository, so the other members of this conversation'"'"'s Formation know you are working there. If another member has already claimed an area that overlaps it, you and that member are each told, and the answer names that member. Nothing is blocked: agree with that member who takes it. Claiming the same area again changes nothing.",
+    "description": "Claim a repository path for this conversation in its Formation. If a new claim overlaps another member'"'"'s claim, MMRY AI alerts both of you privately and lists each overlapping member'"'"'s ID. You can keep working. Agree on who will handle any shared files. Repeating the same claim sends no new alert.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "area": {"type": "string", "description": "The path you are working in, for example src/Billing. Use . for the whole repository."},
-        "repository": {"type": "string", "description": "Optional. The repository'"'"'s name. Leave unset to use the name of the git repository at working_dir."},
+        "repository": {"type": "string", "description": "Optional. Repository name. If omitted, the tool uses the Git repository'"'"'s directory name or, outside Git, the working directory'"'"'s name."},
         "working_dir": {"type": "string", "description": "Absolute path of the project directory you are working in."}
       },
       "required": ["area"]
@@ -528,10 +528,10 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_release",
     "title": "Release an area you claimed",
-    "description": "Release an area this conversation claimed in its Formation, when you have finished with it. Claim ids come from formation_claims. Only your own areas can be released. Leaving the Formation releases all of yours.",
+    "description": "Release an area this conversation claimed in its Formation. Get the claim ID from formation_claims. You can release only your own claims. Leaving the Formation releases all of them.",
     "inputSchema": {
       "type": "object",
-      "properties": {"claim_id": {"type": "integer", "description": "The claim id, from formation_claims."}},
+      "properties": {"claim_id": {"type": "integer", "description": "The claim ID from formation_claims."}},
       "required": ["claim_id"]
     },
     "annotations": {"title": "Release an area you claimed", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
@@ -539,7 +539,7 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_claims",
     "title": "List the claimed areas",
-    "description": "List every area claimed in this conversation'"'"'s Formation, with the member holding each one and the claim id to release your own with formation_release.",
+    "description": "List the claimed areas in this conversation'"'"'s Formation. Each entry shows the member and claim ID. Use formation_release with a claim ID to release one of your own areas.",
     "inputSchema": {"type": "object", "properties": {}},
     "annotations": {"title": "List the claimed areas", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },

@@ -136,12 +136,12 @@ _skill_claim() {
     [[ "$low" != *"every formation operation"* ]] || { echo "the skill claims every formation operation"; return 1; }
     [[ "$low" != *"list and claim as scripts"* ]] || { echo "the skill offers list and claim as available"; return 1; }
     [[ "$low" != *"formations work, all of them"* ]] || return 1
-    [[ "$skill" == *"Listing the formations has not been tested from Codex yet: never tell a customer it is proven here"* ]] \
+    [[ "$skill" == *"If you run the listing script, say it has not been tested in Codex"* ]] \
         || { echo "the skill does not state listing the formations as not yet tested"; return 1; }
     # Where the skill shows the script, it says the same thing.
-    [[ "$skill" == *"Listing the active formations has no tool, and it has not been tested from Codex yet"* ]] \
+    [[ "$skill" == *"the script has not been tested in Codex"* ]] \
         || { echo "the scripts section does not say listing is untested"; return 1; }
-    [[ "$skill" == *"Claiming an area, releasing it and listing the claimed areas work here as tools"* ]] \
+    [[ "$skill" == *"Use \`formation_claim\` to claim an area, \`formation_release\` to release it and \`formation_claims\` to list claimed areas"* ]] \
         || { echo "the skill does not state claiming as tools"; return 1; }
 }
 
