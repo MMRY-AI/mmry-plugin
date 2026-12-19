@@ -202,6 +202,7 @@ tests/handlers/foundation-status.bats
 tests/handlers/list-groups.bats
 tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
+tests/handlers/mcp-server-claims.bats
 tests/handlers/mcp-server.bats
 tests/handlers/plan-accepted.bats
 tests/handlers/precompact-check.bats
