@@ -78,7 +78,10 @@ Formation is an optional add-on to your MMRY AI plan. If your account does not h
 - **Let your paused helper agents continue.** (formation_resume)
 - **Pause the helper agents you started so they take no further action.** MMRY AI cannot stop them in Codex, so stop any that should not finish in the Codex window. (formation_stop_agents)
 - **Put a member's helper agents on hold, or lift the hold.** While held, that member's helper agents take no further action; the member itself keeps working. Only the lead can, from its own session. (formation_hold_member)
-- Listing the Formations on your account and claiming an area to work on also work here, through MMRY's scripts. They have not been tested from Codex yet.
+- **Claim the area you are working in,** so the other members know you are working there. If another member has already claimed an area that overlaps it, you are both told, and you are told who it is. (formation_claim)
+- **See every claimed area and who holds each one.** (formation_claims)
+- **Release an area you claimed** when you have finished with it. Leaving the Formation releases all of yours. (formation_release)
+- Listing the Formations on your account also works here, through MMRY's scripts. It has not been tested from Codex yet.
 
 ## Your Foundation directives
 
@@ -107,7 +110,7 @@ Everything with a tool in brackets above is a call to that `mmry_plugin` tool: c
 | Who sees a memory | `hooks-handlers/visibility.sh`, `hooks-handlers/make-private.sh`, `hooks-handlers/list-groups.sh` |
 | AI database (run from the MMRY directory in the Codex home, as the memory-system skill's "Your AI database" section shows) | `hooks-handlers/list-databases.sh`, `hooks-handlers/create-database.sh`, `hooks-handlers/save-entry.sh`, `hooks-handlers/query-entries.sh`, `hooks-handlers/entry-history.sh`, `hooks-handlers/revise-database.sh` |
 | Several entries in one database in one request | `hooks-handlers/save-entries.sh` |
-| Listing Formations, claiming an area | `hooks-handlers/formation-list.sh`, `hooks-handlers/formation-claim.sh` |
+| Listing Formations | `hooks-handlers/formation-list.sh` |
 | Foundation status check | `hooks-handlers/foundation-status.sh` |
 | Setup | `setup/mmry-setup.sh` |
 | Tools check | `hooks-handlers/tools-check.sh` |
