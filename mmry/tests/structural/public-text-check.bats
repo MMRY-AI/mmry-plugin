@@ -315,14 +315,15 @@ _refuses_then_passes() {
 # the text was cleaned, and every handler and MMRY tool the Codex skill names at develop 79d2211
 # (#88 moved the Codex skill's everyday operations from scripts to MMRY's MCP tools), less the two
 # handlers, three client functions and two tools #32640 removed. Removing an explanation must not
-# remove a step the assistant performs.
+# remove a step the assistant performs. #36031 moved claiming from formation-claim.sh to the
+# formation_claim, formation_release and formation_claims tools, so the step is named by its tools.
 CLAUDE_STEPS="save-memory.sh search-memories.sh deactivate-memory.sh
 list-groups.sh visibility.sh make-private.sh list-databases.sh create-database.sh
 revise-database.sh save-entry.sh query-entries.sh entry-history.sh mmry-client.sh
 mmry_get_memories --ids --supersedes
 --database-name --entry-fields --visibility --permission-group-id"
-CODEX_STEPS="list-groups.sh visibility.sh make-private.sh formation-list.sh formation-claim.sh
-submit-feedback.sh mmry-setup.sh memory_save memory_search
+CODEX_STEPS="list-groups.sh visibility.sh make-private.sh formation-list.sh formation_claim
+formation_release formation_claims submit-feedback.sh mmry-setup.sh memory_save memory_search
 memory_retire memory_load formation_join formation_say formation_progress formation_roster
 formation_start formation_assign formation_report formation_debrief formation_leave supersedes"
 

@@ -50,6 +50,14 @@ case "$method $url" in
         [[ -n "${FAKE_SEARCH_BODY+set}" ]] && resp="$FAKE_SEARCH_BODY"
         [[ -n "${FAKE_SEARCH_CODE:-}" ]] && code="$FAKE_SEARCH_CODE" ;;
     "DELETE "*/api/memories/*) code=204; resp='' ;;
+    # #36031: the claims routes formation-claim.sh uses. Each answer can be set by a test, and a claim's
+    # status too, so a refusal can be answered with the service's own words.
+    "POST "*/api/formations/*/claims) code="${FAKE_CLAIM_CODE:-201}"; resp='{"claimId":9,"isNew":true,"overlaps":[]}'
+        [[ -n "${FAKE_CLAIM_BODY+set}" ]] && resp="$FAKE_CLAIM_BODY" ;;
+    "GET "*/api/formations/*/claims"?"*) resp='[]'
+        [[ -n "${FAKE_CLAIMS_BODY+set}" ]] && resp="$FAKE_CLAIMS_BODY" ;;
+    "DELETE "*/api/formations/*/claims/*) code="${FAKE_RELEASE_CODE:-204}"; resp=''
+        [[ -n "${FAKE_RELEASE_BODY+set}" ]] && resp="$FAKE_RELEASE_BODY" ;;
     "GET "*/api/memories/startup*) resp='[]' ;;
     "GET "*/api/memories*) resp='[]' ;;
     "POST "*/api/sessions) code=201; resp='' ;;
@@ -143,7 +151,7 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     [ "$(answer 9 | jq -c '.result')" = "{}" ]
 }
 
-@test "protocol: tools/list names the twenty-nine tools, each with an object input schema" {
+@test "protocol: tools/list names the thirty-four tools, each with an object input schema" {
     # #31789 added the lead's four: formation_start, formation_assign, formation_report and
     # formation_debrief. #32270 added formation_remove, so a lead or an administrator on Codex can
     # take off a member whose session has dropped without the Internet access prompt. #31410 added
@@ -155,9 +163,10 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     # formation_wait_clear, the twenty-fourth and twenty-fifth. #34465 adds formation_hold,
     # formation_resume, formation_stop_agents and formation_hold_member, the twenty-ninth. #32011 adds
     # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one.
+    # #36031 adds formation_claim, formation_release and formation_claims, a member's areas: thirty-four.
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
     [ "$(answer 2 | jq -r '.result.tools | map(.name) | sort | join(",")')" = \
-      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_retire,memory_save,memory_search" ]
+      "formation_assign,formation_claim,formation_claims,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_release,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_retire,memory_save,memory_search" ]
     [ "$(answer 2 | jq -r '[.result.tools[] | .inputSchema.type] | unique | join(",")')" = "object" ]
 }
 
@@ -185,9 +194,9 @@ _codex_would_prompt() { # tool name -> "prompt" or "no-prompt", by Codex 0.160's
     [ "$(answer 2 | jq '[.result.tools[] | .annotations.openWorldHint] | any')" = "false" ]
 }
 
-@test "annotations: search, roster, status, the close-out record and the queue list are read-only; nothing that changes anything claims to be" {
+@test "annotations: search, roster, status, the close-out record, the queue list and the claimed areas are read-only; nothing that changes anything claims to be" {
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-    [ "$(answer 2 | jq -r '[.result.tools[] | select(.annotations.readOnlyHint) | .name] | sort | join(",")')" = "formation_queue_list,formation_report,formation_roster,formation_status,memory_search" ]
+    [ "$(answer 2 | jq -r '[.result.tools[] | select(.annotations.readOnlyHint) | .name] | sort | join(",")')" = "formation_claims,formation_queue_list,formation_report,formation_roster,formation_status,memory_search" ]
 }
 
 @test "annotations: retiring a memory, closing a formation out and removing a member are the destructive tools, so Codex asks once and offers always" {
@@ -206,7 +215,8 @@ _codex_would_prompt() { # tool name -> "prompt" or "no-prompt", by Codex 0.160's
     local t
     for t in memory_save memory_search memory_load \
              formation_join formation_say formation_progress formation_roster formation_leave \
-             formation_start formation_assign formation_report formation_status formation_progress_limit; do
+             formation_start formation_assign formation_report formation_status formation_progress_limit \
+             formation_claim formation_release formation_claims; do
         [ "$(_codex_would_prompt "$t")" = "no-prompt" ] || { echo "$t would prompt"; return 1; }
     done
 }
@@ -950,4 +960,170 @@ _handler_text_32107() { bash "$PLUGIN_ROOT/hooks-handlers/search-memories.sh" --
     export FAKE_SEARCH_CODE=403 FAKE_SEARCH_BODY='{}'
     mcp "$(call 3214 memory_search '{"query":"refund"}')"
     [[ "$(text_of 3214)" == *"refused"* && "$(text_of 3214)" == *"https://mmryai.com"* ]] || { echo "403 bare: $(text_of 3214)"; return 1; }
+}
+
+# ---------------------------------------------------------------------------------------------
+# #36031: a Codex member claims, releases and lists Formation areas with its own tools.
+#
+# formation_claim, formation_release and formation_claims run formation-claim.sh, the handler the
+# Claude Code /mmry:formation claim command runs, so the request goes out with this conversation's
+# plugin membership (its session id and the formation recorded for it here) and the answer is the
+# handler's own sentences. Where the same answer reaches both hosts, the Codex text is compared
+# with what the handler prints on Claude Code for the same reply, so "word for word" is checked,
+# not assumed.
+# ---------------------------------------------------------------------------------------------
+
+# formation-claim.sh run as Claude Code runs it, for conversation conv-A, against the same fake.
+_cc_claim() {
+    mkdir -p "$TEST_TMPDIR/claudecfg"
+    env -u MMRY_HOST -u CODEX_HOME -u CODEX_SESSION_ID -u CODEX_THREAD_ID \
+        CLAUDE_CONFIG_DIR="$TEST_TMPDIR/claudecfg" CLAUDE_CODE_SESSION_ID=conv-A \
+        bash "$PLUGIN_ROOT/hooks-handlers/formation-claim.sh" "$@" 2>&1 </dev/null
+}
+
+@test "36031 TC1: formation_claim declares the area with this conversation's membership and names it" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+        "$(call 3601 formation_claim '{"area":"src/Billing","repository":"mmry-plugin"}' '{"sessionId":"conv-A"}')"
+    # The tool is offered, and takes the area it declares.
+    [ "$(answer 2 | jq -r '.result.tools[] | select(.name == "formation_claim") | .inputSchema.required | index("area") != null')" = "true" ] \
+        || { echo "formation_claim is not offered with a required area"; return 1; }
+    [ "$(is_error 3601)" = "false" ] || { text_of 3601; return 1; }
+    [ "$(text_of 3601 | tr -d '\r')" = $'Declared mmry-plugin :: src/Billing in formation 77.\nNobody else has declared an overlapping area.' ] \
+        || { text_of 3601; return 1; }
+    # One request, to the formation recorded for THIS conversation, carrying its session id.
+    [ "$(grep -c . "$REQLOG")" -eq 1 ] || { cat "$REQLOG"; return 1; }
+    local line body
+    line="$(head -1 "$REQLOG")"
+    [[ "$line" == "POST http://fake.invalid/api/formations/77/claims "* ]] || { echo "$line"; return 1; }
+    body="${line#POST http://fake.invalid/api/formations/77/claims }"
+    [ "$(jq -c '{sessionId, repository, pathPrefix}' <<< "$body")" = '{"sessionId":"conv-A","repository":"mmry-plugin","pathPrefix":"src/Billing"}' ] \
+        || { echo "$body"; return 1; }
+}
+
+@test "36031 TC1: claiming an area another member holds answers with the holder named, word for word as on Claude Code" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    export FAKE_CLAIM_BODY='{"claimId":10,"isNew":true,"overlaps":[{"otherMemberId":58044,"otherRepository":"mmry-plugin","otherPathPrefix":"src"}]}'
+    mcp "$(call 3602 formation_claim '{"area":"src/Billing","repository":"mmry-plugin"}' '{"sessionId":"conv-A"}')"
+    local codex claude
+    codex="$(text_of 3602 | tr -d '\r')"
+    [[ "$codex" == *$'This overlaps 1 declared area(s):\n  member 58044  mmry-plugin :: src'* ]] || { echo "$codex"; return 1; }
+    claude="$(_cc_claim src/Billing mmry-plugin | tr -d '\r')"
+    [ "$codex" = "$claude" ] || { printf 'codex:\n%s\nclaude code:\n%s\n' "$codex" "$claude"; return 1; }
+
+    # A claim the service refuses: its own sentence, whole, and the same on both hosts.
+    local said='This member already holds 50 areas in this formation, which is the most one member can hold. Release one first.'
+    export FAKE_CLAIM_CODE=400 FAKE_CLAIM_BODY="{\"message\":\"${said}\",\"claimed\":0}"
+    mcp "$(call 3603 formation_claim '{"area":"src/Billing","repository":"mmry-plugin"}' '{"sessionId":"conv-A"}')"
+    [ "$(is_error 3603)" = "true" ] || { text_of 3603; return 1; }
+    codex="$(text_of 3603 | tr -d '\r')"
+    [ "$codex" = "The server refused the area, and nothing was declared. ${said}" ] || { echo "$codex"; return 1; }
+    claude="$(_cc_claim src/Billing mmry-plugin | tr -d '\r')"
+    [ "$codex" = "$claude" ] || { printf 'codex:\n%s\nclaude code:\n%s\n' "$codex" "$claude"; return 1; }
+}
+
+@test "36031 TC2: formation_release releases the area this conversation holds and names it" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    mcp "$(call 3604 formation_release '{"claim_id":9}' '{"sessionId":"conv-A"}')"
+    [ "$(is_error 3604)" = "false" ] || { text_of 3604; return 1; }
+    [ "$(text_of 3604 | tr -d '\r')" = "Released area 9. It no longer collides with anybody, and nobody was notified: a release is not news." ] \
+        || { text_of 3604; return 1; }
+    [ "$(grep -c . "$REQLOG")" -eq 1 ] || { cat "$REQLOG"; return 1; }
+    grep -qx 'DELETE http://fake.invalid/api/formations/77/claims/9?sessionId=conv-A ' "$REQLOG" || { cat "$REQLOG"; return 1; }
+}
+
+@test "36031 TC2: a release the service refuses is reported in its words and as still held" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    local said='This session holds no live area with that id in this formation.'
+    export FAKE_RELEASE_CODE=400 FAKE_RELEASE_BODY="{\"message\":\"${said}\",\"released\":0}"
+    mcp "$(call 3605 formation_release '{"claim_id":12}' '{"sessionId":"conv-A"}')"
+    [ "$(is_error 3605)" = "true" ] || { text_of 3605; return 1; }
+    [ "$(text_of 3605 | tr -d '\r')" = "Nothing was released. ${said}" ] || { text_of 3605; return 1; }
+    [ "$(text_of 3605 | tr -d '\r')" = "$(_cc_claim --release 12 | tr -d '\r')" ] || return 1
+}
+
+@test "36031 TC3: formation_claims lists every claimed area with its holder, as the service returns them" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    export FAKE_CLAIMS_BODY='[{"claimId":9,"memberId":58046,"repository":"mmry-plugin","pathPrefix":"docs"},{"claimId":12,"memberId":58044,"repository":"mmry","pathPrefix":"src/Billing"}]'
+    mcp "$(call 3606 formation_claims '{}' '{"sessionId":"conv-A"}')"
+    [ "$(is_error 3606)" = "false" ] || { text_of 3606; return 1; }
+    local want
+    want=$'Declared areas in formation 77:\n\n  9  member 58046  mmry-plugin :: docs\n  12  member 58044  mmry :: src/Billing\n\nRelease one of your own with the mmry_plugin formation_release tool with claim_id. Leaving the formation\nreleases all of yours on its own.'
+    [ "$(text_of 3606 | tr -d '\r')" = "$want" ] || { text_of 3606; return 1; }
+    [ "$(grep -c . "$REQLOG")" -eq 1 ] || { cat "$REQLOG"; return 1; }
+    grep -qx 'GET http://fake.invalid/api/formations/77/claims?sessionId=conv-A ' "$REQLOG" || { cat "$REQLOG"; return 1; }
+}
+
+@test "36031 TC3: an empty Formation is answered with the no-claims sentence, word for word as on Claude Code" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    export FAKE_CLAIMS_BODY='[]'
+    mcp "$(call 3607 formation_claims '{}' '{"sessionId":"conv-A"}')"
+    [ "$(is_error 3607)" = "false" ] || { text_of 3607; return 1; }
+    [ "$(text_of 3607 | tr -d '\r')" = "No declared areas came back for formation 77. Either nobody has declared one, or this session is no longer a current member of it." ] \
+        || { text_of 3607; return 1; }
+    [ "$(text_of 3607 | tr -d '\r')" = "$(_cc_claim --list | tr -d '\r')" ] || return 1
+}
+
+@test "36031: by Codex's own rule the three run with no approval prompt, and only the list is read-only" {
+    mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+    local t
+    for t in formation_claim formation_release formation_claims; do
+        [ "$(answer 2 | jq -r --arg n "$t" '[.result.tools[] | select(.name == $n)] | length')" = "1" ] || { echo "$t is not offered"; return 1; }
+        [ "$(_codex_would_prompt "$t")" = "no-prompt" ] || { echo "$t would prompt"; return 1; }
+    done
+    [ "$(answer 2 | jq -r '.result.tools[] | select(.name == "formation_claims") | .annotations.readOnlyHint')" = "true" ]
+    [ "$(answer 2 | jq -r '.result.tools[] | select(.name == "formation_claim") | .annotations.readOnlyHint')" = "false" ]
+    [ "$(answer 2 | jq -r '.result.tools[] | select(.name == "formation_release") | .annotations.readOnlyHint')" = "false" ]
+    [ "$(answer 2 | jq -r '.result.tools[] | select(.name == "formation_release") | .inputSchema.required | index("claim_id") != null')" = "true" ]
+}
+
+@test "36031: an area or a claim id the handler cannot take is refused before anything is sent" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    mcp "$(call 3610 formation_claim '{}' '{"sessionId":"conv-A"}')" \
+        "$(call 3611 formation_claim '{"area":"--list"}' '{"sessionId":"conv-A"}')" \
+        "$(call 3612 formation_claim '{"area":"--release"}' '{"sessionId":"conv-A"}')" \
+        "$(call 3613 formation_release '{"claim_id":"nine"}' '{"sessionId":"conv-A"}')" \
+        "$(call 3614 formation_release '{}' '{"sessionId":"conv-A"}')"
+    local i
+    for i in 3610 3611 3612 3613 3614; do
+        [ "$(is_error $i)" = "true" ] || { echo "call $i was not refused: $(text_of $i)"; return 1; }
+        [[ "$(text_of $i)" == "Nothing was done: "* ]] || { echo "call $i: $(text_of $i)"; return 1; }
+    done
+    [[ "$(text_of 3610)" == *"area is required"* ]] || { text_of 3610; return 1; }
+    [[ "$(text_of 3613)" == *"claim_id must be a positive whole number"* ]] || { text_of 3613; return 1; }
+    [[ "$(text_of 3614)" == *"claim_id is required"* ]] || { text_of 3614; return 1; }
+    [ ! -s "$REQLOG" ] || { cat "$REQLOG"; return 1; }
+}
+
+@test "36031: a claim, release or list that names no conversation is refused, never guessed, and sends nothing" {
+    export CODEX_SESSION_ID="inherited-from-somewhere"
+    printf '77\n' > "$TMPDIR/.mmry-formation-inherited-from-somewhere"
+    mcp "$(call 3615 formation_claim '{"area":"src"}')" \
+        "$(call 3616 formation_release '{"claim_id":9}')" \
+        "$(call 3617 formation_claims '{}')"
+    local i
+    for i in 3615 3616 3617; do
+        [ "$(is_error $i)" = "true" ] || { echo "call $i was not refused"; return 1; }
+        [[ "$(text_of $i)" == *"did not say which conversation"* ]] || { echo "call $i: $(text_of $i)"; return 1; }
+    done
+    [ ! -s "$REQLOG" ]
+}
+
+@test "36031: on Codex the claim handler's own pointers name the tools, never the script; Claude Code keeps its commands" {
+    local codex claude
+    codex="$(MMRY_HOST=codex bash -c 'source "$1/hooks-handlers/lib-host.sh"
+        mmry_host_formation_ref claim --list; echo
+        mmry_host_formation_ref claim "--release <id>"; echo
+        mmry_host_formation_ref claim "\"src/Billing\""; echo
+        mmry_host_formation_ref claim "\"<path>\" \"<repository>\""; echo' _ "$PLUGIN_ROOT")"
+    [ "$codex" = "the mmry_plugin formation_claims tool
+the mmry_plugin formation_release tool with claim_id
+the mmry_plugin formation_claim tool with area
+the mmry_plugin formation_claim tool with area and repository" ] || { echo "$codex"; return 1; }
+    [[ "$codex" != *"formation-claim.sh"* ]] || return 1
+    claude="$(env -u MMRY_HOST -u CODEX_HOME bash -c 'source "$1/hooks-handlers/lib-host.sh"
+        mmry_host_formation_ref claim --list; echo
+        mmry_host_formation_ref claim "--release <id>"; echo' _ "$PLUGIN_ROOT")"
+    [ "$claude" = "/mmry:formation claim --list
+/mmry:formation claim --release <id>" ] || { echo "$claude"; return 1; }
 }

@@ -127,18 +127,22 @@ _skill_claim() {
     done
 }
 
-@test "TC5: the Codex skill claims no unproven operation and states listing and claiming as not yet tested" {
+@test "TC5: the Codex skill claims no unproven operation and states listing the formations as not yet tested" {
+    # #36031: claiming an area, releasing it and listing the claimed areas are tools on Codex now
+    # (formation_claim, formation_release, formation_claims), and the skill says they work here.
+    # Listing the FORMATIONS is still a script, untested on Codex, and the skill still says so.
     local skill; skill="$(tr -d '\r' < "$SKILL" | tr '\n' ' ')"
     local low; low="$(printf '%s' "$skill" | tr 'A-Z' 'a-z')"
     [[ "$low" != *"every formation operation"* ]] || { echo "the skill claims every formation operation"; return 1; }
     [[ "$low" != *"list and claim as scripts"* ]] || { echo "the skill offers list and claim as available"; return 1; }
     [[ "$low" != *"formations work, all of them"* ]] || return 1
-    [[ "$skill" == *"Listing the formations and claiming an area have not been tested from Codex yet"* ]] \
-        || { echo "the skill does not state listing and claiming as not yet tested"; return 1; }
-    [[ "$skill" == *"never tell a customer they are proven here"* ]] || { echo "no instruction to the model"; return 1; }
-    # Where the skill shows the two scripts, it says the same thing.
-    [[ "$skill" == *"claiming an area have no tool, and neither has been tested from Codex yet"* ]] \
-        || { echo "the scripts section does not say they are untested"; return 1; }
+    [[ "$skill" == *"Listing the formations has not been tested from Codex yet: never tell a customer it is proven here"* ]] \
+        || { echo "the skill does not state listing the formations as not yet tested"; return 1; }
+    # Where the skill shows the script, it says the same thing.
+    [[ "$skill" == *"Listing the active formations has no tool, and it has not been tested from Codex yet"* ]] \
+        || { echo "the scripts section does not say listing is untested"; return 1; }
+    [[ "$skill" == *"Claiming an area, releasing it and listing the claimed areas work here as tools"* ]] \
+        || { echo "the skill does not state claiming as tools"; return 1; }
 }
 
 @test "TC5: neither plugin README claims an unproven formation operation on Codex" {
