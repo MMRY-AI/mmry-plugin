@@ -189,6 +189,10 @@ _foundation_bytes() {
     local variant="$1" k out="$TEST_TMPDIR/foundation-$1.out"
     _account "$variant"
     : > "$out"
+    # Each variant in a temp folder of its own, so no set, marker or record of an earlier variant is
+    # read in place of the one this variant's load writes.
+    local TMPDIR="$TEST_TMPDIR/v-$variant" MMRY_TMPDIR="$TEST_TMPDIR/v-$variant"
+    mkdir -p "$TMPDIR"; export TMPDIR MMRY_TMPDIR
     printf '{"session_id":"fnd-sid","hook_event_name":"SessionStart","source":"startup"}' \
         | CLAUDE_SESSION_ID="fnd-sid" bash "$PLUGIN_ROOT/hooks-handlers/session-start.sh" >/dev/null 2>&1
     for k in 1 2 3 4 5 6; do
