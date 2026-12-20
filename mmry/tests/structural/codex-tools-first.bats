@@ -26,8 +26,9 @@ load '../helpers/test-helper'
 
 # The scripts of the fourteen operations the tool server covers. A name here on a Codex surface is
 # an instruction to run the sandboxed script. #31789 added the lead's four: start, assign, report
-# and debrief. #32270 added remove (formation_remove).
-TOOL_COVERED_SCRIPTS_RE='(save-memory|search-memories|deactivate-memory|session-start|formation-(join|say|progress|roster|leave|start|assign|report|debrief|remove))\.sh'
+# and debrief. #32270 added remove (formation_remove). #36031 added claim (formation_claim,
+# formation_release and formation_claims).
+TOOL_COVERED_SCRIPTS_RE='(save-memory|search-memories|deactivate-memory|session-start|formation-(join|say|progress|roster|leave|start|assign|report|debrief|remove|claim))\.sh'
 
 # The same thing said in prose, which is how docs/codex.md said it before this round.
 TOOL_COVERED_PROSE_RE='(the save script|formation join script|run the save|the search script|the join script)'
@@ -72,8 +73,9 @@ _script_hits() {
     # #34089 added formation_progress_limit; 23 since #34680 added formation_queue_withdraw and
     # formation_queue_done; 25 since #34433 added formation_wait and formation_wait_clear.
     # 29 since both: 34465's four and 34680 and 34433's four, on one server. 31 since #32011 added
-    # formation_seat and formation_unseat.
-    [ "$(_server_tools | grep -c .)" -eq 31 ] || { echo "expected 31 server tools: $(_server_tools | tr '\n' ' ')"; return 1; }
+    # formation_seat and formation_unseat. 34 since #36031 added formation_claim, formation_release
+    # and formation_claims.
+    [ "$(_server_tools | grep -c .)" -eq 34 ] || { echo "expected 34 server tools: $(_server_tools | tr '\n' ' ')"; return 1; }
     # Any memory_* or formation_* name in backticks must be one the server offers. The connector's
     # mmry_formation_* tools are a different, warned-about thing and are excluded by the prefix,
     # and an argument such as formation_id is not a tool.
@@ -150,17 +152,18 @@ ${f#$REPO_ROOT/}: ${hits}"
 }
 
 @test "the scanner is real: it finds every tool-covered script name in a line built to contain them" {
-    # A regex that matches nothing makes every test above green. Feed it the fourteen names.
+    # A regex that matches nothing makes every test above green. Feed it the fifteen names
+    # (#36031 added formation-claim.sh).
     local f="$BATS_TEST_TMPDIR/probe.md" n
     printf '%s\n' save-memory.sh search-memories.sh \
         deactivate-memory.sh session-start.sh formation-join.sh formation-say.sh \
         formation-progress.sh formation-roster.sh formation-leave.sh \
         formation-start.sh formation-assign.sh formation-report.sh formation-debrief.sh \
-        formation-remove.sh > "$f"
+        formation-remove.sh formation-claim.sh > "$f"
     n="$(_script_hits "$f" | grep -c .)"
-    [ "$n" -eq 14 ]
+    [ "$n" -eq 15 ]
     # And it leaves alone the scripts no tool covers.
-    printf '%s\n' list-groups.sh visibility.sh formation-list.sh formation-claim.sh submit-feedback.sh mmry-setup.sh > "$f"
+    printf '%s\n' list-groups.sh visibility.sh formation-list.sh submit-feedback.sh mmry-setup.sh > "$f"
     [ -z "$(_script_hits "$f")" ]
 }
 

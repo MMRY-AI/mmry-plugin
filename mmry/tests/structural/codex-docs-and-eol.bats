@@ -553,6 +553,13 @@ _codex_tree() {
                     grep -q "\`${t}\`" "$skill" || missing="${missing} ${t}(tool)"
                 done
                 ! grep -q "formation-seat.sh" "$skill" || missing="${missing} seat(script-named)" ;;
+            # #36031: a member's areas are three tools, formation_claim, formation_release and
+            # formation_claims (one script, formation-claim.sh, serves all three).
+            claim)
+                for t in formation_claim formation_release formation_claims; do
+                    grep -q "\`${t}\`" "$skill" || missing="${missing} ${t}(tool)"
+                done
+                ! grep -q "formation-claim.sh" "$skill" || missing="${missing} claim(script-named)" ;;
             *)
                 grep -q "formation-${op}.sh" "$skill" || missing="${missing} ${op}" ;;
         esac
