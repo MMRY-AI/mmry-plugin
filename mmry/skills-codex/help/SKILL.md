@@ -29,6 +29,7 @@ There are no commands to type on Codex. Ask in plain words, and your assistant u
 
 - **Load your memories again now.** "Reload my MMRY memories." (memory_load)
 - **Find something you saved.** "What do you remember about the refund flow?" (memory_search)
+- **See a memory's full Perspectives,** its synthesis and every reflection, when your account has Perspectives switched on. "Show me the Perspectives on that memory." (memory_perspectives)
 - **Save a memory.** "Remember this: we deploy on Tuesdays." (memory_save)
 - **Correct a memory.** Tell your assistant what is right. It saves the correction in place of the wrong memory. (memory_save)
 - **Forget a memory.** "Forget the memory about the old staging server." It stops appearing when your memories load or are searched, and MMRY AI keeps it on record. (memory_retire)

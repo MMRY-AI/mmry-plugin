@@ -154,10 +154,11 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     # formation_queue_done, the twenty-second and twenty-third. #34433 adds formation_wait and
     # formation_wait_clear, the twenty-fourth and twenty-fifth. #34465 adds formation_hold,
     # formation_resume, formation_stop_agents and formation_hold_member, the twenty-ninth. #32011 adds
-    # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one.
+    # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one. #36125
+    # adds memory_perspectives, a memory's full Perspectives on request: thirty-two.
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
     [ "$(answer 2 | jq -r '.result.tools | map(.name) | sort | join(",")')" = \
-      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_retire,memory_save,memory_search" ]
+      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_perspectives,memory_retire,memory_save,memory_search" ]
     [ "$(answer 2 | jq -r '[.result.tools[] | .inputSchema.type] | unique | join(",")')" = "object" ]
 }
 

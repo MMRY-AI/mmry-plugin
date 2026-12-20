@@ -12,6 +12,7 @@ commands/formation.md
 commands/foundation-status.md
 commands/help.md
 commands/load-memories.md
+commands/perspectives.md
 commands/save.md
 commands/search.md
 commands/setup.md
@@ -77,6 +78,7 @@ hooks-handlers/list-databases.sh
 hooks-handlers/list-groups.sh
 hooks-handlers/make-private.sh
 hooks-handlers/mcp-server.sh
+hooks-handlers/memory-perspectives.sh
 hooks-handlers/mmry-client.sh
 hooks-handlers/plan-accepted-check.sh
 hooks-handlers/precompact-check.sh
@@ -203,6 +205,8 @@ tests/handlers/list-groups.bats
 tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
 tests/handlers/mcp-server.bats
+tests/handlers/perspectives-36125.bats
+tests/handlers/perspectives-codex-36125.bats
 tests/handlers/plan-accepted.bats
 tests/handlers/precompact-check.bats
 tests/handlers/qa-killers.bats

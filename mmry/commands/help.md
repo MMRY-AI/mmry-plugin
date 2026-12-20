@@ -26,6 +26,7 @@ You don't need to do anything special. MMRY AI runs quietly in the background:
 - `/mmry:help` shows this page.
 - `/mmry:save [what to remember]` saves a memory, either what you describe or the most important takeaway from the conversation.
 - `/mmry:search <keywords> [scope]` searches your memories and lists the matches.
+- `/mmry:perspectives <memory id>` shows a memory's full Perspectives, its synthesis and every reflection, when your account has Perspectives switched on.
 - `/mmry:load-memories` reloads your memories into this session, with the Foundation memories chosen for "When the assistant reloads memories".
 - `/mmry:foundation-status` reports whether your Foundation directives are reaching this assistant right now.
 - `/mmry:visibility [global | private | group ["NAME"]]` sets who can see the memories you save: your organization, only you, or one of your groups.
