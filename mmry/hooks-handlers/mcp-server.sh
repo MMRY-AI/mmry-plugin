@@ -365,7 +365,7 @@ MMRY_MCP_TOOLS='[
   {
     "name": "formation_waiting_limit",
     "title": "Read or set the waiting limit",
-    "description": "Read or set how many minutes a member's work can wait (reported Blocked, waiting on the person, or running only in its helper) before the lead is told. Any member can read it; only the lead of this Formation, from its own session, can set it. 5 to 1440 minutes; leave it unset for the default of 15.",
+    "description": "Read or set how many minutes a member'"'"'s work can wait (reported Blocked, waiting on the person, or running only in its helper) before the lead is told. Any member can read it; only the lead of this Formation, from its own session, can set it. 5 to 1440 minutes; leave it unset for the default of 15.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -993,7 +993,13 @@ _wlimit() {
 @test "WL5: the Codex tool server lists formation_waiting_limit with H2 and runs the same script; the command page and help name it" {
     local srv="${HANDLERS}/mcp-server.sh"
     grep -qF '"name": "formation_waiting_limit"' "$srv"
-    grep -qF "\"description\": \"Read or set how many minutes a member's work can wait (reported Blocked, waiting on the person, or running only in its helper) before the lead is told. Any member can read it; only the lead of this Formation, from its own session, can set it. 5 to 1440 minutes; leave it unset for the default of 15.\"" "$srv"
+    # Read through the server itself, so a quoting slip in its tool list (a bare apostrophe ends the shell
+    # string it lives in) fails here instead of passing on the file's text.
+    local listed
+    listed="$(printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+        | env MMRY_HOST=codex CODEX_HOME="$BATS_TEST_TMPDIR" MMRY_API_KEY=k MMRY_API_URL=http://fake.invalid MMRY_AUTH_METHOD=apikey bash "$srv" 2>&1 \
+        | jq -r '.result.tools[] | select(.name == "formation_waiting_limit") | .description')"
+    [ "$listed" = "Read or set how many minutes a member's work can wait (reported Blocked, waiting on the person, or running only in its helper) before the lead is told. Any member can read it; only the lead of this Formation, from its own session, can set it. 5 to 1440 minutes; leave it unset for the default of 15." ] || { echo "listed: $listed"; return 1; }
     grep -qF '["formation-waiting-limit.sh"]' "$srv"
     grep -qF '/mmry:formation waiting-limit [<minutes>|default]' "${HANDLERS}/../commands/formation.md"
     grep -qF '/mmry:formation waiting-limit [<minutes>|default]' "${HANDLERS}/../commands/help.md"

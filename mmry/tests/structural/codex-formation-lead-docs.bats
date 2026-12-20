@@ -246,5 +246,6 @@ IDLE_SENTENCES_34521="When a member reports Done, the lead is asked to give it i
     local help="$PLUGIN_ROOT/skills-codex/help/SKILL.md"
     grep -q -F -- "1 to 1440 minutes; leave it unset for the default of 5. | \`formation_idle_limit\` | optional \`minutes\` (1 to 1440); optional \`use_default\` (true for 5) |" "$SKILL"
     grep -q -F -- "1 to 1440 minutes; leave it unset for the default of 5. (formation_idle_limit)" "$help"
-    ! grep -n -E 'default of 15|15 by default|true for 15|15 minutes by default' "$SKILL" "$help" || return 1
+    # #36175: the waiting limit's default is 15 minutes (cmo-mmry H2), so its own row is not an idle default.
+    ! grep -n -E 'default of 15|15 by default|true for 15|15 minutes by default' "$SKILL" "$help" | grep -v -F 'formation_waiting_limit' || return 1
 }
