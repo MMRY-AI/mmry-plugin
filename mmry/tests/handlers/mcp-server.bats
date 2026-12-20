@@ -186,9 +186,10 @@ _codex_would_prompt() { # tool name -> "prompt" or "no-prompt", by Codex 0.160's
     [ "$(answer 2 | jq '[.result.tools[] | .annotations.openWorldHint] | any')" = "false" ]
 }
 
-@test "annotations: search, roster, status, the close-out record and the queue list are read-only; nothing that changes anything claims to be" {
+@test "annotations: search, a memory's Perspectives, roster, status, the close-out record and the queue list are read-only; nothing that changes anything claims to be" {
+    # #36125: memory_perspectives only reads (GET /api/memories/{id}/perspectives never starts work).
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-    [ "$(answer 2 | jq -r '[.result.tools[] | select(.annotations.readOnlyHint) | .name] | sort | join(",")')" = "formation_queue_list,formation_report,formation_roster,formation_status,memory_search" ]
+    [ "$(answer 2 | jq -r '[.result.tools[] | select(.annotations.readOnlyHint) | .name] | sort | join(",")')" = "formation_queue_list,formation_report,formation_roster,formation_status,memory_perspectives,memory_search" ]
 }
 
 @test "annotations: retiring a memory, closing a formation out and removing a member are the destructive tools, so Codex asks once and offers always" {
