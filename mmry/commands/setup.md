@@ -12,7 +12,7 @@ Run this command using the Bash tool:
 bash ~/.claude/mmry/setup/mmry-setup.sh
 ```
 
-This opens a browser window where the user can sign in or create an account at mmryai.com with Google, Microsoft or your email and password. Once they authorize, the script writes the config file and permissions automatically.
+Your browser opens so you can sign in or create an account at mmryai.com with Google, Microsoft or your email and password. Once they authorize, the script writes the config file and permissions automatically.
 
 If the browser does not open, the script prints a URL the user can copy and paste.
 
