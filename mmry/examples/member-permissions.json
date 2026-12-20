@@ -20,32 +20,6 @@
       "Bash(npm run test)",
       "Bash(dotnet test)",
       "Bash(pytest)"
-    ],
-    "deny": [
-      "Bash(git *push*--force*)",
-      "Bash(git *push* -f*)",
-      "Bash(git *push* +*)",
-      "Bash(git *push*--mirror*)",
-      "Bash(git *reset*--hard*)",
-      "Bash(git *--output*)",
-      "Bash(git *--no-index*)",
-      "Bash(git *--upload-pack*)",
-      "Bash(git *--exec*)",
-      "Bash(git -c *)",
-      "Bash(git * -c *)",
-      "Bash(git *submodule foreach*)",
-      "Bash(rm -rf*)",
-      "Bash(rm -fr*)",
-      "Bash(*.secrets/*)",
-      "Bash(* .env*)",
-      "Bash(*/.env*)",
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Read(./**/.env)",
-      "Read(./**/.env.*)",
-      "Read(./secrets/**)",
-      "Read(./.secrets/**)",
-      "Read(./**/.secrets/**)"
     ]
   }
 }

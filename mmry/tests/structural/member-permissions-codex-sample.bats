@@ -5,11 +5,13 @@
 # install or apply it (DD-187: a product default never widens anyone's permissions).
 #
 #   C-01  the sample exists, is headed by the sample sentence, carries the approved note on what a rule
-#         can see, explains itself with the approved C2 line, names no ticket or design decision, and every rule has a pattern and one of Codex's three decisions.
+#         can see, explains itself with the approved C2 line, names no ticket or design decision, and every rule has a pattern and the decision allow
+#         (#36157: MMRY suggests commands to allow and hands subscribers no prompt or forbidden rule).
 #   C-02  the allow rules hold only commands whose every continuation is a read (git status, git rev-parse):
 #         nothing that pushes, resets, deletes, prints a file, sets configuration or runs a program.
 #   C-03  where Codex is installed, `codex execpolicy check` decides each command in the table below as
-#         stated (allowed, asks, refused, or no decision). Skipped where Codex is not installed (CI).
+#         stated: allow for git status and git rev-parse, no decision for everything else. Skipped where
+#         Codex is not installed (CI).
 #   C-04  the sample is never applied: nothing the plugin runs or tells an assistant names it.
 
 HEADER="# Sample only. MMRY AI never applies this file. Copy the rules you want into your own Codex rules file, review each one, and leave commands that delete files, force-push or read secrets out of the allow rules."
@@ -34,7 +36,7 @@ setup() {
     fi
 }
 
-@test "C-01 34651 R4 Codex: the sample exists, is headed by the sample sentence, and every rule has a pattern and a decision" {
+@test "C-01 34651 R4, 36157 R2 Codex: the sample exists, is headed by the sample sentence, and every rule has a pattern and the decision allow" {
     [ -f "$SAMPLE" ] || { echo "no Codex sample at $SAMPLE"; return 1; }
     [ "$(head -1 "$SAMPLE" | tr -d '\r')" = "$HEADER" ] || { echo "the first line is not the sample sentence: $(head -1 "$SAMPLE")"; return 1; }
     [ "$(sed -n 2p "$SAMPLE" | tr -d '\r')" = "$NOTE" ] || { echo "line 2 is not the approved note: $(sed -n 2p "$SAMPLE")"; return 1; }
@@ -48,6 +50,12 @@ setup() {
     # No other decision word, and no em or en dash, curly quote or tab anywhere in the file.
     bad="$(grep -n 'decision = ' "$SAMPLE" | grep -Ev 'decision = "(allow|prompt|forbidden)",$' || true)"
     [ -z "$bad" ] || { echo "$bad"; return 1; }
+    # #36157: every rule allows. MMRY never hands a subscriber a rule that refuses a command or makes it
+    # ask, so no rule decides prompt or forbidden.
+    bad="$(grep -n 'decision = ' "$SAMPLE" | grep -v 'decision = "allow",$' || true)"
+    [ -z "$bad" ] || { echo "a rule that does not allow:"; echo "$bad"; return 1; }
+    [ "$(grep -c 'decision = "allow",$' "$SAMPLE")" = "$rules" ] || { echo "rules $rules, allow decisions $(grep -c 'decision = "allow",$' "$SAMPLE")"; return 1; }
+    ! grep -nE 'prompt|forbidden' "$SAMPLE" || { echo "the sample still names a prompt or forbidden decision"; return 1; }
     ! LC_ALL=C grep -nP '\xe2\x80[\x93\x94\x98\x99\x9c\x9d]|\t' "$SAMPLE" || { echo "a dash, curly quote or tab is in the sample"; return 1; }
 }
 
@@ -66,33 +74,33 @@ _table() {
 allow	git status
 allow	git status --short
 allow	git rev-parse HEAD
-prompt	git log
-prompt	git log --output=out.txt
-prompt	git diff --no-index a.txt b.txt
-prompt	git show HEAD
-prompt	git fetch --upload-pack=prog origin
-prompt	git push
-prompt	git push origin feature --force
-prompt	git -C some/dir push --force
-prompt	git -C some/dir status
-prompt	git --no-pager log
-prompt	cat .secrets/key.json
-forbidden	git push --force
-forbidden	git push -f
-forbidden	git push --force-with-lease
-forbidden	git push origin --force
-forbidden	git push -u origin --force
-forbidden	git push origin main --force
-forbidden	git push origin +main
-forbidden	git push --mirror
-forbidden	git reset --hard
-forbidden	git reset HEAD~1 --hard
-forbidden	git -c core.fsmonitor=prog status
-forbidden	git --no-pager -c core.pager=prog log
-forbidden	git submodule foreach echo
-forbidden	rm -rf build
-forbidden	rm -r -f build
-forbidden	rm -f -r build
+none	git log
+none	git log --output=out.txt
+none	git diff --no-index a.txt b.txt
+none	git show HEAD
+none	git fetch --upload-pack=prog origin
+none	git push
+none	git push origin feature --force
+none	git -C some/dir push --force
+none	git -C some/dir status
+none	git --no-pager log
+none	cat .secrets/key.json
+none	git push --force
+none	git push -f
+none	git push --force-with-lease
+none	git push origin --force
+none	git push -u origin --force
+none	git push origin main --force
+none	git push origin +main
+none	git push --mirror
+none	git reset --hard
+none	git reset HEAD~1 --hard
+none	git -c core.fsmonitor=prog status
+none	git --no-pager -c core.pager=prog log
+none	git submodule foreach echo
+none	rm -rf build
+none	rm -r -f build
+none	rm -f -r build
 none	ls
 none	npm test
 none	pytest

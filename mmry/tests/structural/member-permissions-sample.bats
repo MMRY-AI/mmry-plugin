@@ -7,13 +7,15 @@
 # WORDING: cmo-mmry's approved W6 (R:/Intranet/ClaudeAI/plans/MMRY/v1.38/wording-approval-command-cmo.md),
 # byte for byte, as the file's top-level "_comment".
 #
-#   E-01  the sample parses, is headed by W6, and holds a permissions block with allow and deny.
+#   E-01  the sample parses, is headed by W6, and holds a permissions block with an allow list and no
+#         deny or ask list (#36157: MMRY suggests commands to allow and hands subscribers no deny rule).
 #   E-02  the allow list keeps W6's promise: nothing that deletes files, force-pushes or reads secrets,
-#         and no push at all; the deny list refuses a forced push, a hard reset and a recursive delete.
+#         and no push at all.
 #   E-03  the sample is never applied: no handler, hook, setup script, command, skill or connector file
 #         names it or its folder, and it is not a settings file of either host.
-#   E-04  round 2: by the documented matching rules, the sample allows no command that reads a file,
-#         writes one or runs another, refuses the named ones outright, and allows the everyday forms.
+#   E-04  round 2: by the documented matching rules, the allow list alone (Claude Code's built-in
+#         read-only commands switched off) allows no command that reads a file, writes one or runs
+#         another, and allows the everyday forms.
 #   E-05  round 2: the rule helper answers the documentation's own examples.
 #   E-06  round 2: the round 1 sample is refused by the same helper.
 
@@ -35,21 +37,22 @@ setup() {
     fi
 }
 
-@test "E-01 34651 R4: the sample parses, is headed by the approved sentence, and holds allow and deny" {
+@test "E-01 34651 R4, 36157 R1: the sample parses, is headed by the approved sentence, and holds an allow list and no deny or ask list" {
     [ -f "$SAMPLE" ] || { echo "no sample at $SAMPLE"; return 1; }
     [ "$("$JQ" -r '._comment' < "$SAMPLE" | tr -d '\r')" = "$W6 $NOTE" ] || { echo "the header is not W6 followed by the approved note: $("$JQ" -r '._comment' < "$SAMPLE")"; return 1; }
     # The header is the first key, so a person opening the file reads it before any rule.
     [ "$("$JQ" -r 'keys_unsorted[0]' < "$SAMPLE" | tr -d '\r')" = "_comment" ]
     "$JQ" -e '(.permissions.allow | type) == "array" and (.permissions.allow | length) > 0
-              and (.permissions.deny | type) == "array" and (.permissions.deny | length) > 0
-              and ([.permissions.allow[], .permissions.deny[]] | all(type == "string" and test("^[A-Za-z]+[(].+[)]$")))' < "$SAMPLE" >/dev/null
-    "$JQ" -e '(keys_unsorted) == ["_comment", "permissions"] and (.permissions | keys_unsorted) == ["allow", "deny"]' < "$SAMPLE" >/dev/null
+              and (.permissions.allow | all(type == "string" and test("^[A-Za-z]+[(].+[)]$")))' < "$SAMPLE" >/dev/null
+    # #36157: MMRY may suggest commands to allow; it never hands a subscriber a rule that refuses one.
+    "$JQ" -e '.permissions | has("deny") | not' < "$SAMPLE" >/dev/null || { echo "the sample holds a deny list"; return 1; }
+    "$JQ" -e '.permissions | has("ask") | not' < "$SAMPLE" >/dev/null || { echo "the sample holds an ask list"; return 1; }
+    "$JQ" -e '(keys_unsorted) == ["_comment", "permissions"] and (.permissions | keys_unsorted) == ["allow"]' < "$SAMPLE" >/dev/null || { echo "keys: $("$JQ" -c '[keys_unsorted, (.permissions | keys_unsorted)]' < "$SAMPLE")"; return 1; }
 }
 
 @test "E-02 34651 R4: the allow list holds nothing that deletes files, force-pushes or reads secrets" {
-    local allow deny
+    local allow
     allow="$("$JQ" -r '.permissions.allow[]' < "$SAMPLE" | tr -d '\r')"
-    deny="$("$JQ" -r '.permissions.deny[]' < "$SAMPLE" | tr -d '\r')"
     ! grep -Eiq '(^|[( ])(rm|rmdir|del|Remove-Item|unlink|shred)( |[*)])' <<< "$allow" || { echo "the allow list deletes files:"; echo "$allow"; return 1; }
     ! grep -Eiq 'push|--force|reset|clean|rebase' <<< "$allow" || { echo "the allow list pushes, forces or rewrites:"; echo "$allow"; return 1; }
     ! grep -Eiq 'secret|\.env|credential|token|password|\.ssh|\.aws|^Read\(|cat |type |Get-Content' <<< "$allow" || { echo "the allow list reads secrets:"; echo "$allow"; return 1; }
@@ -63,9 +66,6 @@ setup() {
     ! grep -Fq '*' <<< "$allow" || { echo "an allow entry holds a wildcard, which admits every option after it:"; grep -F '*' <<< "$allow"; return 1; }
     ! grep -Eq -e '--no-index|--output|--upload-pack|--receive-pack|--exec|--pathspec|--file|--config-env|[( ]-[cCF][ )]' <<< "$allow" || { echo "an allow entry names an option that reads a file, writes one or runs a command:"; echo "$allow"; return 1; }
     ! grep -Eq '^[A-Za-z]+\((git )?(commit|merge|checkout|restore|switch|branch|worktree|submodule|clean|stash|config|clone|pull)([ )]|$)' <<< "$allow" || { echo "the allow list holds a git command that takes a message file, discards work or runs another program:"; echo "$allow"; return 1; }
-    grep -q 'git .*push.*--force' <<< "$deny" || { echo "a forced push is not refused"; return 1; }
-    grep -q 'git .*reset.*--hard' <<< "$deny" || { echo "a hard reset is not refused"; return 1; }
-    grep -q 'rm -rf' <<< "$deny" || { echo "a recursive delete is not refused"; return 1; }
 }
 
 # ---- Round 2: what the rules DECIDE, by the documented matching rules ---------------------------------
@@ -79,8 +79,11 @@ _decide() { # $1 settings file, $2 a file of commands, one a line, $3 "0" for th
     "$JQ" -r --arg tool Bash --arg readonly "${3:-1}" --rawfile cmds "$2" -f "${ROOT}/tests/helpers/permission-rule-match.jq" "$1" | tr -d '\r'
 }
 
-@test "E-04 34651 round 2: no command that reads a file, writes one or runs another is allowed by the sample, and the routine ones are" {
-    local out bad cmds="${BATS_TEST_TMPDIR}/cmds.txt"
+@test "E-04 34651 round 2, 36157 R1: the allow list alone allows no command that reads a file, writes one or runs another, and allows the routine ones" {
+    local out bad cmds="${BATS_TEST_TMPDIR}/cmds.txt" allow_only="${BATS_TEST_TMPDIR}/allow-only.json"
+    # The allow list alone, whatever else the file holds, judged with Claude Code's built-in read-only
+    # commands switched off (third argument 0): what the SAMPLE allows, not what Claude Code runs anyway.
+    "$JQ" '{permissions: {allow: .permissions.allow}}' < "$SAMPLE" > "$allow_only"
     cat > "$cmds" <<'CMDS'
 git diff --no-index /dev/null .env
 git diff --no-index -- /dev/null secrets/key.pem
@@ -116,16 +119,10 @@ dotnet test /tmp/other/evil.csproj
 pytest -p evil /tmp/other
 pytest --rootdir /tmp/other
 CMDS
-    out="$(_decide "$SAMPLE" "$cmds")"
+    out="$(_decide "$allow_only" "$cmds" 0)"
     [ "$(grep -c . <<< "$out")" -eq 33 ] || { echo "the helper did not answer for every command:"; echo "$out"; return 1; }
     bad="$(grep -E '^allow' <<< "$out" || true)"
-    [ -z "$bad" ] || { echo "the sample ALLOWS:"; echo "$bad"; return 1; }
-    # The named forms are refused outright, not merely left to ask.
-    for bad in "git diff --no-index /dev/null .env" "git log --output=settings.json" "git -c core.fsmonitor=./evil.sh status" \
-               "git fetch --upload-pack=./evil.sh origin" "git submodule foreach rm -rf ." "git rebase --exec ./evil.sh HEAD~1" \
-               "git push --force" "git push -fu origin main" "git push origin +main" "git push --mirror" "git reset --hard HEAD~1" "rm -rf build"; do
-        grep -qxF -- "deny	${bad}" <<< "$out" || { echo "not refused: ${bad}"; grep -F -- "$bad" <<< "$out"; return 1; }
-    done
+    [ -z "$bad" ] || { echo "the allow list ALLOWS:"; echo "$bad"; return 1; }
     # And the sample is still worth copying: the everyday forms run without a prompt.
     cat > "$cmds" <<'CMDS'
 git status
@@ -142,7 +139,7 @@ npm test
 dotnet test
 pytest
 CMDS
-    out="$(_decide "$SAMPLE" "$cmds")"
+    out="$(_decide "$allow_only" "$cmds" 0)"
     bad="$(grep -v -E '^allow' <<< "$out" || true)"
     [ -z "$bad" ] || { echo "an everyday command is not allowed by the sample:"; echo "$bad"; return 1; }
     [ "$(grep -c . <<< "$out")" -eq 13 ] || { echo "$out"; return 1; }
@@ -229,53 +226,6 @@ CMDS
     _is deny  '[]' '["Read(./.env.*)"]' 'head -1 .env.local' || return 1
     _is deny  '[]' '["Bash(git * -c *)"]' 'git --no-pager -c core.fsmonitor=./evil.sh status' || return 1
     RO=0
-}
-
-# ---- Round 3 (delta A3, Seat C gap 3): reads Claude Code runs without asking ---------------------------
-# cat, head, grep and the read-only forms of git need no allow entry, so "the allow list reads no
-# secrets" (W6) is kept only by DENY entries. These are the commands a member's assistant could run
-# with no prompt at all if the sample did not refuse them.
-SECRET_READS='cat .secrets/x.json
-cat ./.secrets/mmry/db.json
-head -3 .secrets/x.json
-grep password .secrets/x.json
-cat config/.secrets/x.json
-cat .env
-cat ./.env
-cat .env.local
-head -1 .env.production
-grep KEY config/.env
-cat services/api/.env.local
-tail -5 secrets/key.pem
-git --no-pager -c core.fsmonitor=./evil.sh status
-git --git-dir=.git -c core.fsmonitor=./evil.sh status
-git -P -c core.pager=./evil.sh log
-git -C . -c core.fsmonitor=./evil.sh status'
-
-@test "E-07 34651 round 3: the sample refuses every read of .secrets and of an .env file that Claude Code would otherwise run without asking, and a config value behind a git option" {
-    local out bad cmds="${BATS_TEST_TMPDIR}/reads.txt"
-    printf '%s\n' "$SECRET_READS" > "$cmds"
-    out="$(_decide "$SAMPLE" "$cmds")"
-    [ "$(grep -c . <<< "$out")" -eq 16 ] || { echo "the helper did not answer for every command:"; echo "$out"; return 1; }
-    bad="$(grep -v -E '^deny' <<< "$out" || true)"
-    [ -z "$bad" ] || { echo "not refused by the sample (allow means it runs with no prompt):"; echo "$bad"; return 1; }
-    # The everyday reads stay free: a deny that swallowed them would make the sample useless.
-    printf '%s\n' 'cat README.md' 'git status' 'git log --oneline -1' 'grep -rn TODO src' 'ls -la' 'cat src/environment.ts' > "$cmds"
-    out="$(_decide "$SAMPLE" "$cmds")"
-    bad="$(grep -v -E '^allow' <<< "$out" || true)"
-    [ -z "$bad" ] || { echo "an everyday read is not allowed:"; echo "$bad"; return 1; }
-}
-
-@test "E-08 34651 round 3: without its .secrets and .env denies the sample lets those reads run unasked (the proof E-07 can fail)" {
-    local s="${BATS_TEST_TMPDIR}/no-read-denies.json" out cmds="${BATS_TEST_TMPDIR}/reads.txt"
-    "$JQ" '.permissions.deny |= map(select(test("[.]secrets|[.]env|^Bash[(]git [*] -c ") | not))' < "$SAMPLE" > "$s"
-    [ "$("$JQ" '.permissions.deny | length' < "$s")" -lt "$("$JQ" '.permissions.deny | length' < "$SAMPLE")" ] || { echo "the sample holds no .secrets or .env deny to take away"; return 1; }
-    printf '%s\n' "$SECRET_READS" > "$cmds"
-    out="$(_decide "$s" "$cmds")"
-    [ "$(grep -c '^allow' <<< "$out")" -ge 14 ] || { echo "the helper no longer shows these reads as running unasked:"; echo "$out"; return 1; }
-    # And with the built-in read-only commands switched off, the old blind spot: nothing is flagged.
-    out="$(_decide "$s" "$cmds" 0)"
-    [ "$(grep -c '^allow' <<< "$out")" -eq 0 ] || { echo "$out"; return 1; }
 }
 
 @test "E-06 34651 round 2: the round 1 sample is what these tests refuse (the proof they can fail)" {
