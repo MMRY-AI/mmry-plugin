@@ -260,7 +260,7 @@ memory.
   is still restricted to whoever saved the memory.
 - **Formations work, for the operations tested on Codex.** Start a formation and share its id,
   join one by its id, message the formation or one member, see the roster, assign work to a member,
-  report progress, read the close-out record, close the formation out with a debrief, claim an area of the work, see who holds each area, release your claim, and leave.
+  report progress, read the close-out record, close the formation out with a debrief, claim an area of the work, see who holds each area, release your claim, and leave. When an area you add overlaps another member's area, MMRY AI alerts you both privately, and you can both keep working.
   Messages reach you as you work, on the next thing that happens in the session, which is why we
   recommend a Claude Code session lead (see
   [3. A message will not wake an idle session](#3-a-message-will-not-wake-an-idle-session)).
