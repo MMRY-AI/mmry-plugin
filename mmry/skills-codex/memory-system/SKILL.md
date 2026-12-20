@@ -144,13 +144,16 @@ indented `Perspectives: ...` line under its content in search results, and the m
 `Perspectives: ...`, in the memories loaded at session start or by `memory_load`. Show it beside
 the memory it belongs to, labelled Perspectives, after the memory's own words, and never present it
 as part of the memory. A memory without that line has no current synthesis: use the memory alone,
-and do not wait for or ask for one. Foundation memories never carry it.
+and do not wait for or ask for one. A recalled Foundation memory never carries it, but its
+Perspectives can still be shown on request.
 
 When the customer asks for the reasoning or details behind a Perspectives line, or for a memory's
 reflections, call `memory_perspectives` with the memory's `id` from `memory_search`. It prints the
 synthesis and each reflection under its position and mindset, and only reads. When none are ready
 it says "No Perspectives are ready for this memory yet."; for a memory the customer cannot read it
-says "There is no memory with that id that you can read." Relay either sentence as it is.
+says "No Perspectives can be shown: no memory with that id is available to you. It may never
+have existed, may have been forgotten, or may not be one you can see. Name the memory by what it
+says, and your assistant can find its id." Relay either answer as it is.
 
 ## Reloading memories mid-session
 

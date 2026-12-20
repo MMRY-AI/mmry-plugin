@@ -222,7 +222,7 @@ _foundation_bytes() {
 
 DETAILS_READY=$'Perspectives: One possibility is to plan ahead.\n\nReflections:\nTeacher | Hope\n  First reflection.\n---\nCoach | Doubt\n  Second reflection.\n---'
 NOT_READY="No Perspectives are ready for this memory yet."
-REFUSAL="There is no memory with that id that you can read."
+REFUSAL="No Perspectives can be shown: no memory with that id is available to you. It may never have existed, may have been forgotten, or may not be one you can see. Name the memory by what it says, and your assistant can find its id."
 
 @test "36125 details: prints the synthesis and every reflection with its position and mindset" {
     run bash "$DETAILS" 12

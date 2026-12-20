@@ -12,7 +12,7 @@ load '../helpers/mock-config'
 load '../helpers/foundation-set'
 
 SYN="One possibility is to plan ahead."
-REFUSAL="There is no memory with that id that you can read."
+REFUSAL="No Perspectives can be shown: no memory with that id is available to you. It may never have existed, may have been forgotten, or may not be one you can see. Name the memory by what it says, and your assistant can find its id."
 
 setup() {
     setup_mock_curl

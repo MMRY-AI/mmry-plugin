@@ -458,7 +458,7 @@ the correction is recalled from then on.
 
 ## Perspectives
 
-When the account has Perspectives switched on, a recalled memory can carry a short synthesis. In the memories loaded at session start or by `/mmry:load-memories` it is the memory's last line, `Perspectives: ...`; in search results it is an indented `Perspectives: ...` line under the memory's content. Show it beside the memory it belongs to, labelled Perspectives, after the memory's own words, and never present it as part of the memory. A memory without that line has no current synthesis: use the memory alone, and do not wait for or ask for one. Foundation memories never carry it.
+When the account has Perspectives switched on, a recalled memory can carry a short synthesis. In the memories loaded at session start or by `/mmry:load-memories` it is the memory's last line, `Perspectives: ...`; in search results it is an indented `Perspectives: ...` line under the memory's content. Show it beside the memory it belongs to, labelled Perspectives, after the memory's own words, and never present it as part of the memory. A memory without that line has no current synthesis: use the memory alone, and do not wait for or ask for one. A recalled Foundation memory never carries it, but its Perspectives can still be shown on request.
 
 When the user asks for the reasoning or details behind a Perspectives line, or for a memory's reflections, use the `/mmry:perspectives <memory id>` command, or run the script yourself with the id (from `search-memories.sh --ids`):
 
@@ -466,7 +466,7 @@ When the user asks for the reasoning or details behind a Perspectives line, or f
 bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/memory-perspectives.sh" 71478
 ```
 
-It prints the synthesis and each reflection under its position and mindset. It only reads. When none are ready it prints "No Perspectives are ready for this memory yet."; for a memory the user cannot read it prints "There is no memory with that id that you can read." Relay either sentence as it is.
+It prints the synthesis and each reflection under its position and mindset. It only reads. When none are ready it prints "No Perspectives are ready for this memory yet."; for a memory the user cannot read it prints "No Perspectives can be shown: no memory with that id is available to you. It may never have existed, may have been forgotten, or may not be one you can see. Name the memory by what it says, and your assistant can find its id." Relay either answer as it is.
 
 ## Search
 

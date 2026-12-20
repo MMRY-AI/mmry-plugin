@@ -20,9 +20,9 @@ PLUGIN_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT"
 source "${PLUGIN_ROOT}/hooks-handlers/mmry-client.sh"
 
-# Customer-facing sentences (#36125), cleared by cmo-mmry: plans/MMRY/v1.43/36125/wording-36125-dev.md.
+# Customer-facing sentences (#36125), cleared by cmo-mmry: plans/MMRY/v1.43/cmo/clear-36125-plugin-r1.md.
 PERSPECTIVES_NOT_READY="No Perspectives are ready for this memory yet."
-PERSPECTIVES_NOT_FOUND="There is no memory with that id that you can read."
+PERSPECTIVES_NOT_FOUND="No Perspectives can be shown: no memory with that id is available to you. It may never have existed, may have been forgotten, or may not be one you can see. Name the memory by what it says, and your assistant can find its id."
 PERSPECTIVES_BAD_ID="Give the memory id, a positive whole number, to see its Perspectives."
 
 ID="${1:-}"
