@@ -201,6 +201,17 @@ MMRY_MCP_TOOLS='[
     "annotations": {"title": "Reload memories", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
+    "name": "memory_perspectives",
+    "title": "Show a memory'"'"'s Perspectives",
+    "description": "Show a memory'"'"'s full Perspectives: its synthesis and every reflection, each under the position and mindset it was written from. Use it when the person asks for the details behind a Perspectives line, or for a memory'"'"'s reflections. Take the id from memory_search. It only reads; nothing is generated.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"id": {"type": "integer", "description": "The memory id, from memory_search."}},
+      "required": ["id"]
+    },
+    "annotations": {"title": "Show a memory'"'"'s Perspectives", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
     "name": "formation_join",
     "title": "Join a Formation",
     "description": "Join this conversation to a Formation by its id. Messages from the other members then arrive on their own as you work. Use this tool, not the mmry_formation_* connector tools, to join: when MMRY AI recognizes that a conversation has this plugin, it refuses the connector join and nothing is joined. Joining prints the standing rules; follow them while in the Formation. The other members see this conversation by its Codex thread name unless name is given.",
@@ -523,7 +534,7 @@ MMRY_MCP_TOOLS='[
   }
 ]'
 
-MMRY_MCP_INSTRUCTIONS="MMRY AI is this customer's persistent memory. These tools reach it directly and need no Internet access approval, so use them instead of running MMRY's bash scripts whenever a tool here does the job: saving, searching, correcting, retiring and reloading memories, and starting, joining, messaging, assigning work in, reporting progress in, reading the roster, the status and the close-out record of, closing out (debrief), removing a member from and leaving a Formation, and seating your Team in a Coordination Formation or giving that seat up. A Formation tool acts on this conversation's own Team unless the person names the Coordination Formation; then set coordination to true. For anything without a tool here, follow the memory-system skill."
+MMRY_MCP_INSTRUCTIONS="MMRY AI is this customer's persistent memory. These tools reach it directly and need no Internet access approval, so use them instead of running MMRY's bash scripts whenever a tool here does the job: saving, searching, correcting, retiring and reloading memories and reading a memory's Perspectives, and starting, joining, messaging, assigning work in, reporting progress in, reading the roster, the status and the close-out record of, closing out (debrief), removing a member from and leaving a Formation, and seating your Team in a Coordination Formation or giving that seat up. A Formation tool acts on this conversation's own Team unless the person names the Coordination Formation; then set coordination to true. For anything without a tool here, follow the memory-system skill."
 
 # ---------------------------------------------------------------------------------------------
 # ONE TOOL CALL.
@@ -587,6 +598,8 @@ def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) i
       ["search-memories.sh", "--ids", (str("query") | need("query"))] + (if (str("scope") // "") != "" then [str("scope")] else [] end)
    elif $n == "memory_retire" then ["deactivate-memory.sh", (int("id") | need("id"))]
    elif $n == "memory_load" then ["session-start.sh", "--reload"]
+   # #36125: a memory'"'"'s full Perspectives, read by the same script /mmry:perspectives runs.
+   elif $n == "memory_perspectives" then ["memory-perspectives.sh", (int("id") | need("id"))]
    elif $n == "formation_join" then ["formation-join.sh", (int("formation_id") | need("formation_id"))]
       + (if (str("name") // "") != "" then ["--name", str("name")] else [] end)
    elif $n == "formation_say" then
