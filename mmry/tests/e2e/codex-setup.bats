@@ -257,6 +257,61 @@ EOF
 }
 
 # ---------------------------------------------------------------------------------------------
+# COMPANY SIGN-IN ON THE PASSWORD PATH (#36147).
+#
+# The login route refuses a password for some accounts with HTTP 401 and the code
+# company_sign_in_required. Setup then prints one sentence and writes nothing, on Codex as on
+# Claude Code. The code decides it: a 401 without the code is still a wrong email or password.
+
+COMPANY_SIGN_IN_LINE="Run setup again without --email and --password. In your browser, log in with your company's Google or Microsoft account."
+
+# Make the mocked login route answer HTTP $1 with body $2 (the files helpers/mock-curl.sh reads).
+_mock_login() {
+    echo "$1" > "$TEST_TMPDIR/mock-override-login-code"
+    echo "$2" > "$TEST_TMPDIR/mock-override-login-body"
+}
+
+@test "#36147 codex: a login refused for company sign-in prints the browser sentence exactly and writes nothing" {
+    local script
+    script="$(_stage "$HOME/.codex/mmry")"
+    _mock_login 401 "{\"error\":\"Use your company's Google or Microsoft account to log in.\",\"code\":\"company_sign_in_required\"}"
+
+    run env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE HOME="$HOME" \
+        MMRY_NO_BROWSER=1 MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH" \
+        bash "$script" --host codex --email "user@testcorp.com" --password "SecurePass1!" \
+        --api-url "http://localhost:5291"
+
+    [ "$status" -ne 0 ]
+    # The sentence is a whole line of the output, with nothing before or after it.
+    printf '%s\n' "$output" | grep -Fxq -- "$COMPANY_SIGN_IN_LINE"
+    [[ "$output" != *"Invalid email or password"* ]]
+    [[ "$output" != *"Login failed"* ]]
+    [ ! -e "$HOME/.codex/mmry-config.json" ]
+    [ ! -e "$HOME/.claude/mmry-config.json" ]
+    [ ! -e "$HOME/.claude/settings.json" ]
+    # The login was asked, and nothing after it: no key request, no browser authorization.
+    grep -q 'POST.*auth/login' "$TEST_TMPDIR/curl-log.txt"
+    if grep -q -e 'auth/apikey' -e 'auth/device' "$TEST_TMPDIR/curl-log.txt"; then return 1; fi
+}
+
+@test "#36147 codex: a 401 without the code still prints the wrong-password message and writes nothing" {
+    local script
+    script="$(_stage "$HOME/.codex/mmry")"
+    _mock_login 401 '{"error":"Invalid email or password."}'
+
+    run env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE HOME="$HOME" \
+        MMRY_NO_BROWSER=1 MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH" \
+        bash "$script" --host codex --email "wrong@testcorp.com" --password "WrongPass1!" \
+        --api-url "http://localhost:5291"
+
+    [ "$status" -eq 1 ]
+    printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
+    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
+    [ ! -e "$HOME/.codex/mmry-config.json" ]
+    [ ! -e "$HOME/.claude/mmry-config.json" ]
+}
+
+# ---------------------------------------------------------------------------------------------
 # THE CREDENTIAL FILE IS NOT WORLD-READABLE (#31245 QA round 4).
 #
 # mmry-config.json holds a long-lived API key that can read and write every memory on the
