@@ -297,6 +297,94 @@ _mock_endpoint() {
     [[ "$output" == *"Invalid email or password"* ]]
 }
 
+# ── Company sign-in (#36147) ──
+# The login route refuses a password for some accounts with HTTP 401 and the code
+# company_sign_in_required. Setup then prints one sentence, the same on every run, and writes
+# nothing. The code decides it: a 401 without the code is still a wrong email or password.
+COMPANY_SIGN_IN_LINE="Run setup again without --email and --password. In your browser, log in with your company's Google or Microsoft account."
+COMPANY_SIGN_IN_HELP="For company sign-in, omit --email and --password and log in through your browser."
+COMPANY_SIGN_IN_BODY="{\"error\":\"Use your company's Google or Microsoft account to log in.\",\"code\":\"company_sign_in_required\"}"
+
+@test "#36147 join: a login refused for company sign-in prints the browser sentence exactly and exits non-zero" {
+    _mock_endpoint "login" "401" "$COMPANY_SIGN_IN_BODY"
+    run bash "$SETUP_SCRIPT" \
+        --join \
+        --email "user@testcorp.com" \
+        --password "SecurePass1!" \
+        --api-url "http://localhost:5291"
+    [[ "$status" -ne 0 ]]
+    # The sentence is a whole line of the output, with nothing before or after it.
+    printf '%s\n' "$output" | grep -Fxq -- "$COMPANY_SIGN_IN_LINE"
+    [[ "$output" != *"Invalid email or password"* ]]
+    [[ "$output" != *"Login failed"* ]]
+    [[ "$output" != *"Logged in successfully"* ]]
+}
+
+@test "#36147 join: a login refused for company sign-in writes no config, key or settings file" {
+    _mock_endpoint "login" "401" "$COMPANY_SIGN_IN_BODY"
+    run bash "$SETUP_SCRIPT" \
+        --join \
+        --email "user@testcorp.com" \
+        --password "SecurePass1!" \
+        --api-url "http://localhost:5291"
+    [[ "$status" -ne 0 ]]
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]]
+    [[ ! -e "$HOME/.claude/settings.json" ]]
+    [[ ! -e "$HOME/.codex/mmry-config.json" ]]
+    # The login was asked once, and nothing after it: no key request, no browser authorization.
+    grep -q 'POST.*auth/login' "$TEST_TMPDIR/curl-log.txt"
+    if grep -q -e 'auth/apikey' -e 'auth/device' "$TEST_TMPDIR/curl-log.txt"; then return 1; fi
+}
+
+@test "#36147 join: a 401 without the code still prints the wrong-password message, whatever its sentence says" {
+    # The company sentence with no code: the code decides, never the English text.
+    _mock_endpoint "login" "401" "{\"error\":\"Use your company's Google or Microsoft account to log in.\"}"
+    run bash "$SETUP_SCRIPT" \
+        --join \
+        --email "wrong@testcorp.com" \
+        --password "WrongPass1!" \
+        --api-url "http://localhost:5291"
+    [[ "$status" -eq 1 ]]
+    printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
+    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]]
+}
+
+@test "#36147 join: a 401 carrying another code still prints the wrong-password message" {
+    _mock_endpoint "login" "401" '{"error":"Invalid credentials","code":"invalid_credentials"}'
+    run bash "$SETUP_SCRIPT" \
+        --join \
+        --email "wrong@testcorp.com" \
+        --password "WrongPass1!" \
+        --api-url "http://localhost:5291"
+    [[ "$status" -eq 1 ]]
+    printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
+    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
+}
+
+@test "#36147 join: a 401 whose body is not JSON still prints the wrong-password message" {
+    # Reading the code must never be what stops the script: an empty or HTML answer has no code.
+    _mock_endpoint "login" "401" '<html>Unauthorized</html>'
+    run bash "$SETUP_SCRIPT" \
+        --join \
+        --email "wrong@testcorp.com" \
+        --password "WrongPass1!" \
+        --api-url "http://localhost:5291"
+    [[ "$status" -eq 1 ]]
+    printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
+    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
+}
+
+@test "#36147 setup: --help says how to set up with company sign-in, beside the password options" {
+    run bash "$SETUP_SCRIPT" --help
+    [[ "$status" -eq 0 ]]
+    [[ "$output" == *"$COMPANY_SIGN_IN_HELP"* ]]
+    # Beside the options it is about: the line straight after the --email and --password usage line.
+    local after
+    after="$(printf '%s\n' "$output" | grep -A1 -F -- '--email EMAIL --password PASS' | tail -1)"
+    [[ "$after" == *"$COMPANY_SIGN_IN_HELP" ]]
+}
+
 @test "join: credential fallback fails on server error (500)" {
     _mock_endpoint "login" "500" '{"error":"Internal server error"}'
     run bash "$SETUP_SCRIPT" \
