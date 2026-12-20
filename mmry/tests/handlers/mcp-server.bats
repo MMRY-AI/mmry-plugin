@@ -66,6 +66,8 @@ case "$method $url" in
     "PUT "*/api/formations/*/progress-limit) resp='{"message":"This Formation'"'"'s progress limit is now 30 minutes."}'
         # #34089: a server that answers with no message and no number.
         [[ -n "${FAKE_PROGRESS_LIMIT_BODY+set}" ]] && resp="$FAKE_PROGRESS_LIMIT_BODY" ;;
+    # #36175: the waiting limit, answered as the API does.
+    "PUT "*/api/formations/*/waiting-limit) resp='{"message":"This Formation'"'"'s waiting limit is now 30 minutes."}' ;;
     "PUT "*/api/formations/*/members/*) resp='{"id":6,"role":"Wingman","assignment":"write the tests"}' ;;
     "GET "*/api/formations/*/close-out|"GET "*/api/formations/*/close-out"?sessionId="*) resp='{"record":"CLOSE-OUT RECORD: member 6 Wingman, write the tests, Done"}' ;;
     "POST "*/api/formations/*/debrief) resp='{"closeOut":{"record":"CLOSE-OUT RECORD: member 6 Wingman, write the tests, Done"}}' ;;
