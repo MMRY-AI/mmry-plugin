@@ -260,12 +260,12 @@ memory.
   is still restricted to whoever saved the memory.
 - **Formations work, for the operations tested on Codex.** Start a formation and share its id,
   join one by its id, message the formation or one member, see the roster, assign work to a member,
-  report progress, read the close-out record, close the formation out with a debrief, and leave.
+  report progress, read the close-out record, close the formation out with a debrief, claim an area of the work, see who holds each area, release your claim, and leave.
   Messages reach you as you work, on the next thing that happens in the session, which is why we
   recommend a Claude Code session lead (see
   [3. A message will not wake an idle session](#3-a-message-will-not-wake-an-idle-session)).
-  Listing the formations on your account and claiming an area of the work have not been tested
-  from Codex yet, so this page does not list them.
+  Listing the formations on your account has not been tested from Codex yet, so this page does not
+  list it.
 - **Memory types are the same.** Nothing about how your memories are kept differs by platform.
 
 ---

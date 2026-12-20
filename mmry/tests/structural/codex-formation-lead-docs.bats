@@ -12,6 +12,11 @@
 # test cases 1 to 4 are docs/evidence/31789/README.md (procedure) and live-integration.sh (the
 # automated run in the real codex app-server).
 #
+# #36031 adds area claiming. Its live evidence is test case 5 of 36031, passed on Integration at
+# plugin 021ce9c (ClaudeAI/plans/MMRY/v1.43/36031/live-case5-36031-verdict.md). The three new
+# phrases name that case as 36031-TC5. Listing the formations on the account stays untested on
+# Codex, and the page still says so.
+#
 # Requirement 0: when an idle Codex lead cannot hear its members, the docs state the limit and
 # recommend Claude Code as lead. The page, the skill and the README are each checked for it.
 
@@ -35,12 +40,15 @@ assign work to a member|TC2
 report progress|TC3
 read the close-out record|TC4
 close the formation out with a debrief|TC4
+claim an area of the work|36031-TC5
+see who holds each area|36031-TC5
+release your claim|36031-TC5
 and leave|TC4'
 
 # The formation bullet under "What is the same", joined into one line.
 _bullet() {
     tr -d '\r' < "$PAGE" | awk '/^## What is the same/{on=1; next} on && /^## /{exit} on' \
-        | awk '/^- \*\*Formations work/{on=1} on && /^- \*\*/ && !/Formations work/{exit} on' | tr '\n' ' '
+        | awk '/^- \*\*Formations work/{on=1} on && /^- \*\*/ && !/Formations work/{exit} on' | tr '\n' ' ' | tr -s ' '
 }
 
 # The part of the bullet that claims something: everything before the not-yet-tested sentence,
@@ -60,19 +68,18 @@ _claims() {
     claims="$(_claims)"
     while IFS= read -r line; do
         phrase="${line%%|*}"; tc="${line##*|}"
-        [[ "$tc" =~ ^TC[1-4]$ ]] || { echo "$phrase is not mapped to a test case 1 to 4: $tc"; return 1; }
+        [[ "$tc" =~ ^(TC[1-4]|36031-TC5)$ ]] || { echo "$phrase is not mapped to a proving test case: $tc"; return 1; }
         [[ "$claims" == *"$phrase"* ]] || missing="${missing}
   ${phrase} (${tc})"
     done <<< "$PROVEN"
     [ -z "$missing" ] || { echo "proven operations the page does not claim:${missing}"; return 1; }
 }
 
-@test "TC5: nothing unproven is claimed: listing and claiming an area appear only as not yet tested" {
+@test "TC5: nothing unproven is claimed: listing the formations appears only as not yet tested" {
     local claims; claims="$(_claims | tr 'A-Z' 'a-z')"
-    [[ "$claims" != *"claim an area"* && "$claims" != *"claiming"* ]] || { echo "claiming an area is claimed: $claims"; return 1; }
     [[ "$claims" != *"list the formations"* && "$claims" != *"listing"* && "$claims" != *" list,"* ]] || { echo "listing is claimed: $claims"; return 1; }
     # And the bullet says so, rather than leaving them out silently.
-    [[ "$(_bullet)" == *"Listing the formations on your account and claiming an area of the work have not been tested"* ]] || { _bullet; return 1; }
+    [[ "$(_bullet)" == *"Listing the formations on your account has not been tested from Codex yet, so this page does not list it."* ]] || { _bullet; return 1; }
 }
 
 @test "TC5: the claim names nothing beyond the proven set" {
