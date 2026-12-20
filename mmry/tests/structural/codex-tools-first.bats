@@ -72,8 +72,8 @@ _script_hits() {
     # #34089 added formation_progress_limit; 23 since #34680 added formation_queue_withdraw and
     # formation_queue_done; 25 since #34433 added formation_wait and formation_wait_clear.
     # 29 since both: 34465's four and 34680 and 34433's four, on one server. 31 since #32011 added
-    # formation_seat and formation_unseat.
-    [ "$(_server_tools | grep -c .)" -eq 31 ] || { echo "expected 31 server tools: $(_server_tools | tr '\n' ' ')"; return 1; }
+    # formation_seat and formation_unseat. 32 since #36125 added memory_perspectives.
+    [ "$(_server_tools | grep -c .)" -eq 32 ] || { echo "expected 32 server tools: $(_server_tools | tr '\n' ' ')"; return 1; }
     # Any memory_* or formation_* name in backticks must be one the server offers. The connector's
     # mmry_formation_* tools are a different, warned-about thing and are excluded by the prefix,
     # and an argument such as formation_id is not a tool.
