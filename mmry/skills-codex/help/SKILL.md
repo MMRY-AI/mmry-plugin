@@ -89,7 +89,7 @@ Formation is an optional add-on to your MMRY AI plan. If your account does not h
 
 ## Setup, troubleshooting and feedback
 
-- **Sign in again, or switch account.** "Set up MMRY again." Your browser opens so you can sign in or create an account at mmryai.com with Google, Microsoft or your email and password. Restart Codex afterward.
+- **Sign in again, or switch account.** "Set up MMRY again." Your browser opens so you can sign in or create an account at mmryai.com with Google, Microsoft or your email and password. If your organization requires company sign-in, use your company's Google or Microsoft account. Restart Codex afterward.
 - **If MMRY's tools are missing,** ask your assistant to run MMRY's tools check. It says why, and how to get them back.
 - **Send a bug report or feature request** to the MMRY AI team. "Send feedback to MMRY."
 
