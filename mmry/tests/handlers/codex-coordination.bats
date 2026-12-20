@@ -335,7 +335,8 @@ _tool() { _tools | jq -c --arg n "$1" 'select(.name == $n)'; }
     for t in formation_join formation_leave formation_remove formation_queue_add formation_queue_list formation_queue_take \
              formation_queue_decline formation_queue_withdraw formation_queue_done formation_wait formation_wait_clear \
              formation_idle_limit formation_progress_limit formation_hold formation_resume formation_stop_agents \
-             formation_hold_member formation_seat formation_unseat; do
+             formation_hold_member formation_seat formation_unseat \
+             formation_claim formation_release formation_claims; do
         [ "$(_tool "$t" | jq -r '.inputSchema.properties | has("coordination")')" = "false" ] || { echo "$t"; return 1; }
     done
     for t in formation_start formation_say formation_assign formation_progress formation_roster formation_status formation_report formation_debrief; do
