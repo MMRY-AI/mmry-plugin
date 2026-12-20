@@ -4,7 +4,7 @@ description: "Join a formation, hand out its work, declare what you are touching
 
 Join a formation, hand out its work, declare what you are touching, speak to it, say how it is going, remove a member whose session has dropped, or leave: a group of assistants coordinating on one job at the same time.
 
-Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>` | `/mmry:formation hold` | `/mmry:formation resume` | `/mmry:formation stop-agents` | `/mmry:formation hold <memberId>` | `/mmry:formation hold lift <memberId>` | `/mmry:formation start --coordination "objective"` | `/mmry:formation seat <formationId>` | `/mmry:formation unseat` | `--coordination` on `say`, `assign`, `claim`, `progress`, `report`, `roster`, `status` and `debrief`
+Usage: `/mmry:formation start "objective"` | `/mmry:formation join <formationId> [--name "name"]` | `/mmry:formation roster` | `/mmry:formation assign <memberId> "what they should work on"` | `/mmry:formation assign [memberId] --name "name"` | `/mmry:formation progress <state> ["note"] [--work <n>]` | `/mmry:formation free ["note"]` | `/mmry:formation claim "src/Billing"` | `/mmry:formation say "message" [--to <memberId>] [--confirm]` | `/mmry:formation report` | `/mmry:formation debrief "summary"` | `/mmry:formation remove <memberId> [formationId]` | `/mmry:formation leave` | `/mmry:formation status` | `/mmry:formation queue add "description" [--host codex|claude-code]` | `/mmry:formation queue list` | `/mmry:formation queue take <piece>` | `/mmry:formation queue decline <piece>` | `/mmry:formation queue withdraw <piece>` | `/mmry:formation queue done <piece>` | `/mmry:formation idle-limit [<minutes>|default]` | `/mmry:formation progress-limit [<minutes>|default]` | `/mmry:formation waiting-limit [<minutes>|default]` | `/mmry:formation wait "<what is needed>"` | `/mmry:formation wait clear <number>` | `/mmry:formation hold` | `/mmry:formation resume` | `/mmry:formation stop-agents` | `/mmry:formation hold <memberId>` | `/mmry:formation hold lift <memberId>` | `/mmry:formation start --coordination "objective"` | `/mmry:formation seat <formationId>` | `/mmry:formation unseat` | `--coordination` on `say`, `assign`, `claim`, `progress`, `report`, `roster`, `status` and `debrief`
 
 ## What This Does
 
@@ -690,6 +690,16 @@ progress-limit <minutes> sets how long a member with an assignment can go withou
 
 Any member can read the limit. Only the lead of this Formation, the person who created it, or an account administrator can set it; the server refuses anybody else and says so. **Report what the script prints**: the limit as it now stands, or the server's reason for refusing.
 
+### waiting-limit
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/formation-waiting-limit.sh" [<minutes>|default]
+```
+
+waiting-limit <minutes> sets how long a member's work can wait (reported Blocked, waiting on the person, or running only in its helper) before the lead is told, from 5 to 1440 minutes (15 by default). Use waiting-limit default to go back to 15, or waiting-limit alone to see the current limit.
+
+Any member can read it; only the lead of this Formation, from its own session, can set it. **Report what the script prints**: the limit as it now stands, or the server's reason for refusing.
+
 ### hold, resume and stop-agents
 
 ```bash
@@ -823,7 +833,7 @@ sent there. Do not name anybody as seated or leading there from it.
 instead. Pass on what the script prints, and do not send it again without the flag unless the user asks.
 
 The other commands (`free`, `remove`, `leave`, `queue`, `wait`, `hold`, `resume`, `stop-agents`,
-`idle-limit` and `progress-limit`) work only in the Team and refuse the flag.
+`idle-limit`, `progress-limit` and `waiting-limit`) work only in the Team and refuse the flag.
 
 **What it costs.** Listening costs the same with a seat as without one: one check covers both. With
 `--coordination`, `status` uses one MMRY credit, because finding where the Team holds its seat is all

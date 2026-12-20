@@ -689,6 +689,8 @@ mmry_host_tool_ref() {
         formation_idle_limit) ;;
         # #34089: the Formation's progress limit.
         formation_progress_limit) ;;
+        # #36175: the Formation's waiting limit.
+        formation_waiting_limit) ;;
         # #34465: the hold on helper agents, and the lead's hold on a member.
         formation_hold|formation_resume|formation_stop_agents|formation_hold_member) ;;
         *) return 1 ;;
@@ -728,6 +730,8 @@ _mmry_host_formation_tool() {
         idle-limit) mmry_host_tool_ref formation_idle_limit ;;
         # #34089: the Formation's progress limit.
         progress-limit) mmry_host_tool_ref formation_progress_limit ;;
+        # #36175: the Formation's waiting limit.
+        waiting-limit) mmry_host_tool_ref formation_waiting_limit ;;
         # #34465: hold (this conversation's helpers, or with a member id the lead's hold), resume, stop-agents.
         hold)
             if (( $# == 0 )); then
@@ -1151,7 +1155,7 @@ mmry_host_codex_access_hint() {
         echo "formation_queue_withdraw, formation_queue_done,"
         # #34433: tool names only, as 34680 added its own; the category words above are unchanged.
         echo "formation_wait, formation_wait_clear,"
-        echo "formation_idle_limit, formation_progress_limit, formation_hold, formation_resume,"
+        echo "formation_idle_limit, formation_progress_limit, formation_waiting_limit, formation_hold, formation_resume,"
         echo "formation_stop_agents, formation_hold_member, formation_seat, formation_unseat,"
         echo "formation_leave), which needs"
         echo "none. For anything else, call request_permissions with"

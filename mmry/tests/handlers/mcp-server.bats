@@ -154,10 +154,11 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     # formation_queue_done, the twenty-second and twenty-third. #34433 adds formation_wait and
     # formation_wait_clear, the twenty-fourth and twenty-fifth. #34465 adds formation_hold,
     # formation_resume, formation_stop_agents and formation_hold_member, the twenty-ninth. #32011 adds
-    # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one.
+    # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one. #36175 adds
+    # formation_waiting_limit: thirty-two.
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
     [ "$(answer 2 | jq -r '.result.tools | map(.name) | sort | join(",")')" = \
-      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_retire,memory_save,memory_search" ]
+      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,formation_waiting_limit,memory_load,memory_retire,memory_save,memory_search" ]
     [ "$(answer 2 | jq -r '[.result.tools[] | .inputSchema.type] | unique | join(",")')" = "object" ]
 }
 
@@ -950,4 +951,46 @@ _handler_text_32107() { bash "$PLUGIN_ROOT/hooks-handlers/search-memories.sh" --
     export FAKE_SEARCH_CODE=403 FAKE_SEARCH_BODY='{}'
     mcp "$(call 3214 memory_search '{"query":"refund"}')"
     [[ "$(text_of 3214)" == *"refused"* && "$(text_of 3214)" == *"https://mmryai.com"* ]] || { echo "403 bare: $(text_of 3214)"; return 1; }
+}
+
+# #36175 (DD-256 in MMRY-AI/mmry): formation_waiting_limit, beside formation_progress_limit, with cmo-mmry's H2
+# and L1. Anything that is not a whole number from 5 to 1440 is answered with L1 alone, before any handler
+# runs; a value in range reaches the handler, which sends this conversation's session with it.
+WAITING_RANGE_36175="The waiting limit is between 5 and 1440 minutes. Leave it unset to use the default of 15 minutes."
+
+@test "36175 tool: formation_waiting_limit with 4, 1441, \"abc\", 2.5 or true answers the approved range sentence alone and asks nothing" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    mcp "$(call 3610 formation_waiting_limit '{"minutes":4}' '{"sessionId":"conv-A"}')" \
+        "$(call 3611 formation_waiting_limit '{"minutes":1441}' '{"sessionId":"conv-A"}')" \
+        "$(call 3612 formation_waiting_limit '{"minutes":"abc"}' '{"sessionId":"conv-A"}')" \
+        "$(call 3613 formation_waiting_limit '{"minutes":2.5}' '{"sessionId":"conv-A"}')" \
+        "$(call 3614 formation_waiting_limit '{"minutes":true}' '{"sessionId":"conv-A"}')"
+    local i
+    for i in 3610 3611 3612 3613 3614; do
+        [ "$(is_error $i)" = "true" ] || { echo "call $i: isError $(is_error $i): $(text_of $i)"; return 1; }
+        [ "$(text_of $i | tr -d '\r')" = "$WAITING_RANGE_36175" ] || { echo "call $i: $(text_of $i)"; return 1; }
+    done
+    [ ! -s "$REQLOG" ] || { cat "$REQLOG"; return 1; }
+}
+
+@test "36175 tool: formation_waiting_limit 5 and \"30\" reach the handler, which PUTs the session and the value; use_default sends null" {
+    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
+    mcp "$(call 3615 formation_waiting_limit '{"minutes":5}' '{"sessionId":"conv-A"}')" \
+        "$(call 3616 formation_waiting_limit '{"minutes":"30"}' '{"sessionId":"conv-A"}')" \
+        "$(call 3617 formation_waiting_limit '{"use_default":true}' '{"sessionId":"conv-A"}')"
+    local i
+    for i in 3615 3616 3617; do
+        [ "$(is_error $i)" = "false" ] || { echo "call $i: $(text_of $i)"; return 1; }
+    done
+    grep -c . "$REQLOG" | grep -qx 3 || { cat "$REQLOG"; return 1; }
+    sed -n 1p "$REQLOG" | grep -qE '^PUT http://fake.invalid/api/formations/77/waiting-limit \{"sessionId":"[^"]+","minutes":5\}$' || { cat "$REQLOG"; return 1; }
+    sed -n 2p "$REQLOG" | grep -qE '"minutes":30\}$' || { cat "$REQLOG"; return 1; }
+    sed -n 3p "$REQLOG" | grep -qE '"minutes":null\}$' || { cat "$REQLOG"; return 1; }
+}
+
+@test "36175 tool: the server's range sentence and the handler's are the same words" {
+    local server handler
+    server="$(grep -E '^MMRY_MCP_WAITING_LIMIT_RANGE=' "$PLUGIN_ROOT/hooks-handlers/mcp-server.sh" | sed -E 's/^[^=]+="(.*)"$/\1/')"
+    handler="$(grep -E '^WAITING_LIMIT_RANGE=' "$PLUGIN_ROOT/hooks-handlers/formation-waiting-limit.sh" | sed -E 's/^[^=]+="(.*)"$/\1/')"
+    [ -n "$server" ] && [ "$server" = "$handler" ] && [ "$server" = "$WAITING_RANGE_36175" ] || { echo "server: $server"; echo "handler: $handler"; return 1; }
 }
