@@ -43,6 +43,9 @@ _account() {
         > "$TEST_TMPDIR/mock-moments.json"
 }
 
+# A negated command part-way through a bats test cannot fail it, so absence is asserted with this.
+_absent() { if grep -q "$@"; then echo "found: $*"; return 1; fi; }
+
 # The memory file a load wrote, without its first line (the heading names the account).
 _loaded_body() { tail -n +2 "$(fnd_memories_file "$1")" | tr -d '\r'; }
 
@@ -123,7 +126,7 @@ TODAY_SEARCH=$'Found 2 memories:\n\nOperational | global | Deploy day\n  We depl
     export MOCK_CURL_RESPONSE='[{"id":12,"topic":"T","content":"C","memoryTier":"Operational","scope":"global","perspectives":{"label":"Perspectives","synthesis":"S"}}]'
     bash "$PLUGIN_ROOT/hooks-handlers/search-memories.sh" "deploy" >/dev/null
     [ "$(grep -c . "$TEST_TMPDIR/curl-log.txt")" -eq "$off" ]
-    ! grep -q perspectives "$TEST_TMPDIR/curl-log.txt"
+    _absent "/perspectives" "$TEST_TMPDIR/curl-log.txt"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -147,8 +150,8 @@ TODAY_SEARCH=$'Found 2 memories:\n\nOperational | global | Deploy day\n  We depl
     [[ "$output" == *"MMRY AI loaded 2 memories"* ]] || { echo "$output"; return 1; }
     local want="${TODAY_LOAD%---}Perspectives: ${SYN}"$'\n---'
     [ "$(_loaded_body p-on)" = "$want" ] || { _loaded_body p-on; return 1; }
-    ! grep -q 'perspectives:' "$(fnd_memories_file p-on)"
-    ! grep -q 'Never shown for Foundation' "$(fnd_memories_file p-on)"
+    _absent 'perspectives:' "$(fnd_memories_file p-on)"
+    _absent 'Never shown for Foundation' "$(fnd_memories_file p-on)"
 }
 
 @test "36125 J-011: the on-request reload writes the synthesis the same way, and today's file without one" {
@@ -173,7 +176,7 @@ TODAY_SEARCH=$'Found 2 memories:\n\nOperational | global | Deploy day\n  We depl
     local on_urls; on_urls="$(awk '{print $1, $2}' "$TEST_TMPDIR/curl-log.txt" | sed 's/p-req1/SID/g')"
     [ -n "$off_urls" ]
     [ "$on_urls" = "$off_urls" ] || { echo "off: $off_urls"; echo "on: $on_urls"; return 1; }
-    [[ "$on_urls" != *perspectives* ]]
+    [[ "$on_urls" != */perspectives* ]]
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -206,7 +209,7 @@ _foundation_bytes() {
     grep -q 'Clarity first' "$TEST_TMPDIR/foundation-off.out" || { cat "$TEST_TMPDIR/foundation-off.out"; return 1; }
     cmp "$TEST_TMPDIR/foundation-off.out" "$TEST_TMPDIR/foundation-on.out"
     cmp "$TEST_TMPDIR/foundation-off.out" "$TEST_TMPDIR/foundation-defect.out"
-    ! grep -qi 'perspectives\|plan ahead\|Never shown' "$TEST_TMPDIR/foundation-defect.out"
+    _absent -i 'perspectives\|plan ahead\|Never shown' "$TEST_TMPDIR/foundation-defect.out"
 }
 
 # ---------------------------------------------------------------------------------------------
