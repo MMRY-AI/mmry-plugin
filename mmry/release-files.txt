@@ -204,6 +204,7 @@ tests/handlers/foundation-status.bats
 tests/handlers/list-groups.bats
 tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
+tests/handlers/mcp-server-claims.bats
 tests/handlers/mcp-server.bats
 tests/handlers/perspectives-36125.bats
 tests/handlers/perspectives-codex-36125.bats
@@ -287,6 +288,7 @@ tests/setup_suite.bash
 tests/structural/CODEX-MUTATIONS.md
 tests/structural/bash32-portability.bats
 tests/structural/codex-approval-gate.bats
+tests/structural/codex-claim-tools.bats
 tests/structural/codex-coordination-words.bats
 tests/structural/codex-customer-strings.bats
 tests/structural/codex-desktop-trust-claim.bats

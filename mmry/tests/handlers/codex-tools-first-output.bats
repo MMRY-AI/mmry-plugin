@@ -179,9 +179,14 @@ _ref() {
         mmry_host_formation_ref report 42; echo
         mmry_host_formation_ref remove; echo
         mmry_host_formation_ref remove "<memberId>"; echo
-        mmry_host_formation_ref remove "<memberId> <formationId>"; echo')"
-    # 20: #32270 added the three forms formation-remove.sh prints.
-    [ "$(printf '%s\n' "$out" | grep -c '^the mmry_plugin ')" -eq 20 ] || { echo "$out"; return 1; }
+        mmry_host_formation_ref remove "<memberId> <formationId>"; echo
+        mmry_host_formation_ref claim; echo
+        mmry_host_formation_ref claim --list; echo
+        mmry_host_formation_ref claim "--release <id>"; echo
+        mmry_host_formation_ref claim "\"src/Billing\""; echo')"
+    # 20: #32270 added the three forms formation-remove.sh prints. 24: #36031 made claiming, releasing
+    # and listing areas tools, so the four forms formation-claim.sh prints are tools too.
+    [ "$(printf '%s\n' "$out" | grep -c '^the mmry_plugin ')" -eq 24 ] || { echo "$out"; return 1; }
     _assert_no_tool_covered_script "$out"
     _assert_names_real_tools "$out"
     [[ "$out" == *"the mmry_plugin formation_join tool with formation_id 12"* ]] || { echo "$out"; return 1; }
@@ -194,10 +199,11 @@ _ref() {
 @test "references: on Codex the operations with no tool keep their runnable script" {
     local out
     out="$(_ref codex '
-        for s in list claim; do mmry_host_formation_ref "$s"; echo; done
+        mmry_host_formation_ref list; echo
         mmry_host_formation_ref progress 7 Done; echo
         for c in setup visibility feedback foundation-status; do mmry_host_command_ref "$c"; echo; done')"
-    [ "$(printf '%s\n' "$out" | grep -c "^bash ${CODEX_DIR}/mmry/")" -eq 7 ] || { echo "$out"; return 1; }
+    # 6: #36031 moved claim to the tool-covered operations above.
+    [ "$(printf '%s\n' "$out" | grep -c "^bash ${CODEX_DIR}/mmry/")" -eq 6 ] || { echo "$out"; return 1; }
     [[ "$out" != *"mmry_plugin"* ]]
 }
 

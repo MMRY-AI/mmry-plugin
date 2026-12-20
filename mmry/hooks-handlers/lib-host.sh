@@ -691,6 +691,8 @@ mmry_host_tool_ref() {
         formation_progress_limit) ;;
         # #34465: the hold on helper agents, and the lead's hold on a member.
         formation_hold|formation_resume|formation_stop_agents|formation_hold_member) ;;
+        # #36031: a member's areas.
+        formation_claim|formation_release|formation_claims) ;;
         *) return 1 ;;
     esac
     printf 'the mmry_plugin %s tool%s' "$tool" "${1:+ $1}"
@@ -740,6 +742,22 @@ _mmry_host_formation_tool() {
             ;;
         resume) mmry_host_tool_ref formation_resume ;;
         stop-agents) mmry_host_tool_ref formation_stop_agents ;;
+        # #36031. formation-claim.sh passes its usage as one string ("--list", "--release <id>",
+        # "\"src/Billing\"", "\"<path>\" \"<repository>\""), so the words are read, not counted. A
+        # Coordination Formation's areas have no tool, so a pointer carrying --coordination keeps
+        # the script, exactly as before.
+        claim)
+            if [[ "$*" == *"--coordination"* ]]; then
+                return 1
+            fi
+            case "${1:-}" in
+                "")          mmry_host_tool_ref formation_claim ;;
+                --list*)     mmry_host_tool_ref formation_claims ;;
+                --release*)  mmry_host_tool_ref formation_release "with claim_id" ;;
+                *'" "'*)     mmry_host_tool_ref formation_claim "with area and repository" ;;
+                *)           mmry_host_tool_ref formation_claim "with area" ;;
+            esac
+            ;;
         roster) mmry_host_tool_ref formation_roster ;;
         status) mmry_host_tool_ref formation_status ;;
         # #31789: the lead's operations are tools too. The example a usage line carries survives,
@@ -1153,6 +1171,8 @@ mmry_host_codex_access_hint() {
         echo "formation_wait, formation_wait_clear,"
         echo "formation_idle_limit, formation_progress_limit, formation_hold, formation_resume,"
         echo "formation_stop_agents, formation_hold_member, formation_seat, formation_unseat,"
+        # #36031: tool names only, as 34433 did; a claim, release or list of areas is a tool too.
+        echo "formation_claim, formation_release, formation_claims,"
         echo "formation_leave), which needs"
         echo "none. For anything else, call request_permissions with"
     else

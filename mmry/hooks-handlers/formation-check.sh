@@ -318,9 +318,10 @@ hook_read_status="notty"
 # roster is the status read), list, the claims list and the queue list (the lead's ruling 2, #34089 part
 # 2). formation-check.sh is the message check itself. A script entry with a second word is withheld only
 # when that is its first argument: "claim --list" is the claims list, never a claim declared or released,
-# and "queue list" is the queue list, never a take, an add or a decline. Codex has no claims tool. Change
+# and "queue list" is the queue list, never a take, an add or a decline. #36031: Codex's claims list is the
+# formation_claims tool; formation_claim and formation_release declare and release, so they are work. Change
 # both together; structural/formation-tool-marker.bats pins the two as the same set.
-_FC_NOT_WORK_TOOLS='formation_say|formation_roster|formation_status|formation_list|formation_queue_list'
+_FC_NOT_WORK_TOOLS='formation_say|formation_roster|formation_status|formation_list|formation_queue_list|formation_claims'
 _FC_NOT_WORK_SCRIPTS='say|roster|status|list|check|claim --list|queue list'
 # A Bash command is withheld only when EVERY part of it (split at && || ; | & and new lines, after quoted
 # text is set aside) runs one of those scripts. "git push && formation-say.sh ..." is real work and still

@@ -388,9 +388,9 @@ SERVER_NOT_WORK='mmry_formation_status mmry_formation_say mmry_formation_list mm
     # An entry with a word after the name is withheld only with that first argument: the claims list
     # (formation-claim.sh --list) and the queue list (formation-queue.sh list), never a claim or a take.
     [ "$scripts" = "say|roster|status|list|check|claim --list|queue list" ] || { echo "scripts: $scripts"; return 1; }
-    [ "$tools" = "formation_say|formation_roster|formation_status|formation_list|formation_queue_list" ] || { echo "tools: $tools"; return 1; }
-    # The server's name for each plugin entry (the roster is the status read: there is no mmry_formation_roster;
-    # Codex has no claims tool, so the claims list is the Claude Code script's alone).
+    # #36031: Codex has a claims tool now, formation_claims, the twin of "claim --list".
+    [ "$tools" = "formation_say|formation_roster|formation_status|formation_list|formation_queue_list|formation_claims" ] || { echo "tools: $tools"; return 1; }
+    # The server's name for each plugin entry (the roster is the status read: there is no mmry_formation_roster).
     local t image="" server_formation="" old_ifs="$IFS"
     for t in ${tools//|/ }; do
         case "$t" in
@@ -430,7 +430,8 @@ SERVER_NOT_WORK='mmry_formation_status mmry_formation_say mmry_formation_list mm
         _check_tool claude "$(_bash_call "$cmd")"
         _polled_unmarked "$cmd" || return 1
     done
-    for name in formation_queue_list mcp__mmry_plugin__formation_queue_list; do
+    # #36031: the Codex claims list, formation_claims, is the same read.
+    for name in formation_queue_list mcp__mmry_plugin__formation_queue_list formation_claims mcp__mmry_plugin__formation_claims; do
         _check_tool codex "$(jq -cn --arg n "$name" '{tool_name:$n,tool_input:{}}')"
         _polled_unmarked "codex $name" || return 1
     done
@@ -447,7 +448,8 @@ SERVER_NOT_WORK='mmry_formation_status mmry_formation_say mmry_formation_list mm
         _check_tool claude "$(_bash_call "$cmd")"
         _polled_marked "$cmd" || return 1
     done
-    for name in formation_queue_take mcp__mmry_plugin__formation_queue_add; do
+    # #36031: declaring or releasing an area from Codex is work, as the scripts are on Claude Code.
+    for name in formation_queue_take mcp__mmry_plugin__formation_queue_add formation_claim mcp__mmry_plugin__formation_release; do
         _check_tool codex "$(jq -cn --arg n "$name" '{tool_name:$n,tool_input:{pieceId:7}}')"
         _polled_marked "codex $name" || return 1
     done
