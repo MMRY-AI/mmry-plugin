@@ -49,6 +49,7 @@ hooks-handlers/formation-start.sh
 hooks-handlers/formation-state.sh
 hooks-handlers/formation-status.sh
 hooks-handlers/formation-wait.sh
+hooks-handlers/formation-waiting-limit.sh
 hooks-handlers/formation-waiting.sh
 hooks-handlers/foundation-cut.awk
 hooks-handlers/foundation-directive.sh
@@ -202,6 +203,7 @@ tests/handlers/foundation-status.bats
 tests/handlers/list-groups.bats
 tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
+tests/handlers/mcp-server-waiting-limit.bats
 tests/handlers/mcp-server.bats
 tests/handlers/plan-accepted.bats
 tests/handlers/precompact-check.bats
@@ -343,6 +345,7 @@ tests/structural/formation-say.bats
 tests/structural/formation-since-id.bats
 tests/structural/formation-stale-membership.bats
 tests/structural/formation-tool-marker.bats
+tests/structural/formation-waiting-work.bats
 tests/structural/foundation-isolation.bats
 tests/structural/foundation-status-command.bats
 tests/structural/help-complete.bats

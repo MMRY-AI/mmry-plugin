@@ -533,6 +533,10 @@ _codex_tree() {
             progress-limit)
                 grep -q "\`formation_progress_limit\`" "$skill" || missing="${missing} progress_limit(tool)"
                 ! grep -q "formation-progress-limit.sh" "$skill" || missing="${missing} progress-limit(script-named)" ;;
+            # #36175: the waiting limit is one tool, formation_waiting_limit, beside the progress limit.
+            waiting-limit)
+                grep -q "\`formation_waiting_limit\`" "$skill" || missing="${missing} waiting_limit(tool)"
+                ! grep -q "formation-waiting-limit.sh" "$skill" || missing="${missing} waiting-limit(script-named)" ;;
             # #34433: a wait on the person is two tools, formation_wait and formation_wait_clear.
             wait)
                 for t in formation_wait formation_wait_clear; do

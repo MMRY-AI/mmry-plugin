@@ -74,6 +74,7 @@ Formation is an optional add-on to your MMRY AI plan. If your account does not h
 - **Clear a wait when what was needed has arrived.** The member who set it or the lead can clear it; the number is on the roster. (formation_wait_clear)
 - **Read or set how many minutes a member of this Formation can have no work before the lead is reminded.** Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 1 to 1440 minutes; leave it unset for the default of 5. (formation_idle_limit)
 - **Read or set how many minutes a member with an assignment can go without progress before the lead is told.** Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 5 to 1440 minutes; leave it unset for the default of 5. (formation_progress_limit)
+- **Read or set how many minutes a member's work can wait (reported Blocked, waiting on the person, or running only in its helper) before the lead is told.** Any member can read it; only the lead of this Formation, from its own session, can set it. 5 to 1440 minutes; leave it unset for the default of 15. (formation_waiting_limit)
 - **Pause the helper agents you started.** They take no further action until you resume them. (formation_hold)
 - **Let your paused helper agents continue.** (formation_resume)
 - **Pause the helper agents you started so they take no further action.** MMRY AI cannot stop them in Codex, so stop any that should not finish in the Codex window. (formation_stop_agents)

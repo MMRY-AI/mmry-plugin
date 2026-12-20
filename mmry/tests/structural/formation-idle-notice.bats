@@ -753,6 +753,9 @@ _shipped() { printf '%s\n' "${HANDLERS}" "${HANDLERS}/../commands" "${HANDLERS}/
 @test "34521 T7: no shipped plugin text still gives 15 minutes as the idle default" {
     local hits
     hits="$(_shipped | xargs grep -r -n -E 'default of 15|\(15 by default\)|go back to 15|15 minutes by default|true for 15|back to 15 minutes|no work for 15 minutes|have had no work for 15|, 15 by default' 2>/dev/null || true)"
+    # #36175: the waiting limit's default is 15 minutes (cmo-mmry H1, H2, L1, X5), so a line about the waiting
+    # limit is not an idle default. Every other line is still held to the rule.
+    hits="$(printf '%s\n' "$hits" | grep -v -i -E 'waiting limit|waiting-limit|waiting_limit|WAITING_DEFAULT_SECONDS|work can wait' | grep -v -F '"description": "Optional: true to go back to the default of 15 minutes."' || true)"
     [ -z "$hits" ] || { echo "$hits"; return 1; }
 }
 

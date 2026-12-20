@@ -66,6 +66,8 @@ case "$method $url" in
     "PUT "*/api/formations/*/progress-limit) resp='{"message":"This Formation'"'"'s progress limit is now 30 minutes."}'
         # #34089: a server that answers with no message and no number.
         [[ -n "${FAKE_PROGRESS_LIMIT_BODY+set}" ]] && resp="$FAKE_PROGRESS_LIMIT_BODY" ;;
+    # #36175: the waiting limit, answered as the API does.
+    "PUT "*/api/formations/*/waiting-limit) resp='{"message":"This Formation'"'"'s waiting limit is now 30 minutes."}' ;;
     "PUT "*/api/formations/*/members/*) resp='{"id":6,"role":"Wingman","assignment":"write the tests"}' ;;
     "GET "*/api/formations/*/close-out|"GET "*/api/formations/*/close-out"?sessionId="*) resp='{"record":"CLOSE-OUT RECORD: member 6 Wingman, write the tests, Done"}' ;;
     "POST "*/api/formations/*/debrief) resp='{"closeOut":{"record":"CLOSE-OUT RECORD: member 6 Wingman, write the tests, Done"}}' ;;
@@ -154,10 +156,11 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     # formation_queue_done, the twenty-second and twenty-third. #34433 adds formation_wait and
     # formation_wait_clear, the twenty-fourth and twenty-fifth. #34465 adds formation_hold,
     # formation_resume, formation_stop_agents and formation_hold_member, the twenty-ninth. #32011 adds
-    # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one.
+    # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one. #36175 adds
+    # formation_waiting_limit: thirty-two.
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
     [ "$(answer 2 | jq -r '.result.tools | map(.name) | sort | join(",")')" = \
-      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_retire,memory_save,memory_search" ]
+      "formation_assign,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,formation_waiting_limit,memory_load,memory_retire,memory_save,memory_search" ]
     [ "$(answer 2 | jq -r '[.result.tools[] | .inputSchema.type] | unique | join(",")')" = "object" ]
 }
 

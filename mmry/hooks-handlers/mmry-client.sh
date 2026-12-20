@@ -2354,6 +2354,20 @@ mmry_set_formation_progress_limit() {
     _mmry_request PUT "/api/formations/${formation_id}/progress-limit" "{\"minutes\":${minutes}}"
 }
 
+mmry_set_formation_waiting_limit() {
+    # Usage: mmry_set_formation_waiting_limit FORMATION_ID SESSION_ID MINUTES|null
+    #
+    # #36175 (DD-256 in MMRY-AI/mmry). Set the Formation's waiting limit, 5 to 1440 minutes, or "null" to go
+    # back to the default of 15: how long a member's work can wait (reported Blocked, waiting on the person, or
+    # running only in its helper) before the lead is told. Only the lead, from its own session, may set it, so
+    # the session goes with the request; the server decides (usp_Mnemo_SetFormationWorkWaitLimit) and answers
+    # with cmo-mmry's sentence. formation-waiting-limit.sh refuses out-of-range minutes before calling this.
+    local formation_id="$1" session_id="$2" minutes="$3"
+    [[ "$minutes" =~ ^([0-9]{1,6}|null)$ ]] || return 1
+    [[ -n "$session_id" ]] || return 1
+    _mmry_request PUT "/api/formations/${formation_id}/waiting-limit" "{\"sessionId\":$(_mmry_json_string "$session_id"),\"minutes\":${minutes}}"
+}
+
 mmry_add_formation_queue_piece() {
     # Usage: mmry_add_formation_queue_piece FORMATION_ID SESSION_ID DESCRIPTION [HOST]
     local formation_id="$1" session_id="$2" description="$3" host="${4:-}"
