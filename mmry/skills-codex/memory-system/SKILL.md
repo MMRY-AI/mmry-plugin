@@ -22,6 +22,7 @@ approves Internet access for the conversation, which is the prompt these tools e
 | Search memories (prints each match's id) | `memory_search` | `query`; optional `scope` |
 | Retire (deactivate) a memory | `memory_retire` | `id` |
 | Reload memories now | `memory_load` | optional `working_dir` |
+| Show a memory's full Perspectives: its synthesis and every reflection | `memory_perspectives` | `id` (from `memory_search`) |
 | Join a formation, as this conversation | `formation_join` | `formation_id`; optional `working_dir` |
 | Message the formation, or one member | `formation_say` | `message`; optional `to_member_id`, `confirm`; at the Coordination Formation, `coordination` true and optional `to_seat_id` |
 | Report Accepted, Done, Blocked, Abandoned or Free | `formation_progress` | `state`; optional `note`; optional `work_no`; at the Coordination Formation, `coordination` true and optional `seat_id` |
@@ -140,6 +141,21 @@ Call `memory_search` with keywords as `query`, and optionally a `scope` such as 
 match is printed with its id, tier, scope and topic, then its content.
 
 Search finds memories that were not loaded at session start.
+
+When the account has Perspectives switched on, a recalled memory can carry a short synthesis: an
+indented `Perspectives: ...` line under its content in search results, and the memory's last line,
+`Perspectives: ...`, in the memories loaded at session start or by `memory_load`. Show it beside
+the memory it belongs to, labelled Perspectives, after the memory's own words, and never present it
+as part of the memory. A memory without that line has no current synthesis: use the memory alone,
+and do not wait for or ask for one. A recalled Foundation memory never carries it, but its
+Perspectives can still be shown on request.
+
+When the customer asks for the reasoning or details behind a Perspectives line, or for a memory's
+reflections, call `memory_perspectives` with the memory's `id` from `memory_search`. It prints the
+synthesis and each reflection under its position and mindset, and only reads. When none are ready
+it says "No Perspectives are ready for this memory yet."; for a memory the customer cannot read it
+says "No memory with that ID is available to you. Describe what you remember, and your assistant
+can search the memories you can read." Relay either answer as it is.
 
 ## Reloading memories mid-session
 
