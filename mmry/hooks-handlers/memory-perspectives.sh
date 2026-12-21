@@ -22,8 +22,8 @@ source "${PLUGIN_ROOT}/hooks-handlers/mmry-client.sh"
 
 # Customer-facing sentences (#36125), cleared by cmo-mmry: plans/MMRY/v1.43/cmo/clear-36125-plugin-r1.md.
 PERSPECTIVES_NOT_READY="No Perspectives are ready for this memory yet."
-PERSPECTIVES_NOT_FOUND="No Perspectives can be shown: no memory with that id is available to you. It may never have existed, may have been forgotten, or may not be one you can see. Name the memory by what it says, and your assistant can find its id."
-PERSPECTIVES_BAD_ID="Give the memory id, a positive whole number, to see its Perspectives."
+PERSPECTIVES_NOT_FOUND="No memory with that ID is available to you. Describe what you remember, and your assistant can search the memories you can read."
+PERSPECTIVES_BAD_ID="To see Perspectives, enter the memory ID as a positive whole number."
 
 ID="${1:-}"
 if [[ ! "$ID" =~ ^[1-9][0-9]{0,18}$ ]]; then

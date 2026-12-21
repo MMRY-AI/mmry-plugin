@@ -154,9 +154,8 @@ When the customer asks for the reasoning or details behind a Perspectives line, 
 reflections, call `memory_perspectives` with the memory's `id` from `memory_search`. It prints the
 synthesis and each reflection under its position and mindset, and only reads. When none are ready
 it says "No Perspectives are ready for this memory yet."; for a memory the customer cannot read it
-says "No Perspectives can be shown: no memory with that id is available to you. It may never
-have existed, may have been forgotten, or may not be one you can see. Name the memory by what it
-says, and your assistant can find its id." Relay either answer as it is.
+says "No memory with that ID is available to you. Describe what you remember, and your assistant
+can search the memories you can read." Relay either answer as it is.
 
 ## Reloading memories mid-session
 

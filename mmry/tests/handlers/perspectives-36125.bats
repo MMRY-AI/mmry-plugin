@@ -222,7 +222,8 @@ _foundation_bytes() {
 
 DETAILS_READY=$'Perspectives: One possibility is to plan ahead.\n\nReflections:\nTeacher | Hope\n  First reflection.\n---\nCoach | Doubt\n  Second reflection.\n---'
 NOT_READY="No Perspectives are ready for this memory yet."
-REFUSAL="No Perspectives can be shown: no memory with that id is available to you. It may never have existed, may have been forgotten, or may not be one you can see. Name the memory by what it says, and your assistant can find its id."
+BAD_ID="To see Perspectives, enter the memory ID as a positive whole number."
+REFUSAL="No memory with that ID is available to you. Describe what you remember, and your assistant can search the memories you can read."
 
 @test "36125 details: prints the synthesis and every reflection with its position and mindset" {
     run bash "$DETAILS" 12
@@ -264,7 +265,7 @@ REFUSAL="No Perspectives can be shown: no memory with that id is available to yo
     for id in "" abc 0 -3 "12;ls" "1 2" 12a; do
         run bash "$DETAILS" "$id"
         [ "$status" -eq 1 ] || { echo "[$id] status $status"; return 1; }
-        [[ "$output" == *"memory id"* ]] || { echo "[$id] $output"; return 1; }
+        [ "$(printf '%s' "$output" | tr -d '\r')" = "$BAD_ID" ] || { echo "[$id] $output"; return 1; }
     done
     [ ! -s "$TEST_TMPDIR/curl-log.txt" ]
 }
