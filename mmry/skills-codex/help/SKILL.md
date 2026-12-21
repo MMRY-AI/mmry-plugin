@@ -78,7 +78,10 @@ Formation is an optional add-on to your MMRY AI plan. If your account does not h
 - **Let your paused helper agents continue.** (formation_resume)
 - **Pause the helper agents you started so they take no further action.** MMRY AI cannot stop them in Codex, so stop any that should not finish in the Codex window. (formation_stop_agents)
 - **Put a member's helper agents on hold, or lift the hold.** While held, that member's helper agents take no further action; the member itself keeps working. Only the lead can, from its own session. (formation_hold_member)
-- Listing the Formations on your account and claiming an area to work on also work here, through MMRY's scripts. They have not been tested from Codex yet.
+- **Claim an area** to let your Formation know where you plan to work. If your new claim overlaps another member's area, MMRY AI alerts both of you privately and tells you who holds the overlapping area. You can both keep working. (formation_claim)
+- **See every claimed area and who holds each one.** (formation_claims)
+- **Release an area you claimed** when you have finished with it. Leaving the Formation releases all of yours. (formation_release)
+- You can ask Codex to list the Formations on your account. The script for this has not been tested in Codex.
 
 ## Your Foundation directives
 
@@ -86,7 +89,7 @@ Formation is an optional add-on to your MMRY AI plan. If your account does not h
 
 ## Setup, troubleshooting and feedback
 
-- **Sign in again, or switch account.** "Set up MMRY again." Your browser opens to sign in at mmryai.com; restart Codex afterwards.
+- **Sign in again, or switch account.** "Set up MMRY again." Your browser opens so you can sign in or create an account at mmryai.com with Google, Microsoft or your email and password. If your organization requires company sign-in, use your company's Google or Microsoft account. Restart Codex afterward.
 - **If MMRY's tools are missing,** ask your assistant to run MMRY's tools check. It says why, and how to get them back.
 - **Send a bug report or feature request** to the MMRY AI team. "Send feedback to MMRY."
 
@@ -107,7 +110,7 @@ Everything with a tool in brackets above is a call to that `mmry_plugin` tool: c
 | Who sees a memory | `hooks-handlers/visibility.sh`, `hooks-handlers/make-private.sh`, `hooks-handlers/list-groups.sh` |
 | AI database (run from the MMRY directory in the Codex home, as the memory-system skill's "Your AI database" section shows) | `hooks-handlers/list-databases.sh`, `hooks-handlers/create-database.sh`, `hooks-handlers/save-entry.sh`, `hooks-handlers/query-entries.sh`, `hooks-handlers/entry-history.sh`, `hooks-handlers/revise-database.sh` |
 | Several entries in one database in one request | `hooks-handlers/save-entries.sh` |
-| Listing Formations, claiming an area | `hooks-handlers/formation-list.sh`, `hooks-handlers/formation-claim.sh` |
+| Listing Formations | `hooks-handlers/formation-list.sh` |
 | Foundation status check | `hooks-handlers/foundation-status.sh` |
 | Setup | `setup/mmry-setup.sh` |
 | Tools check | `hooks-handlers/tools-check.sh` |

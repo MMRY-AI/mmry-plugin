@@ -78,9 +78,9 @@ or the wrong folder:
 & (Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path)))) 'bin\bash.exe') "$(if ($env:CODEX_HOME) { $env:CODEX_HOME } else { "$env:USERPROFILE\.codex" })\mmry\setup\mmry-setup.sh"
 ```
 
-It opens a browser so you can sign in at [mmryai.com](https://mmryai.com), then writes your
-credential to `${CODEX_HOME:-$HOME/.codex}/mmry-config.json`. If the browser does not open, the
-script prints a URL to paste.
+Your browser opens so you can sign in or create an account at [mmryai.com](https://mmryai.com) with Google, Microsoft or your email and password. If your organization requires company sign-in, use your company's Google or Microsoft account.
+
+Setup then writes your credential to `${CODEX_HOME:-$HOME/.codex}/mmry-config.json`. If the browser does not open, the script prints a URL to paste.
 
 **Why the command is written that way.** Codex reads `CODEX_HOME` to find its own configuration and
 MMRY follows it, so your files are under `$CODEX_HOME` if you have set it and under `~/.codex` if
@@ -260,12 +260,12 @@ memory.
   is still restricted to whoever saved the memory.
 - **Formations work, for the operations tested on Codex.** Start a formation and share its id,
   join one by its id, message the formation or one member, see the roster, assign work to a member,
-  report progress, read the close-out record, close the formation out with a debrief, and leave.
+  report progress, read the close-out record, close the formation out with a debrief, claim an area of the work, see who holds each area, release your claim, and leave. When an area you add overlaps another member's area, MMRY AI alerts you both privately, and you can both keep working.
   Messages reach you as you work, on the next thing that happens in the session, which is why we
   recommend a Claude Code session lead (see
   [3. A message will not wake an idle session](#3-a-message-will-not-wake-an-idle-session)).
-  Listing the formations on your account and claiming an area of the work have not been tested
-  from Codex yet, so this page does not list them.
+  Listing the formations on your account has not been tested from Codex yet, so this page does not
+  list it.
 - **Memory types are the same.** Nothing about how your memories are kept differs by platform.
 
 ---

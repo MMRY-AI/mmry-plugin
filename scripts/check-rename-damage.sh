@@ -65,7 +65,11 @@ LC_ALL=C comm -23 "$tmp/base" "$tmp/head" > "$tmp/gone"
 #   Formations.GetByIdAsync: #31854 moved the connector's status tool, the last caller through the
 #     Formations accessor, from the acting read to the member read (GetForMemberAsync), so nothing
 #     calls the acting read by this name any more.
-RETIRED=" Formations.GetByIdAsync "
+#   mmry/hooks-handlers/formation-claim.sh: #36031 gave Codex the formation_claim, formation_release
+#     and formation_claims tools, so the Codex skill no longer shows the claim script by its installed
+#     path (a script run in Codex's sandbox has no network). The script itself, its name and every
+#     other mention of it are unchanged.
+RETIRED=" Formations.GetByIdAsync mmry/hooks-handlers/formation-claim.sh "
 retired() { case "$RETIRED" in *" $1 "*) return 0 ;; esac; return 1; }
 while IFS= read -r name; do
     [ -n "$name" ] || continue
