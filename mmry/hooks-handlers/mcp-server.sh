@@ -718,7 +718,7 @@ def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) i
    # refused here before the handler runs.
    elif $n == "formation_claim" then
       (str("area") | need("area")) as $area
-      | if ($area | startswith("-")) then error("area cannot begin with -. Give the path, for example src/Billing.") else . end
+      | if ($area | startswith("-")) then error("Enter a repository path such as src/Billing. Paths here can'"'"'t start with a hyphen.") else . end
       | ["formation-claim.sh", $area] + (if (str("repository") // "") != "" then [str("repository")] else [] end)
    elif $n == "formation_release" then ["formation-claim.sh", "--release", (int("claim_id") | need("claim_id"))]
    elif $n == "formation_claims" then ["formation-claim.sh", "--list"]

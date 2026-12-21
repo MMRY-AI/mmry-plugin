@@ -191,6 +191,9 @@ _cc_claim() {
         [[ "$(text_of $i)" == "Nothing was done: "* ]] || { echo "call $i: $(text_of $i)"; return 1; }
     done
     [[ "$(text_of 3610)" == *"area is required"* ]] || { text_of 3610; return 1; }
+    # #36031: the CMO's wording for an area that begins with - (cmo/tone-sweep-143-771.md, replacement A), exact.
+    [ "$(text_of 3611)" = "Nothing was done: Enter a repository path such as src/Billing. Paths here can't start with a hyphen." ] || { text_of 3611; return 1; }
+    [ "$(text_of 3612)" = "Nothing was done: Enter a repository path such as src/Billing. Paths here can't start with a hyphen." ] || { text_of 3612; return 1; }
     [[ "$(text_of 3613)" == *"claim_id must be a positive whole number"* ]] || { text_of 3613; return 1; }
     [[ "$(text_of 3614)" == *"claim_id is required"* ]] || { text_of 3614; return 1; }
     [ ! -s "$REQLOG" ] || { cat "$REQLOG"; return 1; }
