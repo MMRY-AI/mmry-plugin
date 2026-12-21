@@ -29,6 +29,7 @@ The plugin includes pre-built bash scripts for common memory operations. Each is
 | `save-memory.sh` | Store a new memory |
 | `deactivate-memory.sh` | Deactivate a memory |
 | `search-memories.sh` | Search memories by keyword |
+| `memory-perspectives.sh` | Show a memory's full Perspectives: its synthesis and every reflection |
 | `list-groups.sh` | List your permission groups |
 | `list-databases.sh` | List the user's databases (their AI database) |
 | `create-database.sh` | Set up a new database |
@@ -454,6 +455,18 @@ alongside it. Do not show ids to the user unless they ask; `/mmry:search` result
 **Corrections.** When the user says a remembered fact is wrong, or you find one that is out of date,
 this is how to fix it: save the corrected version with `--supersedes <id of the wrong one>`, so only
 the correction is recalled from then on.
+
+## Perspectives
+
+When the account has Perspectives switched on, a recalled memory can carry a short synthesis. In the memories loaded at session start or by `/mmry:load-memories` it is the memory's last line, `Perspectives: ...`; in search results it is an indented `Perspectives: ...` line under the memory's content. Show it beside the memory it belongs to, labelled Perspectives, after the memory's own words, and never present it as part of the memory. A memory without that line has no current synthesis: use the memory alone, and do not wait for or ask for one. A recalled Foundation memory never carries it, but its Perspectives can still be shown on request.
+
+When the user asks for the reasoning or details behind a Perspectives line, or for a memory's reflections, use the `/mmry:perspectives <memory id>` command, or run the script yourself with the id (from `search-memories.sh --ids`):
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/hooks-handlers/memory-perspectives.sh" 71478
+```
+
+It prints the synthesis and each reflection under its position and mindset. It only reads. When none are ready it prints "No Perspectives are ready for this memory yet."; for a memory the user cannot read it prints "No memory with that ID is available to you. Describe what you remember, and your assistant can search the memories you can read." Relay either answer as it is.
 
 ## Search
 
