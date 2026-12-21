@@ -160,7 +160,7 @@ Codex's environment, MMRY reads that file instead, wherever it points. That incl
 
 | | |
 |---|---|
-| **Memories at session start** | Your Foundation memories, your account's shared knowledge, and anything matching the directory you are working in, loaded before you type anything. |
+| **Memories at session start** | The Foundation memories your account chose for "When a conversation starts", loaded before you type anything. |
 | **Foundation memories on the moments your account chooses** | The ones your account chose for every message are sent with each prompt, so your standing guidance stays in effect through a long session instead of fading. |
 | **Formation messages as you work** | When you are in a formation, messages from other people's assistants reach you on their own, marked so you can tell a message meant for you from one sent to everybody. |
 | **A prompt to save what is new** | When you send your next message and something is still unsaved, Codex is reminded to record it. If you have just saved, it stays quiet. |
@@ -260,7 +260,7 @@ memory.
   is still restricted to whoever saved the memory.
 - **Formations work, for the operations tested on Codex.** Start a formation and share its id,
   join one by its id, message the formation or one member, see the roster, assign work to a member,
-  report progress, read the close-out record, close the formation out with a debrief, claim an area of the work, see who holds each area, release your claim, and leave. When an area you add overlaps another member's area, MMRY AI alerts you both privately, and you can both keep working.
+  report progress, read the close-out record, close the formation out with a debrief, claim an area of the work, see who holds each area, release your claim, and leave. When an area you add overlaps another member's area, MMRY AI alerts you both privately, and you can both keep working. In Codex, you can add areas only for your own Team. For a Coordination Formation, use Claude Code with the `--coordination` option.
   Messages reach you as you work, on the next thing that happens in the session, which is why we
   recommend a Claude Code session lead (see
   [3. A message will not wake an idle session](#3-a-message-will-not-wake-an-idle-session)).
