@@ -35,6 +35,6 @@ When Perspectives is on for your account, a recalled memory may include a short 
 ## Result Handling
 
 - **Perspectives ready:** the script prints the synthesis, then each reflection under its position and mindset. Show them as a readable list. Do not add reflections, reorder them or rewrite them.
-- **None ready yet:** the script prints "No Perspectives are ready for this memory yet." Relay that sentence. The memory itself is unaffected.
+- **None ready:** the script prints "No Perspectives are ready for this memory yet." Relay that sentence. The same answer comes back when Perspectives is not switched on for the account, so do not promise that any are coming. The memory itself is unaffected.
 - **A memory the user cannot read:** the script prints "No memory with that ID is available to you. Describe what you remember, and your assistant can search the memories you can read." Relay that as it is, and do not guess why.
 - **Other errors:** pass on the script's message in plain words. Suggest trying again only for a connection problem. For a sign-in or credits message, tell the user what it says to do.
