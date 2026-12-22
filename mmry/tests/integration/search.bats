@@ -64,7 +64,7 @@ _api() {
     local body
     body="$(echo "$response" | sed '$d')"
     [[ "$code" == "200" ]]
-    [[ "$body" == "[]" ]] || { echo "words only should answer []; if search by meaning is on there, run with MNEMO_TEST_SEARCH_MEANING=on"; false; }
+    [[ "$body" == "[]" ]] || { echo "words only should answer []; if search by meaning is on there, run with MNEMO_TEST_SEARCH_MEANING=on"; return 1; }
 }
 
 @test "search: a question nothing matches is answered from this account only (search by meaning)" {
@@ -74,19 +74,19 @@ _api() {
     # An account with no older memory answers once the one saved above has its vector, which may take a minute.
     while :; do
         response="$(_api GET "/api/memories/search?q=XYZNonExistentKeyword99999")"
-        [[ "$(echo "$response" | tail -1)" == "200" ]]
+        [[ "$(echo "$response" | tail -1)" == "200" ]] || return 1
         body="$(echo "$response" | sed '$d')"
         ids="$(echo "$body" | grep -o '"id":[0-9]*' | sed 's/"id"://' || true)"
         [[ -n "$ids" ]] && break
         (( $(date +%s) < until_s )) || break
         sleep 3
     done
-    [[ -n "$ids" ]] || { echo "search by meaning is declared on, and nothing was answered"; false; }
-    (( $(echo "$ids" | wc -l) <= 50 ))
-    [[ -z "$(echo "$ids" | sort | uniq -d)" ]]
+    [[ -n "$ids" ]] || { echo "search by meaning is declared on, and nothing was answered"; return 1; }
+    (( $(echo "$ids" | wc -l) <= 50 )) || { echo "more than 50 were answered"; return 1; }
+    [[ -z "$(echo "$ids" | sort | uniq -d)" ]] || { echo "a memory was answered twice"; return 1; }
     # The first three are read back with this account's key: 200, which another account's memory never is.
     for id in $(echo "$ids" | head -3); do
-        [[ "$(_api GET "/api/memories/${id}" | tail -1)" == "200" ]] || { echo "memory ${id} is not this account's"; false; }
+        [[ "$(_api GET "/api/memories/${id}" | tail -1)" == "200" ]] || { echo "memory ${id} is not this account's"; return 1; }
     done
 }
 
