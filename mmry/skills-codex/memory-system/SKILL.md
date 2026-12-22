@@ -527,7 +527,7 @@ If memories are not loading, the account may not be authenticated on this machin
 bash "${CODEX_HOME:-$HOME/.codex}/mmry/setup/mmry-setup.sh"
 ```
 
-Your browser opens so you can sign in or create an account at mmryai.com with Google, Microsoft or your email and password. Setup saves your credential. Restart Codex when setup finishes.
+Your browser opens so you can sign in or create an account at mmryai.com with Google, Microsoft or your email and password. If your organization requires company sign-in, use your company's Google or Microsoft account. Setup saves your credential. Restart Codex when setup finishes.
 
 ### If the MMRY tools are missing
 
