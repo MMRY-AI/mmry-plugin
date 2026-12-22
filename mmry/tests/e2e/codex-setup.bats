@@ -478,17 +478,31 @@ printf "%s" "$MMRY_MCP_TOOLS"' | jq -c '[.[].name] | sort'
     local expected served loaded
     expected="$(_j010_expected_tools)"
     [[ "$(jq 'length' <<< "$expected")" -gt 0 ]] || { echo "no tools read from mcp-server.sh"; return 1; }
-    run "${clean[@]}" sh "$handlers/codex-hook.sh" mcp-server <<'MCP'
+    # The server stops a handler that outlives MMRY_MCP_HANDLER_TIMEOUT with a watcher that sleeps.
+    # This spec's sleep is a no-op (setup's polling), which would stop memory_load the moment it
+    # began, so the server gets the real sleep, each one's pid recorded and stopped at the end.
+    mkdir -p "$TEST_TMPDIR/mcp-bin"
+    printf '#!/bin/sh\necho $$ >> "%s/j010-sleep-pids"\nexec /bin/sleep "$@"\n' "$TEST_TMPDIR" > "$TEST_TMPDIR/mcp-bin/sleep"
+    chmod +x "$TEST_TMPDIR/mcp-bin/sleep"
+    run "${clean[@]}" PATH="$TEST_TMPDIR/mcp-bin:$PATH" MMRY_MCP_HANDLER_TIMEOUT=30 \
+        sh "$handlers/codex-hook.sh" mcp-server <<'MCP'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"codex","version":"test"}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_load","arguments":{},"_meta":{"sessionId":"j010-codex-2"}}}
 MCP
+    local p
+    for p in $(cat "$TEST_TMPDIR/j010-sleep-pids" 2>/dev/null); do kill "$p" 2>/dev/null || true; done
     [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
     served="$(printf '%s\n' "$output" | jq -c 'select(.id == 2) | [.result.tools[].name] | sort')"
     [[ "$served" == "$expected" ]] || { echo "served:   $served"; echo "expected: $expected"; return 1; }
     loaded="$(printf '%s\n' "$output" | jq -r 'select(.id == 3) | .result.content[0].text // empty')"
-    [[ "$loaded" == *"MMRY AI loaded 1 memories. Read them now: "* ]] || { echo "$output"; return 1; }
+    # A reload asks for the "reload" moment, for which the mock's one Foundation memory is not chosen,
+    # so the count is the account's, not asserted here. What matters: it loaded, with no setup offered,
+    # from the server in the Codex credential (a second startup request, after the session start's).
+    [[ "$loaded" =~ MMRY\ AI\ loaded\ [0-9]+\ memories\.\ Read\ them\ now:\  ]] || { echo "$output"; return 1; }
+    [[ "$loaded" != *"needs to be set up"* ]] || return 1
     [[ "$(printf '%s\n' "$output" | jq -r 'select(.id == 3) | .result.isError')" == "false" ]] || return 1
+    [[ "$(grep -c '^GET http://j010-codex-ready:5291/api/memories/startup' "$TEST_TMPDIR/curl-log.txt")" -ge 2 ]] || return 1
 }
 
 # Case 5 on Codex. See setup-join.bats for the API's answer and the lines it is read from: the
