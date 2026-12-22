@@ -526,10 +526,16 @@ _mmry_jqb_v
 # write goes to /dev/null instead, as it would for a name that cannot be opened.
 _mmry_mem_out="$MEM_FILE"
 mmry_foundation_writable_name "$_mmry_mem_out" || _mmry_mem_out=/dev/null
+# PERSPECTIVES (#36125): a memory's "perspectives" object is not written as a raw field. Its synthesis,
+# when there is one to show (mmry_perspective, mmry-client.sh), is the memory's last line,
+# "Perspectives: ...". A memory without the key is written exactly as before, field for field; a
+# Foundation memory never gets the line. Same single jq, so the load asks for and waits on nothing more.
+# shellcheck disable=SC2016  # the $ names are jq's
 {
     echo "# MMRY AI — Loaded Memories (account ${_MMRY_FND_ACCT})"
     echo ""
-    "$MMRY_JQ" ${_MMRY_JQB:+"$_MMRY_JQB"} -r '.[] | to_entries | map(.key + ": " + (.value | tostring)) | join("\n"), "---"' <<<"$MMRY_RESPONSE"
+    "$MMRY_JQ" ${_MMRY_JQB:+"$_MMRY_JQB"} -r "${MMRY_PERSPECTIVES_JQ}"'.[] | (to_entries | map(select(.key != "perspectives")) | map(.key + ": " + (.value | tostring)) | join("\n")),
+        (mmry_perspective | if . == "" then empty else "Perspectives: " + . end), "---"' <<<"$MMRY_RESPONSE"
 } > "$_mmry_mem_out" 2>/dev/null
 
 # Count memories. Here, from the startup answer, on both hosts (#33480): the Foundation writer below
