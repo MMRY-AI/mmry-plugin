@@ -312,11 +312,11 @@ COMPANY_SIGN_IN_BODY="{\"error\":\"Use your company's Google or Microsoft accoun
         --email "user@testcorp.com" \
         --password "SecurePass1!" \
         --api-url "http://localhost:5291"
-    [[ "$status" -ne 0 ]]
+    [[ "$status" -ne 0 ]] || return 1
     # The sentence is a whole line of the output, with nothing before or after it.
     printf '%s\n' "$output" | grep -Fxq -- "$COMPANY_SIGN_IN_LINE"
-    [[ "$output" != *"Invalid email or password"* ]]
-    [[ "$output" != *"Login failed"* ]]
+    [[ "$output" != *"Invalid email or password"* ]] || return 1
+    [[ "$output" != *"Login failed"* ]] || return 1
     [[ "$output" != *"Logged in successfully"* ]]
 }
 
@@ -327,10 +327,10 @@ COMPANY_SIGN_IN_BODY="{\"error\":\"Use your company's Google or Microsoft accoun
         --email "user@testcorp.com" \
         --password "SecurePass1!" \
         --api-url "http://localhost:5291"
-    [[ "$status" -ne 0 ]]
-    [[ ! -e "$HOME/.claude/mmry-config.json" ]]
-    [[ ! -e "$HOME/.claude/settings.json" ]]
-    [[ ! -e "$HOME/.codex/mmry-config.json" ]]
+    [[ "$status" -ne 0 ]] || return 1
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]] || return 1
+    [[ ! -e "$HOME/.claude/settings.json" ]] || return 1
+    [[ ! -e "$HOME/.codex/mmry-config.json" ]] || return 1
     # The login was asked once, and nothing after it: no key request, no browser authorization.
     grep -q 'POST.*auth/login' "$TEST_TMPDIR/curl-log.txt"
     if grep -q -e 'auth/apikey' -e 'auth/device' "$TEST_TMPDIR/curl-log.txt"; then return 1; fi
@@ -344,9 +344,9 @@ COMPANY_SIGN_IN_BODY="{\"error\":\"Use your company's Google or Microsoft accoun
         --email "wrong@testcorp.com" \
         --password "WrongPass1!" \
         --api-url "http://localhost:5291"
-    [[ "$status" -eq 1 ]]
+    [[ "$status" -eq 1 ]] || return 1
     printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
-    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
+    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]] || return 1
     [[ ! -e "$HOME/.claude/mmry-config.json" ]]
 }
 
@@ -357,7 +357,7 @@ COMPANY_SIGN_IN_BODY="{\"error\":\"Use your company's Google or Microsoft accoun
         --email "wrong@testcorp.com" \
         --password "WrongPass1!" \
         --api-url "http://localhost:5291"
-    [[ "$status" -eq 1 ]]
+    [[ "$status" -eq 1 ]] || return 1
     printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
     [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
 }
@@ -370,15 +370,15 @@ COMPANY_SIGN_IN_BODY="{\"error\":\"Use your company's Google or Microsoft accoun
         --email "wrong@testcorp.com" \
         --password "WrongPass1!" \
         --api-url "http://localhost:5291"
-    [[ "$status" -eq 1 ]]
+    [[ "$status" -eq 1 ]] || return 1
     printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
     [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
 }
 
 @test "#36147 setup: --help says how to set up with company sign-in, beside the password options" {
     run bash "$SETUP_SCRIPT" --help
-    [[ "$status" -eq 0 ]]
-    [[ "$output" == *"$COMPANY_SIGN_IN_HELP"* ]]
+    [[ "$status" -eq 0 ]] || return 1
+    [[ "$output" == *"$COMPANY_SIGN_IN_HELP"* ]] || return 1
     # Beside the options it is about: the line straight after the --email and --password usage line.
     local after
     after="$(printf '%s\n' "$output" | grep -A1 -F -- '--email EMAIL --password PASS' | tail -1)"
