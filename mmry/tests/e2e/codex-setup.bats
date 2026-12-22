@@ -284,8 +284,8 @@ _mock_login() {
     [ "$status" -ne 0 ]
     # The sentence is a whole line of the output, with nothing before or after it.
     printf '%s\n' "$output" | grep -Fxq -- "$COMPANY_SIGN_IN_LINE"
-    [[ "$output" != *"Invalid email or password"* ]]
-    [[ "$output" != *"Login failed"* ]]
+    [[ "$output" != *"Invalid email or password"* ]] || return 1
+    [[ "$output" != *"Login failed"* ]] || return 1
     [ ! -e "$HOME/.codex/mmry-config.json" ]
     [ ! -e "$HOME/.claude/mmry-config.json" ]
     [ ! -e "$HOME/.claude/settings.json" ]
@@ -306,7 +306,7 @@ _mock_login() {
 
     [ "$status" -eq 1 ]
     printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
-    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]]
+    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]] || return 1
     [ ! -e "$HOME/.codex/mmry-config.json" ]
     [ ! -e "$HOME/.claude/mmry-config.json" ]
 }
