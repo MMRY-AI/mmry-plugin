@@ -237,6 +237,19 @@ case "$URL" in
         HTTP_CODE="204"
         RESPONSE_BODY=''
         ;;
+    */api/memories/*/perspectives)
+        # A memory's full Perspectives (#36125), as GET /api/memories/{id}/perspectives answers
+        # (#36124). A test writes an HTTP code to $TEST_TMPDIR/mock-override-perspectives-code and,
+        # optionally, a body to mock-override-perspectives-body; without a body file the body is empty,
+        # as the route's 404 is.
+        if [[ -f "${TEST_TMPDIR:-/tmp}/mock-override-perspectives-code" ]]; then
+            HTTP_CODE="$(cat "${TEST_TMPDIR}/mock-override-perspectives-code")"
+            RESPONSE_BODY="$(cat "${TEST_TMPDIR}/mock-override-perspectives-body" 2>/dev/null || true)"
+        else
+            HTTP_CODE="200"
+            RESPONSE_BODY='{"memoryId":12,"ready":true,"label":"Perspectives","synthesis":"One possibility is to plan ahead.","reflections":[{"position":"Teacher","mindset":"Hope","text":"First reflection."},{"position":"Coach","mindset":"Doubt","text":"Second reflection."}],"generatedAt":"2026-12-19T00:00:00Z","message":null}'
+        fi
+        ;;
     */api/memories/*/related)
         HTTP_CODE="200"
         RESPONSE_BODY='[{"id":2,"topic":"Related Memory","content":"Related content","memoryTier":"Operational","scope":"global","linkType":"related"}]'

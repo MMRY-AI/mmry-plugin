@@ -143,7 +143,7 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     [ "$(answer 9 | jq -c '.result')" = "{}" ]
 }
 
-@test "protocol: tools/list names the thirty-four tools, each with an object input schema" {
+@test "protocol: tools/list names the thirty-five tools, each with an object input schema" {
     # #31789 added the lead's four: formation_start, formation_assign, formation_report and
     # formation_debrief. #32270 added formation_remove, so a lead or an administrator on Codex can
     # take off a member whose session has dropped without the Internet access prompt. #31410 added
@@ -156,9 +156,10 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
     # formation_resume, formation_stop_agents and formation_hold_member, the twenty-ninth. #32011 adds
     # formation_seat and formation_unseat, a Team's seat at a Coordination Formation: thirty-one.
     # #36031 adds formation_claim, formation_release and formation_claims, a member's areas: thirty-four.
+    # #36125 adds memory_perspectives, a memory's full Perspectives on request: thirty-five.
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
     [ "$(answer 2 | jq -r '.result.tools | map(.name) | sort | join(",")')" = \
-      "formation_assign,formation_claim,formation_claims,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_release,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_retire,memory_save,memory_search" ]
+      "formation_assign,formation_claim,formation_claims,formation_debrief,formation_hold,formation_hold_member,formation_idle_limit,formation_join,formation_leave,formation_progress,formation_progress_limit,formation_queue_add,formation_queue_decline,formation_queue_done,formation_queue_list,formation_queue_take,formation_queue_withdraw,formation_release,formation_remove,formation_report,formation_resume,formation_roster,formation_say,formation_seat,formation_start,formation_status,formation_stop_agents,formation_unseat,formation_wait,formation_wait_clear,memory_load,memory_perspectives,memory_retire,memory_save,memory_search" ]
     [ "$(answer 2 | jq -r '[.result.tools[] | .inputSchema.type] | unique | join(",")')" = "object" ]
 }
 
@@ -186,9 +187,10 @@ _codex_would_prompt() { # tool name -> "prompt" or "no-prompt", by Codex 0.160's
     [ "$(answer 2 | jq '[.result.tools[] | .annotations.openWorldHint] | any')" = "false" ]
 }
 
-@test "annotations: search, roster, status, the close-out record, the queue list and the claimed areas are read-only; nothing that changes anything claims to be" {
+@test "annotations: search, a memory's Perspectives, roster, status, the close-out record, the queue list and the claimed areas are read-only; nothing that changes anything claims to be" {
+    # #36125: memory_perspectives only reads (GET /api/memories/{id}/perspectives never starts work).
     mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-    [ "$(answer 2 | jq -r '[.result.tools[] | select(.annotations.readOnlyHint) | .name] | sort | join(",")')" = "formation_claims,formation_queue_list,formation_report,formation_roster,formation_status,memory_search" ]
+    [ "$(answer 2 | jq -r '[.result.tools[] | select(.annotations.readOnlyHint) | .name] | sort | join(",")')" = "formation_claims,formation_queue_list,formation_report,formation_roster,formation_status,memory_perspectives,memory_search" ]
 }
 
 @test "annotations: retiring a memory, closing a formation out and removing a member are the destructive tools, so Codex asks once and offers always" {
