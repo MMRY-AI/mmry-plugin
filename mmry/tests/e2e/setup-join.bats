@@ -566,7 +566,12 @@ _j010_claude_session_start() {
 
     _j010_claude_session_start "j010-claude-before"
     [[ "$status" -eq 0 ]] || return 1
-    [[ "$J010_CONTEXT" == *"MMRY AI is installed but needs to be set up."* ]] || { echo "$output"; return 1; }
+    # The sentence is read from session-start.sh's setup_msg (its first line, up to the first full
+    # stop), never typed here, so rewording the product's message cannot leave this test asserting a copy.
+    local first_sentence
+    first_sentence="$(sed -n 's/^    setup_msg="\([^.]*\.\).*/\1/p' "$PLUGIN_ROOT/hooks-handlers/session-start.sh" | head -1)"
+    [[ -n "$first_sentence" ]] || { echo "no setup_msg sentence read from session-start.sh"; return 1; }
+    [[ "$J010_CONTEXT" == *"$first_sentence"* ]] || { echo "$output"; return 1; }
     [[ "$J010_CONTEXT" == *"bash ~/.claude/mmry/setup/mmry-setup.sh"* ]] || return 1
     [[ "$J010_CONTEXT" == *"Restart Claude Code"* ]] || return 1
     [[ "$J010_CONTEXT" != *"MMRY AI loaded"* ]] || return 1

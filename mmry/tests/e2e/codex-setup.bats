@@ -443,6 +443,35 @@ _j010_nothing_written() {
     done
 }
 
+# Case 2 on Codex. A Codex host with no MMRY credential: the first session start offers setup, in the
+# hook's JSON additionalContext, and loads nothing. On Codex the offer comes from session-start.sh's
+# "THIS HOST HAS NO CREDENTIAL" gate (the _mmry_emit_setup_message call before the client is sourced),
+# not from the later empty-MMRY_API_KEY check, which Codex never reaches. The sentence is read from
+# setup_msg, not typed here.
+@test "J-010 codex case 2: before setup, the first Codex session offers setup and loads nothing" {
+    local handlers="$HOME/.codex/mmry/hooks-handlers"
+    _stage "$HOME/.codex/mmry" > /dev/null
+    [[ ! -e "$HOME/.codex/mmry-config.json" ]] || return 1
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]] || return 1
+    local clean=(env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE -u MMRY_API_URL -u MMRY_API_KEY
+        -u MMRY_AUTH_METHOD -u CLAUDE_PLUGIN_ROOT -u CLAUDE_SESSION_ID HOME="$HOME"
+        MMRY_NO_SELF_UPDATE=1 MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH")
+    printf '{"session_id":"j010-codex-before","hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' \
+        "$TEST_TMPDIR" > "$TEST_TMPDIR/j010-codex-payload.json"
+    run "${clean[@]}" sh "$handlers/codex-hook.sh" session-start < "$TEST_TMPDIR/j010-codex-payload.json"
+    [[ "$status" -eq 0 ]] || return 1
+    local ctx first_sentence
+    ctx="$(printf '%s\n' "$output" | grep '^{' | tail -1 | jq -r '.hookSpecificOutput.additionalContext // empty')"
+    first_sentence="$(sed -n 's/^    setup_msg="\([^.]*\.\).*/\1/p' "$PLUGIN_ROOT/hooks-handlers/session-start.sh" | head -1)"
+    [[ -n "$first_sentence" ]] || { echo "no setup_msg sentence read from session-start.sh"; return 1; }
+    [[ "$ctx" == *"$first_sentence"* ]] || { echo "$output"; return 1; }
+    [[ "$ctx" == *"bash ~/.codex/mmry/setup/mmry-setup.sh"* ]] || { echo "$ctx"; return 1; }
+    [[ "$ctx" == *"Restart Codex"* ]] || { echo "$ctx"; return 1; }
+    [[ "$ctx" != *"MMRY AI loaded"* ]] || return 1
+    if [[ -f "$TEST_TMPDIR/curl-log.txt" ]] && grep -q 'memories/startup' "$TEST_TMPDIR/curl-log.txt"; then return 1; fi
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]] || return 1
+}
+
 # Case 4. The tools Codex is offered, read from mcp-server.sh's own list rather than a number written
 # here: the assignment is evaluated in a child bash, so the shell quoting inside it is honoured.
 _j010_expected_tools() {
