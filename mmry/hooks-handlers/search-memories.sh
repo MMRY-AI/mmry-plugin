@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# search-memories.sh — Search memories by keyword.
-# Usage: bash search-memories.sh [--ids] <KEYWORDS> [SCOPE]
+# search-memories.sh: Search memories by meaning and by their words.
+# Usage: bash search-memories.sh [--ids] <QUERY> [SCOPE]
+#
+# QUERY is a question or a few words, up to 200 characters.
 #
 # --ids (#31847): also print each memory's id, for correcting one. A correction replaces a memory
 # by its id (save-memory.sh --supersedes), and the memories loaded at session start are the

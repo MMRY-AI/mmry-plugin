@@ -175,11 +175,11 @@ MMRY_MCP_TOOLS='[
   {
     "name": "memory_search",
     "title": "Search memories",
-    "description": "Search MMRY AI memories by keyword. Search finds memories that were not loaded at session start. Each match is printed with its id, tier, scope and topic, then its content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.",
+    "description": "Search MMRY AI memories by meaning or words, even those not loaded at session start. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "query": {"type": "string", "description": "Keywords."},
+        "query": {"type": "string", "description": "A question or words, up to 200 characters."},
         "scope": {"type": "string", "description": "Optional scope to narrow the search, for example backend."}
       },
       "required": ["query"]

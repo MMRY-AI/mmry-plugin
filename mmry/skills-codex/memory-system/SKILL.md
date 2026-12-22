@@ -137,10 +137,12 @@ Bad: `We had a long discussion about identifiers and decided UPC was best for va
 
 ## Recalling and searching
 
-Call `memory_search` with keywords as `query`, and optionally a `scope` such as `backend`. Each
-match is printed with its id, tier, scope and topic, then its content.
+Call `memory_search` with a short question or a few words as `query`, up to 200 characters, and
+optionally a `scope` such as `backend`. Keep any exact word, number or code. Each match is printed
+with its id, tier, scope and topic, then its content.
 
-Search finds memories that were not loaded at session start.
+Search finds memories by meaning or by their words, including memories that were not loaded at
+session start. Some results may be only loosely related, so use the ones that answer the question.
 
 When the account has Perspectives switched on, a recalled memory can carry a short synthesis: an
 indented `Perspectives: ...` line under its content in search results, and the memory's last line,

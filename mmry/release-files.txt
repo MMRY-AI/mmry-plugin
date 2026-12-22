@@ -263,6 +263,7 @@ tests/integration/entries.bats
 tests/integration/formation-member-live.bats
 tests/integration/foundation-live.bats
 tests/integration/memory-lifecycle.bats
+tests/integration/search-meaning-live.bats
 tests/integration/search.bats
 tests/integration/session-registration.bats
 tests/integration/session-start-live.bats
@@ -366,6 +367,7 @@ tests/structural/public-text-check.bats
 tests/structural/release-files.bats
 tests/structural/run-codex-mutations.sh
 tests/structural/search-command.bats
+tests/structural/search-wording-35664.bats
 tests/structural/sed-program-scan.awk
 tests/structural/setup_suite.bash
 tests/structural/shared-session-id-isolation.bats
