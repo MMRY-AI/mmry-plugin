@@ -1,4 +1,4 @@
-# mmry release files 2.24.0
+# mmry release files 2.25.0
 .claude-plugin/icon.png
 .claude-plugin/plugin.json
 .codex-plugin/plugin.json
@@ -12,6 +12,7 @@ commands/formation.md
 commands/foundation-status.md
 commands/help.md
 commands/load-memories.md
+commands/perspectives.md
 commands/save.md
 commands/search.md
 commands/setup.md
@@ -78,6 +79,7 @@ hooks-handlers/list-databases.sh
 hooks-handlers/list-groups.sh
 hooks-handlers/make-private.sh
 hooks-handlers/mcp-server.sh
+hooks-handlers/memory-perspectives.sh
 hooks-handlers/mmry-client.sh
 hooks-handlers/plan-accepted-check.sh
 hooks-handlers/precompact-check.sh
@@ -203,8 +205,11 @@ tests/handlers/foundation-status.bats
 tests/handlers/list-groups.bats
 tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
+tests/handlers/mcp-server-claims.bats
 tests/handlers/mcp-server-waiting-limit.bats
 tests/handlers/mcp-server.bats
+tests/handlers/perspectives-36125.bats
+tests/handlers/perspectives-codex-36125.bats
 tests/handlers/plan-accepted.bats
 tests/handlers/precompact-check.bats
 tests/handlers/qa-killers.bats
@@ -260,6 +265,7 @@ tests/integration/entries.bats
 tests/integration/formation-member-live.bats
 tests/integration/foundation-live.bats
 tests/integration/memory-lifecycle.bats
+tests/integration/search-meaning-live.bats
 tests/integration/search.bats
 tests/integration/session-registration.bats
 tests/integration/session-start-live.bats
@@ -285,6 +291,7 @@ tests/setup_suite.bash
 tests/structural/CODEX-MUTATIONS.md
 tests/structural/bash32-portability.bats
 tests/structural/codex-approval-gate.bats
+tests/structural/codex-claim-tools.bats
 tests/structural/codex-coordination-words.bats
 tests/structural/codex-customer-strings.bats
 tests/structural/codex-desktop-trust-claim.bats
@@ -363,6 +370,7 @@ tests/structural/public-text-check.bats
 tests/structural/release-files.bats
 tests/structural/run-codex-mutations.sh
 tests/structural/search-command.bats
+tests/structural/search-wording-35664.bats
 tests/structural/sed-program-scan.awk
 tests/structural/setup_suite.bash
 tests/structural/shared-session-id-isolation.bats

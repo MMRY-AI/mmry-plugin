@@ -31,6 +31,13 @@
 # /api/formations/{id}/members/{memberId} the Claude Code command uses. It says destructive, as a
 # debrief does: the member it names stops receiving anything and cannot put itself back.
 #
+# A MEMBER'S AREAS (#36031). formation_claim, formation_release and formation_claims run
+# formation-claim.sh, the handler /mmry:formation claim runs on Claude Code, so they make the same
+# claim, release and claims calls through the plugin client, under this conversation's membership.
+# Until #36031 they were a script only, which in Codex's sandbox failed with no network (the 1.42
+# Mac proof, P8-C). The service's rules are unchanged: an area that overlaps another member's is
+# declared, and both members are told, exactly as on Claude Code.
+#
 # WHICH CONVERSATION A CALL BELONGS TO. One server may serve several conversations, and the delivery
 # hook keeps formation membership per conversation. Codex puts the conversation's identity on every
 # tools/call it sends: params._meta.sessionId, the same value its hooks receive as session_id and
@@ -168,11 +175,11 @@ MMRY_MCP_TOOLS='[
   {
     "name": "memory_search",
     "title": "Search memories",
-    "description": "Search MMRY AI memories by keyword. Search finds memories that were not loaded at session start. Each match is printed with its id, tier, scope and topic, then its content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.",
+    "description": "Search MMRY AI memories by meaning or words, even those not loaded at session start. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "query": {"type": "string", "description": "Keywords."},
+        "query": {"type": "string", "description": "A question or words, up to 200 characters."},
         "scope": {"type": "string", "description": "Optional scope to narrow the search, for example backend."}
       },
       "required": ["query"]
@@ -199,6 +206,17 @@ MMRY_MCP_TOOLS='[
       "properties": {"working_dir": {"type": "string", "description": "Absolute path of the project directory, so memories matching it are loaded."}}
     },
     "annotations": {"title": "Reload memories", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "memory_perspectives",
+    "title": "Show a memory'"'"'s Perspectives",
+    "description": "Show a memory'"'"'s full Perspectives: its synthesis and every reflection, each under the position and mindset it was written from. Use it when the person asks for the details behind a Perspectives line, or for a memory'"'"'s reflections. Take the id from memory_search. It only reads; nothing is generated.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"id": {"type": "integer", "description": "The memory id, from memory_search."}},
+      "required": ["id"]
+    },
+    "annotations": {"title": "Show a memory'"'"'s Perspectives", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "formation_join",
@@ -517,6 +535,39 @@ MMRY_MCP_TOOLS='[
     "annotations": {"title": "Leave your Formation", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
+    "name": "formation_claim",
+    "title": "Claim an area of the work",
+    "description": "Claim a repository path for this conversation in its Formation. If a new claim overlaps another member'"'"'s claim, MMRY AI alerts both of you privately and lists each overlapping member'"'"'s ID. You can keep working. Agree on who will handle any shared files. Repeating the same claim sends no new alert.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "area": {"type": "string", "description": "The path you are working in, for example src/Billing. Use . for the whole repository."},
+        "repository": {"type": "string", "description": "Optional. Repository name. If omitted, the tool uses the Git repository'"'"'s directory name or, outside Git, the working directory'"'"'s name."},
+        "working_dir": {"type": "string", "description": "Absolute path of the project directory you are working in."}
+      },
+      "required": ["area"]
+    },
+    "annotations": {"title": "Claim an area of the work", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "formation_release",
+    "title": "Release an area you claimed",
+    "description": "Release an area this conversation claimed in its Formation. Get the claim ID from formation_claims. You can release only your own claims. Leaving the Formation releases all of them.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"claim_id": {"type": "integer", "description": "The claim ID from formation_claims."}},
+      "required": ["claim_id"]
+    },
+    "annotations": {"title": "Release an area you claimed", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
+    "name": "formation_claims",
+    "title": "List the claimed areas",
+    "description": "List the claimed areas in this conversation'"'"'s Formation. Each entry shows the member and claim ID. Use formation_release with a claim ID to release one of your own areas.",
+    "inputSchema": {"type": "object", "properties": {}},
+    "annotations": {"title": "List the claimed areas", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
     "name": "formation_seat",
     "title": "Seat your Team in a Coordination Formation",
     "description": "As a lead of this conversation'"'"'s Team, give the Team a seat in the Coordination Formation given by formation_id. Your Team is unchanged, and messages from the Coordination Formation then arrive here beside your Team'"'"'s own. Use this, not formation_join, to bring your Team into a Coordination Formation.",
@@ -536,7 +587,7 @@ MMRY_MCP_TOOLS='[
   }
 ]'
 
-MMRY_MCP_INSTRUCTIONS="MMRY AI is this customer's persistent memory. These tools reach it directly and need no Internet access approval, so use them instead of running MMRY's bash scripts whenever a tool here does the job: saving, searching, correcting, retiring and reloading memories, and starting, joining, messaging, assigning work in, reporting progress in, reading the roster, the status and the close-out record of, closing out (debrief), removing a member from and leaving a Formation, and seating your Team in a Coordination Formation or giving that seat up. A Formation tool acts on this conversation's own Team unless the person names the Coordination Formation; then set coordination to true. For anything without a tool here, follow the memory-system skill."
+MMRY_MCP_INSTRUCTIONS="MMRY AI is this customer's persistent memory. These tools reach it directly and need no Internet access approval, so use them instead of running MMRY's bash scripts whenever a tool here does the job: saving, searching, correcting, retiring and reloading memories and reading a memory's Perspectives, and starting, joining, messaging, assigning work in, reporting progress in, reading the roster, the status and the close-out record of, closing out (debrief), removing a member from and leaving a Formation, claiming an area of the work, releasing it and listing the claimed areas, and seating your Team in a Coordination Formation or giving that seat up. Formation tools act on this conversation's Team by default. If the person names the Coordination Formation, use coordination=true only with tools that support it. Area claims apply to this Team. For anything without a tool here, follow the memory-system skill."
 
 # ---------------------------------------------------------------------------------------------
 # ONE TOOL CALL.
@@ -607,6 +658,8 @@ def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) i
       ["search-memories.sh", "--ids", (str("query") | need("query"))] + (if (str("scope") // "") != "" then [str("scope")] else [] end)
    elif $n == "memory_retire" then ["deactivate-memory.sh", (int("id") | need("id"))]
    elif $n == "memory_load" then ["session-start.sh", "--reload"]
+   # #36125: a memory'"'"'s full Perspectives, read by the same script /mmry:perspectives runs.
+   elif $n == "memory_perspectives" then ["memory-perspectives.sh", (int("id") | need("id"))]
    elif $n == "formation_join" then ["formation-join.sh", (int("formation_id") | need("formation_id"))]
       + (if (str("name") // "") != "" then ["--name", str("name")] else [] end)
    elif $n == "formation_say" then
@@ -698,6 +751,15 @@ def never_with_coord($k; $use): if coord and int($k) != null then error("\($k) i
    elif $n == "formation_roster" then ["formation-roster.sh"] + cflag
    elif $n == "formation_status" then ["formation-status.sh"] + cflag
    elif $n == "formation_leave" then ["formation-leave.sh"]
+   # #36031: a member'"'"'s areas, through formation-claim.sh, the handler /mmry:formation claim runs. An area
+   # that begins with - would be read as one of the handler'"'"'s own switches (--list, --release), so it is
+   # refused here before the handler runs.
+   elif $n == "formation_claim" then
+      (str("area") | need("area")) as $area
+      | if ($area | startswith("-")) then error("Enter a repository path such as src/Billing. Paths here can'"'"'t start with a hyphen.") else . end
+      | ["formation-claim.sh", $area] + (if (str("repository") // "") != "" then [str("repository")] else [] end)
+   elif $n == "formation_release" then ["formation-claim.sh", "--release", (int("claim_id") | need("claim_id"))]
+   elif $n == "formation_claims" then ["formation-claim.sh", "--list"]
    else error("unknown tool: \($n)") end) as $argv
 | "MMRY_SID=\([$sid] | @sh); MMRY_WD=\([$wd] | @sh); MMRY_ARGV=(\($argv | @sh))"
 '

@@ -1902,6 +1902,38 @@ mmry_get_memory_by_id() {
     _mmry_request GET "/api/memories/$1"
 }
 
+# ============================================================================
+# PERSPECTIVES (#36125, the service side is #36124 / DD-241 in MMRY-AI/mmry)
+# ============================================================================
+# A recalled memory (GET /api/memories, /search, /startup, /{id}) carries
+#   "perspectives": {"label": "Perspectives", "synthesis": "..."}
+# when it has a current synthesis. The key is LEFT OUT, not null, when there is none, and the service
+# never sends it on a Foundation memory. Recall never waits for one: what comes back is shown.
+#
+# MMRY_PERSPECTIVES_JQ is a jq definition every recall printer starts its filter with.
+# mmry_perspective, applied to one memory, gives the synthesis as one printable line, or "" when there
+# is nothing to show: no key, a null or non-text synthesis, a blank one, or a Foundation memory (never
+# shown beside Foundation, even if the service were to send it). Control characters and runs of
+# white space become one space, so the server's text cannot break a line or reach the terminal as a
+# control sequence. The label printed is this plugin's own word, "Perspectives", not the server's.
+# shellcheck disable=SC2016  # the $ names are jq's
+MMRY_PERSPECTIVES_JQ='def mmry_perspective:
+    if (type == "object") and (.memoryTier != "Foundation") and ((.perspectives | type) == "object")
+       and ((.perspectives.synthesis | type) == "string")
+    then .perspectives.synthesis | gsub("[[:cntrl:][:space:]]+"; " ") | gsub("^ +| +$"; "")
+    else "" end;
+'
+
+# A memory's full Perspectives, on request (#36125): GET /api/memories/{id}/perspectives. It only
+# reads; it never starts work. 200 answers {memoryId, ready, label, synthesis, reflections:[{position,
+# mindset, text}], generatedAt, message}; ready false has synthesis null, reflections [] and the
+# service's sentence in message. ANY memory the caller cannot read is 404 with an EMPTY body, one
+# answer for every cause, so the caller learns nothing about whether it exists.
+mmry_get_memory_perspectives() {
+    # Usage: mmry_get_memory_perspectives ID   (a positive whole number; the caller checks it)
+    _mmry_request GET "/api/memories/$1/perspectives"
+}
+
 mmry_search_memories() {
     # Usage: mmry_search_memories KEYWORDS [SCOPE] [PROJECT_ID]
     local keywords="$1" scope="${2:-}" project_id="${3:-}"

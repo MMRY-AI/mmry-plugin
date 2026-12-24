@@ -29,6 +29,7 @@ There are no commands to type on Codex. Ask in plain words, and your assistant u
 
 - **Load your memories again now.** "Reload my MMRY memories." (memory_load)
 - **Find something you saved.** "What do you remember about the refund flow?" (memory_search)
+- **See a memory's full Perspectives,** its synthesis and every reflection, when your account has Perspectives switched on. Each time MMRY AI writes a memory's Perspectives in the background, it uses your team's shared credits: one for each reflection and one for the synthesis. "Show me the Perspectives on that memory." (memory_perspectives)
 - **Save a memory.** "Remember this: we deploy on Tuesdays." (memory_save)
 - **Correct a memory.** Tell your assistant what is right. It saves the correction in place of the wrong memory. (memory_save)
 - **Forget a memory.** "Forget the memory about the old staging server." It stops appearing when your memories load or are searched, and MMRY AI keeps it on record. (memory_retire)
@@ -79,7 +80,10 @@ Formation is an optional add-on to your MMRY AI plan. If your account does not h
 - **Let your paused helper agents continue.** (formation_resume)
 - **Pause the helper agents you started so they take no further action.** MMRY AI cannot stop them in Codex, so stop any that should not finish in the Codex window. (formation_stop_agents)
 - **Put a member's helper agents on hold, or lift the hold.** While held, that member's helper agents take no further action; the member itself keeps working. Only the lead can, from its own session. (formation_hold_member)
-- Listing the Formations on your account and claiming an area to work on also work here, through MMRY's scripts. They have not been tested from Codex yet.
+- **Claim an area** to let your Formation know where you plan to work. If your new claim overlaps another member's area, MMRY AI alerts both of you privately and tells you who holds the overlapping area. You can both keep working. (formation_claim)
+- **See every claimed area and who holds each one.** (formation_claims)
+- **Release an area you claimed** when you have finished with it. Leaving the Formation releases all of yours. (formation_release)
+- You can ask Codex to list the Formations on your account. The script for this has not been tested in Codex.
 
 ## Your Foundation directives
 
@@ -108,7 +112,7 @@ Everything with a tool in brackets above is a call to that `mmry_plugin` tool: c
 | Who sees a memory | `hooks-handlers/visibility.sh`, `hooks-handlers/make-private.sh`, `hooks-handlers/list-groups.sh` |
 | AI database (run from the MMRY directory in the Codex home, as the memory-system skill's "Your AI database" section shows) | `hooks-handlers/list-databases.sh`, `hooks-handlers/create-database.sh`, `hooks-handlers/save-entry.sh`, `hooks-handlers/query-entries.sh`, `hooks-handlers/entry-history.sh`, `hooks-handlers/revise-database.sh` |
 | Several entries in one database in one request | `hooks-handlers/save-entries.sh` |
-| Listing Formations, claiming an area | `hooks-handlers/formation-list.sh`, `hooks-handlers/formation-claim.sh` |
+| Listing Formations | `hooks-handlers/formation-list.sh` |
 | Foundation status check | `hooks-handlers/foundation-status.sh` |
 | Setup | `setup/mmry-setup.sh` |
 | Tools check | `hooks-handlers/tools-check.sh` |
