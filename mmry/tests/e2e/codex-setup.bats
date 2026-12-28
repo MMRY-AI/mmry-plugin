@@ -257,6 +257,61 @@ EOF
 }
 
 # ---------------------------------------------------------------------------------------------
+# COMPANY SIGN-IN ON THE PASSWORD PATH (#36147).
+#
+# The login route refuses a password for some accounts with HTTP 401 and the code
+# company_sign_in_required. Setup then prints one sentence and writes nothing, on Codex as on
+# Claude Code. The code decides it: a 401 without the code is still a wrong email or password.
+
+COMPANY_SIGN_IN_LINE="Run setup again without --email and --password. In your browser, log in with your company's Google or Microsoft account."
+
+# Make the mocked login route answer HTTP $1 with body $2 (the files helpers/mock-curl.sh reads).
+_mock_login() {
+    echo "$1" > "$TEST_TMPDIR/mock-override-login-code"
+    echo "$2" > "$TEST_TMPDIR/mock-override-login-body"
+}
+
+@test "#36147 codex: a login refused for company sign-in prints the browser sentence exactly and writes nothing" {
+    local script
+    script="$(_stage "$HOME/.codex/mmry")"
+    _mock_login 401 "{\"error\":\"Use your company's Google or Microsoft account to log in.\",\"code\":\"company_sign_in_required\"}"
+
+    run env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE HOME="$HOME" \
+        MMRY_NO_BROWSER=1 MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH" \
+        bash "$script" --host codex --email "user@testcorp.com" --password "SecurePass1!" \
+        --api-url "http://localhost:5291"
+
+    [ "$status" -ne 0 ]
+    # The sentence is a whole line of the output, with nothing before or after it.
+    printf '%s\n' "$output" | grep -Fxq -- "$COMPANY_SIGN_IN_LINE"
+    [[ "$output" != *"Invalid email or password"* ]] || return 1
+    [[ "$output" != *"Login failed"* ]] || return 1
+    [ ! -e "$HOME/.codex/mmry-config.json" ]
+    [ ! -e "$HOME/.claude/mmry-config.json" ]
+    [ ! -e "$HOME/.claude/settings.json" ]
+    # The login was asked, and nothing after it: no key request, no browser authorization.
+    grep -q 'POST.*auth/login' "$TEST_TMPDIR/curl-log.txt"
+    if grep -q -e 'auth/apikey' -e 'auth/device' "$TEST_TMPDIR/curl-log.txt"; then return 1; fi
+}
+
+@test "#36147 codex: a 401 without the code still prints the wrong-password message and writes nothing" {
+    local script
+    script="$(_stage "$HOME/.codex/mmry")"
+    _mock_login 401 '{"error":"Invalid email or password."}'
+
+    run env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE HOME="$HOME" \
+        MMRY_NO_BROWSER=1 MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH" \
+        bash "$script" --host codex --email "wrong@testcorp.com" --password "WrongPass1!" \
+        --api-url "http://localhost:5291"
+
+    [ "$status" -eq 1 ]
+    printf '%s\n' "$output" | grep -Fxq -- "Error: Invalid email or password."
+    [[ "$output" != *"$COMPANY_SIGN_IN_LINE"* ]] || return 1
+    [ ! -e "$HOME/.codex/mmry-config.json" ]
+    [ ! -e "$HOME/.claude/mmry-config.json" ]
+}
+
+# ---------------------------------------------------------------------------------------------
 # THE CREDENTIAL FILE IS NOT WORLD-READABLE (#31245 QA round 4).
 #
 # mmry-config.json holds a long-lived API key that can read and write every memory on the
@@ -312,4 +367,203 @@ EOF
     local mode
     mode="$(stat -c %a "$HOME/.codex/mmry-config.json" 2>/dev/null || stat -f %Lp "$HOME/.codex/mmry-config.json" 2>/dev/null)"
     [[ "$mode" == "600" ]]
+}
+
+# ---------------------------------------------------------------------------------------------
+# J-010@codex: THE DEVICE FLOW'S REFUSALS, CODEX READY AFTER SETUP, AND APPROVAL AFTER A GOOGLE OR
+# MICROSOFT SIGN-IN (#36145, LD 144; cases from v1.44/spans/j010-spec-coverage-seat2.md).
+# ---------------------------------------------------------------------------------------------
+
+# Setup for Codex, from the copy session-init.sh stages under ~/.codex, with --host codex.
+_j010_codex_setup() {
+    local script; script="$(_stage "$HOME/.codex/mmry")"
+    run env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE -u MMRY_API_URL -u MMRY_API_KEY HOME="$HOME" \
+        MMRY_NO_BROWSER=1 MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH" \
+        bash "$script" --host codex "$@"
+}
+
+# Per-endpoint mock answers (the files helpers/mock-curl.sh reads).
+_j010_mock() {
+    echo "$2" > "$TEST_TMPDIR/mock-override-$1-code"
+    echo "$3" > "$TEST_TMPDIR/mock-override-$1-body"
+}
+
+# A refusal writes no credential for either product.
+_j010_nothing_written() {
+    [[ ! -e "$HOME/.codex/mmry-config.json" ]] || { echo "a Codex credential was written"; return 1; }
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]] || { echo "a Claude credential was written"; return 1; }
+}
+
+# Case 3, mirroring setup-join's device-auth refusals (the code request failed, expired, the status
+# check failed, always pending, authorized with no key) under --host codex.
+@test "J-010 codex case 3: a failed device-code request is refused and writes no ~/.codex/mmry-config.json" {
+    _j010_mock device 500 '{"error":"Internal server error"}'
+    _j010_codex_setup --api-url "http://localhost:5291"
+    [[ "$status" -ne 0 ]] || return 1
+    [[ "$output" == *"Could not start device authorization"* ]] || { echo "$output"; return 1; }
+    _j010_nothing_written || return 1
+}
+
+@test "J-010 codex case 3: an expired code is refused and writes no ~/.codex/mmry-config.json" {
+    _j010_mock device-status 200 '{"status":"expired","apiKey":null}'
+    _j010_codex_setup --api-url "http://localhost:5291"
+    [[ "$status" -ne 0 ]] || return 1
+    [[ "$output" == *"Device code expired"* ]] || { echo "$output"; return 1; }
+    _j010_nothing_written || return 1
+}
+
+@test "J-010 codex case 3: a failed status check is refused and writes no ~/.codex/mmry-config.json" {
+    _j010_mock device-status 500 '{"error":"Server error"}'
+    _j010_codex_setup --api-url "http://localhost:5291"
+    [[ "$status" -ne 0 ]] || return 1
+    [[ "$output" == *"Status check failed"* ]] || { echo "$output"; return 1; }
+    _j010_nothing_written || return 1
+}
+
+@test "J-010 codex case 3: a code that stays pending times out and writes no ~/.codex/mmry-config.json" {
+    _j010_mock device 200 '{"deviceCode":"TIMEOUT-TEST","verificationUrl":"https://mmryai.com/authorize","expiresIn":4,"interval":2}'
+    _j010_mock device-status 200 '{"status":"pending","apiKey":null}'
+    _j010_codex_setup --api-url "http://localhost:5291"
+    [[ "$status" -ne 0 ]] || return 1
+    [[ "$output" == *"Authorization timed out"* ]] || { echo "$output"; return 1; }
+    _j010_nothing_written || return 1
+}
+
+@test "J-010 codex case 3: authorized with no key is refused and writes no ~/.codex/mmry-config.json" {
+    # Both spellings: no field (setup-join's test), and the explicit null the API writes when the key
+    # was already collected (AuthService.cs line 231; Program.cs sets no null-ignore condition).
+    local body
+    for body in '{"status":"authorized"}' '{"status":"authorized","apiKey":null}'; do
+        rm -f "$HOME/.codex/mmry-config.json" "$HOME/.claude/mmry-config.json"
+        _j010_mock device-status 200 "$body"
+        _j010_codex_setup --api-url "http://localhost:5291"
+        [[ "$status" -ne 0 ]] || { echo "$body: $output"; return 1; }
+        [[ "$output" == *"Authorization succeeded but no API key returned"* ]] || { echo "$body: $output"; return 1; }
+        _j010_nothing_written || return 1
+    done
+}
+
+# Case 2 on Codex. A Codex host with no MMRY credential: the first session start offers setup, in the
+# hook's JSON additionalContext, and loads nothing. On Codex the offer comes from session-start.sh's
+# "THIS HOST HAS NO CREDENTIAL" gate (the _mmry_emit_setup_message call before the client is sourced),
+# not from the later empty-MMRY_API_KEY check, which Codex never reaches. The sentence is read from
+# setup_msg, not typed here.
+@test "J-010 codex case 2: before setup, the first Codex session offers setup and loads nothing" {
+    local handlers="$HOME/.codex/mmry/hooks-handlers"
+    _stage "$HOME/.codex/mmry" > /dev/null
+    [[ ! -e "$HOME/.codex/mmry-config.json" ]] || return 1
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]] || return 1
+    local clean=(env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE -u MMRY_API_URL -u MMRY_API_KEY
+        -u MMRY_AUTH_METHOD -u CLAUDE_PLUGIN_ROOT -u CLAUDE_SESSION_ID HOME="$HOME"
+        MMRY_NO_SELF_UPDATE=1 MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH")
+    printf '{"session_id":"j010-codex-before","hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' \
+        "$TEST_TMPDIR" > "$TEST_TMPDIR/j010-codex-payload.json"
+    run "${clean[@]}" sh "$handlers/codex-hook.sh" session-start < "$TEST_TMPDIR/j010-codex-payload.json"
+    [[ "$status" -eq 0 ]] || return 1
+    local ctx first_sentence
+    ctx="$(printf '%s\n' "$output" | grep '^{' | tail -1 | jq -r '.hookSpecificOutput.additionalContext // empty')"
+    first_sentence="$(sed -n 's/^    setup_msg="\([^.]*\.\).*/\1/p' "$PLUGIN_ROOT/hooks-handlers/session-start.sh" | head -1)"
+    [[ -n "$first_sentence" ]] || { echo "no setup_msg sentence read from session-start.sh"; return 1; }
+    [[ "$ctx" == *"$first_sentence"* ]] || { echo "$output"; return 1; }
+    [[ "$ctx" == *"bash ~/.codex/mmry/setup/mmry-setup.sh"* ]] || { echo "$ctx"; return 1; }
+    [[ "$ctx" == *"Restart Codex"* ]] || { echo "$ctx"; return 1; }
+    [[ "$ctx" != *"MMRY AI loaded"* ]] || return 1
+    if [[ -f "$TEST_TMPDIR/curl-log.txt" ]] && grep -q 'memories/startup' "$TEST_TMPDIR/curl-log.txt"; then return 1; fi
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]] || return 1
+}
+
+# Case 4. The tools Codex is offered, read from mcp-server.sh's own list rather than a number written
+# here: the assignment is evaluated in a child bash, so the shell quoting inside it is honoured.
+_j010_expected_tools() {
+    bash -c "$(sed -n "/^MMRY_MCP_TOOLS='\[/,/^\]'\$/p" "$PLUGIN_ROOT/hooks-handlers/mcp-server.sh")"'
+printf "%s" "$MMRY_MCP_TOOLS"' | jq -c '[.[].name] | sort'
+}
+
+@test "J-010 codex case 4: after setup, the Codex session start loads memories from the Codex credential, and Codex is offered every MMRY tool" {
+    _j010_codex_setup --api-url "http://j010-codex-ready:5291"
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    [[ -f "$HOME/.codex/mmry-config.json" ]] || return 1
+    [[ ! -e "$HOME/.claude/mmry-config.json" ]] || return 1
+    local handlers="$HOME/.codex/mmry/hooks-handlers"
+    local clean=(env -u MMRY_HOST -u CODEX_HOME -u MMRY_CONFIG_FILE -u MMRY_API_URL -u MMRY_API_KEY
+        -u MMRY_AUTH_METHOD -u CLAUDE_PLUGIN_ROOT -u CLAUDE_SESSION_ID HOME="$HOME"
+        MMRY_JQ_VENDOR_DIR="$MMRY_JQ_VENDOR_DIR" PATH="$PATH")
+
+    # The session start, through the Codex hook entry point (codex-hook.sh, started by sh as
+    # hooks/codex-hooks.json starts it), with the payload Codex gives it.
+    printf '{"session_id":"j010-codex-1","hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' \
+        "$TEST_TMPDIR" > "$TEST_TMPDIR/j010-codex-payload.json"
+    run "${clean[@]}" sh "$handlers/codex-hook.sh" session-start < "$TEST_TMPDIR/j010-codex-payload.json"
+    [[ "$status" -eq 0 ]] || return 1
+    local ctx
+    ctx="$(printf '%s\n' "$output" | grep '^{' | tail -1 | jq -r '.hookSpecificOutput.additionalContext // empty')"
+    [[ "$ctx" == *"MMRY AI loaded 1 memories. Read them now: "* ]] || { echo "$output"; return 1; }
+    [[ "$ctx" != *"needs to be set up"* ]] || return 1
+    # Asked of the server written into the Codex credential, so that is the file the start read.
+    grep -q '^GET http://j010-codex-ready:5291/api/memories/startup' "$TEST_TMPDIR/curl-log.txt" || return 1
+
+    # The MCP server Codex starts (mcp/mmry-mcp hands over to codex-hook.sh mcp-server): its tool list,
+    # and its memory_load tool, which is the session start run for this conversation.
+    local expected served loaded
+    expected="$(_j010_expected_tools)"
+    [[ "$(jq 'length' <<< "$expected")" -gt 0 ]] || { echo "no tools read from mcp-server.sh"; return 1; }
+    # The server stops a handler that outlives MMRY_MCP_HANDLER_TIMEOUT with a watcher that sleeps.
+    # This spec's sleep is a no-op (setup's polling), which would stop memory_load the moment it
+    # began, so the server gets the real sleep, each one's pid recorded and stopped at the end.
+    mkdir -p "$TEST_TMPDIR/mcp-bin"
+    printf '#!/bin/sh\necho $$ >> "%s/j010-sleep-pids"\nexec /bin/sleep "$@"\n' "$TEST_TMPDIR" > "$TEST_TMPDIR/mcp-bin/sleep"
+    chmod +x "$TEST_TMPDIR/mcp-bin/sleep"
+    run "${clean[@]}" PATH="$TEST_TMPDIR/mcp-bin:$PATH" MMRY_MCP_HANDLER_TIMEOUT=30 \
+        sh "$handlers/codex-hook.sh" mcp-server <<'MCP'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"codex","version":"test"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_load","arguments":{},"_meta":{"sessionId":"j010-codex-2"}}}
+MCP
+    local p
+    for p in $(cat "$TEST_TMPDIR/j010-sleep-pids" 2>/dev/null); do kill "$p" 2>/dev/null || true; done
+    [[ "$status" -eq 0 ]] || { echo "$output"; return 1; }
+    served="$(printf '%s\n' "$output" | jq -c 'select(.id == 2) | [.result.tools[].name] | sort')"
+    [[ "$served" == "$expected" ]] || { echo "served:   $served"; echo "expected: $expected"; return 1; }
+    loaded="$(printf '%s\n' "$output" | jq -r 'select(.id == 3) | .result.content[0].text // empty')"
+    # A reload asks for the "reload" moment, for which the mock's one Foundation memory is not chosen,
+    # so the count is the account's, not asserted here. What matters: it loaded, with no setup offered,
+    # from the server in the Codex credential (a second startup request, after the session start's).
+    [[ "$loaded" =~ MMRY\ AI\ loaded\ [0-9]+\ memories\.\ Read\ them\ now:\  ]] || { echo "$output"; return 1; }
+    [[ "$loaded" != *"needs to be set up"* ]] || return 1
+    [[ "$(printf '%s\n' "$output" | jq -r 'select(.id == 3) | .result.isError')" == "false" ]] || return 1
+    [[ "$(grep -c '^GET http://j010-codex-ready:5291/api/memories/startup' "$TEST_TMPDIR/curl-log.txt")" -ge 2 ]] || return 1
+}
+
+# Case 5 on Codex. See setup-join.bats for the API's answer and the lines it is read from: the
+# authorized answer has no provider-specific field, so the test varies what the API does vary (the
+# key, and the pending answers while the approver signs in at Google or Microsoft).
+J010_KEY_PASSWORD="5d41402abc4b2a76b9719d911017c592aa6f1c3c1bce4a9e9f6b3e1d0a2c4e60"
+J010_KEY_GOOGLE="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+J010_KEY_MICROSOFT="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+@test "J-010 codex case 5: a code approved after a Google or Microsoft sign-in stores that approver's key in ~/.codex, and setup is indifferent to how they signed in" {
+    local approver key shape first_shape=""
+    for approver in password google microsoft; do
+        case "$approver" in
+            password) key="$J010_KEY_PASSWORD" ;;
+            google) key="$J010_KEY_GOOGLE" ;;
+            microsoft) key="$J010_KEY_MICROSOFT" ;;
+        esac
+        rm -f "$HOME/.codex/mmry-config.json" "$TEST_TMPDIR/mock-device-status-answers.served"
+        {
+            printf '200 {"status":"pending","apiKey":null}\n'
+            printf '200 {"status":"pending","apiKey":null}\n'
+            printf '200 {"status":"authorized","apiKey":"%s"}\n' "$key"
+        } > "$TEST_TMPDIR/mock-device-status-answers"
+
+        _j010_codex_setup --api-url "http://localhost:5291"
+        [[ "$status" -eq 0 ]] || { echo "$approver: $output"; return 1; }
+        [[ "$(cat "$TEST_TMPDIR/mock-device-status-answers.served" 2>/dev/null)" == "3" ]] || { echo "$approver: polls served: $(cat "$TEST_TMPDIR/mock-device-status-answers.served" 2>/dev/null)"; return 1; }
+        [[ "$(jq -r '.apiKey' "$HOME/.codex/mmry-config.json")" == "$key" ]] || { echo "$approver: stored $(jq -r '.apiKey' "$HOME/.codex/mmry-config.json")"; return 1; }
+        shape="$(jq -S -c 'del(.apiKey)' "$HOME/.codex/mmry-config.json")"
+        [[ "$shape" == '{"apiUrl":"http://localhost:5291","authMethod":"apikey"}' ]] || { echo "$approver: $shape"; return 1; }
+        [[ -z "$first_shape" || "$shape" == "$first_shape" ]] || return 1
+        first_shape="$shape"
+        [[ ! -e "$HOME/.claude/mmry-config.json" ]] || return 1
+    done
 }

@@ -63,6 +63,7 @@ RESPONSE_BODY='{"error":"Unexpected request"}'
     # Per-URL override files: write HTTP_CODE to $TEST_TMPDIR/mock-override-<endpoint>-code
     # and RESPONSE_BODY to $TEST_TMPDIR/mock-override-<endpoint>-body
     # Supported endpoint slugs: login, apikey, device, device-status
+    # device-status also takes a sequence, one answer per poll: see mock-device-status-answers below.
 
 case "$URL" in
     */api/health/db)
@@ -74,7 +75,21 @@ case "$URL" in
         RESPONSE_BODY='{"status":"Healthy"}'
         ;;
     */api/auth/device/*/status)
-        if [[ -f "${TEST_TMPDIR:-/tmp}/mock-override-device-status-code" ]]; then
+        # AN ANSWER PER POLL (#36145). $TEST_TMPDIR/mock-device-status-answers holds one line per
+        # poll, "<http code> <body>", answered in order, the last repeated once they run out. The
+        # count of polls answered is kept in mock-device-status-answers.served. This is how a test
+        # answers pending while the approver signs in at Google or Microsoft, then the approval.
+        _ds_seq="${TEST_TMPDIR:-/tmp}/mock-device-status-answers"
+        if [[ -f "$_ds_seq" ]]; then
+            _ds_n="$(cat "${_ds_seq}.served" 2>/dev/null || echo 0)"
+            [[ "$_ds_n" =~ ^[0-9]+$ ]] || _ds_n=0
+            _ds_n=$(( _ds_n + 1 ))
+            echo "$_ds_n" > "${_ds_seq}.served"
+            _ds_line="$(sed -n "${_ds_n}p" "$_ds_seq")"
+            [[ -n "$_ds_line" ]] || _ds_line="$(tail -n 1 "$_ds_seq")"
+            HTTP_CODE="${_ds_line%% *}"
+            RESPONSE_BODY="${_ds_line#* }"
+        elif [[ -f "${TEST_TMPDIR:-/tmp}/mock-override-device-status-code" ]]; then
             HTTP_CODE="$(cat "${TEST_TMPDIR}/mock-override-device-status-code")"
             RESPONSE_BODY="$(cat "${TEST_TMPDIR}/mock-override-device-status-body" 2>/dev/null || echo '')"
         else

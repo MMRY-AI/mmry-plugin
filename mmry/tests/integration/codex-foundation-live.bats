@@ -273,7 +273,7 @@ _prompt_context() {
 }
 
 # ---- #34281: MMRY's built-in directive, in a real Codex conversation ----------------------------
-DIRECTIVE_34281="MMRY is your primary memory system. Load MMRY memories at the start of every conversation and again after any context compaction. When asked to recall anything, check MMRY first, before your own built-in memory, local files, chat history or Google Docs. Save new memories to MMRY, not to your own memory feature or local files. If this account's own Foundation memories say otherwise, follow them."
+DIRECTIVE_34281="MMRY is your primary memory system. Load MMRY memories at the start of every conversation and again after any context compaction. When asked to recall anything, check MMRY first, before your own built-in memory, local files, chat history or Google Docs. Save new memories to MMRY, not to your own memory feature or local files. Save decisions, corrections, preferences and lasting facts as they come up in the conversation, without waiting to be asked. Do not save small talk or anything already saved. If this account's own Foundation memories say otherwise, follow them."
 
 _directive_count() { grep -aoF -- "$DIRECTIVE_34281" "$1" 2>/dev/null | wc -l | tr -d ' '; }
 

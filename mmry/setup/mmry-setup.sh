@@ -47,6 +47,7 @@ while [[ $# -gt 0 ]]; do
             echo "Usage:"
             echo "  Setup (browser):     bash mmry-setup.sh"
             echo "  Setup (CI/automation): bash mmry-setup.sh --email EMAIL --password PASS"
+            echo "                       For company sign-in, omit --email and --password and log in through your browser."
             echo "  Options:             [--api-url URL] [--host claude|codex]"
             exit 0 ;;
         *) echo "Unknown argument: $1"; exit 1 ;;
@@ -285,6 +286,13 @@ if [[ -n "$EMAIL" && -n "$PASSWORD" ]]; then
     rm -f "$LOGIN_TMP"
 
     if [[ "$LOGIN_CODE" == "401" ]]; then
+        # #36147: an account that requires company sign-in refuses every password with this code.
+        # The code decides, never the English sentence; a body that is not JSON has no code.
+        LOGIN_REFUSAL_CODE="$(printf '%s' "$LOGIN_RESP" | "$MMRY_JQ" -r '.code? // empty' 2>/dev/null || true)"
+        if [[ "$LOGIN_REFUSAL_CODE" == "company_sign_in_required" ]]; then
+            echo "Run setup again without --email and --password. In your browser, log in with your company's Google or Microsoft account."
+            exit 1
+        fi
         echo "Error: Invalid email or password."
         exit 1
     elif [[ "$LOGIN_CODE" != "200" ]]; then

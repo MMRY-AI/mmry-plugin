@@ -78,9 +78,9 @@ or the wrong folder:
 & (Join-Path (Split-Path (Split-Path (Split-Path (git --exec-path)))) 'bin\bash.exe') "$(if ($env:CODEX_HOME) { $env:CODEX_HOME } else { "$env:USERPROFILE\.codex" })\mmry\setup\mmry-setup.sh"
 ```
 
-It opens a browser so you can sign in at [mmryai.com](https://mmryai.com), then writes your
-credential to `${CODEX_HOME:-$HOME/.codex}/mmry-config.json`. If the browser does not open, the
-script prints a URL to paste.
+Your browser opens so you can sign in or create an account at [mmryai.com](https://mmryai.com) with Google, Microsoft or your email and password. If your organization requires company sign-in, use your company's Google or Microsoft account.
+
+Setup then writes your credential to `${CODEX_HOME:-$HOME/.codex}/mmry-config.json`. If the browser does not open, the script prints a URL to paste.
 
 **Why the command is written that way.** Codex reads `CODEX_HOME` to find its own configuration and
 MMRY follows it, so your files are under `$CODEX_HOME` if you have set it and under `~/.codex` if
