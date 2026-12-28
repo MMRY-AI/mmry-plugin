@@ -151,14 +151,15 @@ jobs:
               this.reviewed = false;
               const prompt = () => /Ask Codex to do anything/.test(this.text()), review = () => /Hooks need review/.test(this.text());
               if (!await this.until(() => prompt() || review(), 60000)) { log('    NEITHER prompt nor review after 60 s, exited:', this.gone); this.shot('stuck', true); return this; }
-              await sleep(1500);
+              // The prompt can be drawn first and the review a moment later, so give the review time to come
+              await this.until(review, 15000); await sleep(1500);
               if (review()) {
                 this.reviewed = true; this.shot('review', !this.h.printed); this.h.printed = true;
                 this.p.write('\x1b[B'); await this.until(() => /› 2\. Trust all and continue/.test(this.text()), 5000);
                 log('    review shown; chosen line:', (this.text().match(/›.*/) || ['?'])[0]);
                 this.p.write('\r'); await this.until(() => prompt() && !review(), 30000);
               } else log('    no hook review shown');
-              await sleep(8000); this.shot('open'); return this;
+              await sleep(5000); this.shot('open'); return this;
             }
             async say(label, call) {
               const from = reqs.length, before = this.refused(); nextCall = call || null;
