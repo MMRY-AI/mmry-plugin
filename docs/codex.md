@@ -53,6 +53,12 @@ that the review is done. Restart the Codex CLI and see whether it asks for one.
 no hook has changed. Restart the Codex CLI and choose **Trust all and continue**, the same way as
 the first time. MMRY's hooks do not work until you do, so your memories do not load.
 
+**To use a tool that is new in an update,** such as `formation_waiting_limit`, which changes a
+Formation's waiting limit when you ask, there is one more step. Quit Codex, run
+`codex app-server daemon restart` in a terminal, then open Codex again. Codex keeps a background
+server running after you quit, and this restarts it so that it loads the new tool. We tested this
+on Windows and on a Mac with Codex CLI 0.179.0.
+
 If your organisation has set `allow_managed_hooks_only = true` in its Codex requirements policy,
 MMRY's hooks cannot be installed at all. Ask your administrator.
 
@@ -309,6 +315,7 @@ separate credentials and separate directories on purpose.
 | Your assistant says "MMRY needs Git for Windows", or nothing at all happens on Windows | Git for Windows is not installed, or not where MMRY looks for it. Install it from [gitforwindows.org](https://gitforwindows.org) with its default options and start a new session. To check, run `git --version` in PowerShell; an error there means the same thing. |
 | Saving, searching or joining a group fails with "HTTP 000" or a permission error | Your assistant ran one of MMRY's scripts instead of MMRY's own tools, and Codex's sandbox blocked it. Ask it to use MMRY's tools. If it says they are not available, see the next row. |
 | The MMRY tools are missing from a conversation, or a Formation message says they are | Find out why in one step: ask your assistant, or run in a terminal, `bash "${CODEX_HOME:-$HOME/.codex}/mmry/hooks-handlers/tools-check.sh"`. It changes nothing and needs no network. Its first line says `running` or `not started`, the next line says why, and the rest says what to do. To get the tools back and keep the conversation's place in a Formation: do what the check names, quit Codex completely, then reopen the same conversation (in the desktop app, from the conversation list; in a terminal, `codex resume` with the id the check prints). Do not start a new conversation for it, leave and rejoin the Formation, or use the `mmry_formation_*` connector tools: each of those joins as someone else. If the check says MMRY's launcher is not executable, run the same command with `--recover` added. |
+| A new MMRY AI tool is missing after an update, and the other MMRY tools work | Quit Codex, run `codex app-server daemon restart` in a terminal, then open Codex again. For example, this brings in the tool that changes a Formation's waiting limit when you ask. We tested this on Windows and on a Mac with Codex CLI 0.179.0. |
 | Setup says "Failed to translate" or `execvpe(/bin/bash) failed` | You ran it in PowerShell and it picked the Linux subsystem's bash. Use the Git Bash window, or the explicit PowerShell form above. |
 | Memories load but nothing saves | Ask the assistant to save with MMRY's `memory_save` tool and show you what it returns. If it says the tool is not available, see the row above on missing MMRY tools. |
 | Your session is not in your session list | Codex sessions are listed as `codex`. Your list shows your own sessions only. |

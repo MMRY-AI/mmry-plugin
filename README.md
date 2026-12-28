@@ -139,7 +139,7 @@ Restart Claude Code. Claude will guide you through setup automatically. Restart 
 
 ## Auto-Updates
 
-When installed from the MMRY AI marketplace, the plugin updates itself when Claude Code or Codex starts, checking for a new version at most once an hour. On Claude Code no action is needed. On OpenAI Codex, restart the Codex command-line tool after an update. It asks you to review MMRY AI's hooks once for that release: choose **Trust all and continue**, the same way as the first time.
+When installed from the MMRY AI marketplace, the plugin updates itself when Claude Code or Codex starts, checking for a new version at most once an hour. On Claude Code no action is needed. On OpenAI Codex, restart the Codex command-line tool after an update. It asks you to review MMRY AI's hooks once for that release: choose **Trust all and continue**, the same way as the first time. To use a tool that is new in the update, such as the one that changes a Formation's waiting limit when you ask, quit Codex, run `codex app-server daemon restart` in a terminal, then open Codex again.
 
 **Keep your own files outside the plugin.** Each update makes the plugin's folders (such as `hooks-handlers`, `commands` and `skills`) match the new release exactly, so any file you place inside one of them is removed when the plugin updates. Keep your own scripts, notes and commands outside the plugin, for example in your project folder, or in `~/.claude/commands` for your own Claude Code commands. Your MMRY AI sign-in (`mmry-config.json`) and the plugin's logs are kept.
 
