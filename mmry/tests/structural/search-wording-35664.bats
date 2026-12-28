@@ -1,7 +1,10 @@
 #!/usr/bin/env bats
-# search-wording-35664.bats - pins the cleared wording for search by meaning, word for word
-# (#35664; cmo-mmry, 2026-12-21, copy-search-cleared.md section E). Each line of each cleared text
-# must be a part of a line of its file, and the word-only wording it replaces must be gone.
+# search-wording-35664.bats - the service ships with search by meaning switched off, so the plugin
+# says what word search does (#35664, lead decision 18 of 1.45). Each line of each text that ships must
+# be a part of a line of its file, and the held wording must not be in any file a customer or an
+# assistant reads. The held wording is cleared (copy-search-cleared.md section E) and goes back, with
+# these tests turned round, in the patch that switches search by meaning on
+# (plans/MMRY/v1.45/35664/wording-to-put-back.md).
 
 load '../helpers/test-helper'
 
@@ -31,113 +34,113 @@ _memory_search() {
 
 @test "35664 E1: the search script header" {
     _has hooks-handlers/search-memories.sh \
-        '# search-memories.sh: Search memories by meaning and by their words.' \
-        '# Usage: bash search-memories.sh [--ids] <QUERY> [SCOPE]' \
-        '#' \
-        '# QUERY is a question or a few words, up to 200 characters.'
-    _lacks hooks-handlers/search-memories.sh 'Search memories by keyword.'
-    _lacks hooks-handlers/search-memories.sh '<KEYWORDS> [SCOPE]'
+        '# search-memories.sh: Search memories by keyword.' \
+        '# Usage: bash search-memories.sh [--ids] <KEYWORDS> [SCOPE]'
+    _lacks hooks-handlers/search-memories.sh '<QUERY> [SCOPE]'
+    _lacks hooks-handlers/search-memories.sh 'QUERY is a question'
 }
 
-@test "35664 E2: memory_search is described by the cleared words, then the unchanged last sentence" {
+@test "35664 E2: memory_search is described as a keyword search" {
     local got
     got="$(_memory_search .description)"
-    [ "$got" = 'Search MMRY AI memories by meaning or words, even those not loaded at session start. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.' ] || { echo "$got"; return 1; }
+    [ "$got" = 'Search MMRY AI memories by keyword. Search finds memories that were not loaded at session start. Each match is printed with its id, tier, scope and topic, then its content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.' ] || { echo "$got"; return 1; }
 }
 
-@test "35664 E3: the query argument says a question or words and names the limit" {
+@test "35664 E3: the query argument says keywords" {
     local got
     got="$(_memory_search .inputSchema.properties.query.description)"
-    [ "$got" = 'A question or words, up to 200 characters.' ] || { echo "$got"; return 1; }
+    [ "$got" = 'Keywords.' ] || { echo "$got"; return 1; }
 }
 
 @test "35664 E4: /mmry:search description and opening" {
     _has commands/search.md \
-        'description: "Search your MMRY AI memories by meaning or by words, on demand, during a session."' \
-        '---' \
-        'Search your MMRY AI memories by meaning or by words, on demand, during a session.' \
-        'Usage: `/mmry:search <question or words> [scope]`' \
-        '## What This Does' \
-        'Runs a live search of your memories, by what they mean or by the words in them, and shows the matches.'
-    _lacks commands/search.md 'by keyword'
-    _lacks commands/search.md 'live keyword search'
-    _lacks commands/search.md '<keywords> [scope]'
+        'description: "Search your MMRY AI memories by keyword, on demand, during a session."' \
+        'Search your MMRY AI memories by keyword, on demand, during a session.' \
+        'Usage: `/mmry:search <keywords> [scope]`' \
+        'Runs a live keyword search against your memories and shows the matches. Use it any'
+    _lacks commands/search.md 'Runs a live search of your memories'
 }
 
-@test "35664 E5: /mmry:search reads a question or keywords" {
+@test "35664 E5: /mmry:search reads keywords" {
+    _has commands/search.md '   - **keywords** - the words to search for (may be more than one word).'
+    _lacks commands/search.md '**query**'
+}
+
+@test "35664 E6: /mmry:search passes the keywords" {
     _has commands/search.md \
-        '   - **query** - the question or keywords to search for, in the user'\''s own words, up to 200' \
-        '     characters. If it is longer, shorten it and keep every exact word, number and code.'
-    _lacks commands/search.md '**keywords** - the words to search for'
-}
-
-@test "35664 E6: /mmry:search passes the query" {
-    _has commands/search.md \
-        'narrow to a scope, leave scope empty and treat the entire input as the query.'
-    _lacks commands/search.md 'treat the entire input as keywords'
-    _lacks commands/search.md 'passing keywords as the first'
-    _lacks commands/search.md '"KEYWORDS" "SCOPE"'
-}
-
-@test "35664 E6: the hook call and the sentence above it name the query" {
-    _has commands/search.md 'passing the query as the first' '"QUERY" "SCOPE"'
+        'narrow to a scope, leave scope empty and treat the entire input as keywords.' \
+        'passing keywords as the first' '"KEYWORDS" "SCOPE"'
+    _lacks commands/search.md '"QUERY" "SCOPE"'
+    _lacks commands/search.md 'the entire input as the query'
 }
 
 @test "35664 E7: /mmry:search results" {
     _has commands/search.md \
-        '  add memory IDs; present what the hook returned. Some matches may be only loosely related' \
-        '  to the search, so do not present every one as an answer. If exactly 50 come back, there' \
-        '  may be more: say so, and offer a more specific search.' \
-        '- **No matches:** the hook prints "Found 0 memories". Relay that as a friendly note that' \
-        '  nothing matched, and suggest different words or dropping the scope.' \
-        '- **Empty search:** the hook exits'
-    _lacks commands/search.md 'broadening the keywords'
-    _lacks commands/search.md '**Empty keywords:**'
+        '  add memory IDs; present what the hook returned.' \
+        '  nothing matched, and suggest broadening the keywords or dropping the scope.' \
+        '- **Empty keywords:** the hook exits with "Keywords required". Do not surface a raw'
+    _lacks commands/search.md 'If exactly 50 come back'
+    _lacks commands/search.md 'suggest different words'
+    _lacks commands/search.md '**Empty search:**'
 }
 
 @test "35664 E8: /mmry:search advice" {
     _has commands/search.md \
-        '- Search the way the user would say it. A short question and a few meaningful words both work.' \
-        '  Always keep an exact word, number or code the user gave.'
-    _lacks commands/search.md 'Keep keywords tight'
+        '- Keep keywords tight. One to three meaningful words search better than a full sentence.'
+    _lacks commands/search.md 'Search the way the user would say it'
 }
 
 @test "35664 E9: /mmry:help quick list" {
-    _has commands/help.md \
-        '- `/mmry:search <question or words> [scope]` searches your memories and lists the matches.'
-    _lacks commands/help.md '/mmry:search <keywords> [scope]'
+    _has commands/help.md '- `/mmry:search <keywords> [scope]` searches your memories and lists the matches.'
 }
 
 @test "35664 E10: /mmry:help detail" {
-    _has commands/help.md \
-        '- **`/mmry:search <question or words> [scope]`** runs a search on demand, by meaning or by words, and lists the matches,'
-    _lacks commands/help.md 'runs a search on demand and lists'
+    _has commands/help.md '- **`/mmry:search <keywords> [scope]`** runs a search on demand and lists the matches,'
 }
 
 @test "35664 E11: the skill scripts table" {
-    _has skills/memory-system/SKILL.md \
-        '| `search-memories.sh` | Search memories by meaning or by words |'
-    _lacks skills/memory-system/SKILL.md 'Search memories by keyword'
+    _has skills/memory-system/SKILL.md '| `search-memories.sh` | Search memories by keyword |'
 }
 
 @test "35664 E12: the skill Search section" {
     _has skills/memory-system/SKILL.md \
-        'Search finds memories by meaning or by the words in their topic and content, including memories that were not loaded at session start. Pass a short question or a few words, up to 200 characters, and keep any exact word, number or code. Some results may be only loosely related, so use the ones that answer the question.'
-    _lacks skills/memory-system/SKILL.md 'Search finds memories by keyword'
+        'Search finds memories by keyword across their topic and content, including memories that were not loaded at session start.'
+    _lacks skills/memory-system/SKILL.md 'Pass a short question'
 }
 
 @test "35664 E13: the command named in the skill" {
-    _has skills/memory-system/SKILL.md \
-        'with the `/mmry:search <question or words> [scope]` command'
-    _lacks skills/memory-system/SKILL.md '/mmry:search <keywords> [scope]'
+    _has skills/memory-system/SKILL.md 'with the `/mmry:search <keywords> [scope]` command'
 }
 
 @test "35664 E14: the Codex skill" {
     _has skills-codex/memory-system/SKILL.md \
-        'Call `memory_search` with a short question or a few words as `query`, up to 200 characters, and' \
-        'optionally a `scope` such as `backend`. Keep any exact word, number or code. Each match is printed' \
-        'with its id, tier, scope and topic, then its content.' \
-        'Search finds memories by meaning or by their words, including memories that were not loaded at' \
-        'session start. Some results may be only loosely related, so use the ones that answer the question.'
-    _lacks skills-codex/memory-system/SKILL.md 'with keywords as `query`'
+        'Call `memory_search` with keywords as `query`, and optionally a `scope` such as `backend`. Each' \
+        'match is printed with its id, tier, scope and topic, then its content.' \
+        'Search finds memories that were not loaded at session start.'
+    _lacks skills-codex/memory-system/SKILL.md 'Keep any exact word, number or code'
+}
+
+# Every file a customer or an assistant reads, not only the ones above. README.md is beside the plugin folder.
+@test "35664: no plugin text says search matches by meaning" {
+    local dir="$BATS_TEST_TMPDIR/read" phrase found=0
+    mkdir -p "$dir"
+    cp -R "$PLUGIN_ROOT/commands" "$PLUGIN_ROOT/skills" "$PLUGIN_ROOT/skills-codex" "$PLUGIN_ROOT/hooks-handlers" \
+        "$PLUGIN_ROOT/hooks" "$PLUGIN_ROOT/../README.md" "$dir/"
+    # The files were read, so finding nothing is not an empty search.
+    grep -rqF 'by keyword' "$dir/commands" || { echo "commands not read"; return 1; }
+    grep -qF 'MMRY' "$dir/README.md" || { echo "README not read"; return 1; }
+    while IFS= read -r phrase; do
+        if grep -rniF -- "$phrase" "$dir"; then echo "held wording: $phrase"; found=1; fi
+    done <<'PHRASES'
+by meaning
+by what they mean
+meaning or words
+question or words
+question or a few words
+question or keywords
+short question
+loosely related
+matches may be loose
+PHRASES
+    [ "$found" -eq 0 ] || return 1
 }
