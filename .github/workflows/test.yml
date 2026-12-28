@@ -1,124 +1,232 @@
-name: Plugin Tests
+name: Codex update proof
 
-# `develop` is on both lists deliberately (#31385). The macOS leg of this matrix has existed since
-# the workflow was written, but the triggers only ever named the release branches, so no branch
-# targeting `develop` had ever run on a Mac. A macOS-specific defect therefore shipped with "there
-# is no Mac here" written into its own tests while a Mac runner sat unused in this file.
+# A throwaway measurement, not for merging: on a Mac, does a Codex conversation get a tool that is new
+# in a plugin update? Codex talks to a stand-in model service inside the job. No secret is used.
 on:
-  push:
-    branches: [main, master, develop]
   pull_request:
-    branches: [main, master, develop]
+    branches: [develop]
+
+permissions:
+  contents: read
 
 jobs:
-  offline-tests:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  codex-update-on-a-mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout with submodules
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
 
-      # A macOS runner is not by itself a test of the shell macOS ships. The image also carries a
-      # Homebrew bash 5 that wins on PATH, so `#!/usr/bin/env bash` in bats and in every handler
-      # would silently pick the NEW shell and the run would prove nothing about the 3.2 a customer
-      # actually has at /bin/bash. This puts a `bash` that IS /bin/bash at the front of PATH, so the
-      # whole suite - bats, handlers, fixtures - runs on the stock shell.
-      - name: Pin bash to the stock /bin/bash (macOS only)
-        if: runner.os == 'macOS'
+      - name: Install Codex 0.179.0 and the terminal reader
         run: |
-          mkdir -p "$HOME/stockbash"
-          ln -sf /bin/bash "$HOME/stockbash/bash"
-          ln -sf /bin/sh   "$HOME/stockbash/sh"
-          echo "$HOME/stockbash" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/cx" && cd "$HOME/cx"
+          npm install -g @openai/codex@0.179.0
+          npm init -y >/dev/null
+          npm install node-pty@1.1.0 @xterm/headless@6.0.0
+          find node_modules/node-pty -name spawn-helper -exec chmod +x {} +
+          sw_vers; node -v; codex --version; command -v codex jq
 
-      - name: Report the shell under test
-        shell: bash
+      - name: Lay out plugin 2.25.0 and 2.27.0
         run: |
-          echo "runner.os      = ${{ runner.os }}"
-          echo "which bash     = $(command -v bash)"
-          echo "bash --version = $(bash --version | head -1)"
-          echo "/bin/bash      = $(/bin/bash --version | head -1)"
-          echo "BASH_VERSION   = ${BASH_VERSION}"
-          echo "timeout        = $(command -v timeout || echo ABSENT)"
-          echo "gtimeout       = $(command -v gtimeout || echo ABSENT)"
+          mkdir -p "$HOME/cx/market225"
+          git archive 1e430086 -- . ':(exclude)mmry/tests' | tar -x -C "$HOME/cx/market225"
+          git archive --prefix=mmry-plugin-master/ 6f695c75 -- . ':(exclude)mmry/tests' | gzip > "$HOME/cx/rel227.tar.gz"
+          git show 6f695c75:.claude-plugin/marketplace.json > "$HOME/cx/marketplace227.json"
+          grep '"version"' "$HOME/cx/market225/.claude-plugin/marketplace.json" "$HOME/cx/marketplace227.json"
 
-      # #32272 (DD-140 in the mmry repository): customer-readable text must not name an internal
-      # memory mechanic. Its own step, ahead of the suite, so a refusal is named in the job summary
-      # rather than buried among the BATS results. The suite runs it again in
-      # structural/public-text-check.bats.
-      - name: Check customer-readable text for internal memory mechanics
-        shell: /bin/bash -e {0}
-        run: bash scripts/check-public-text.sh
-
-      # #32457 (DD-150 in the mmry repository): the AI database is called a database and its
-      # items entries wherever customers and assistants read the plugin, and since #32957 (DD-164)
-      # in every name too. The suite runs it again in structural/database-names-check.bats.
-      - name: Check customer-readable text for the AI database names
-        shell: /bin/bash -e {0}
-        run: bash scripts/check-database-names.sh
-
-      # #32944 (MMRY feedback #43): customer-readable text must not name the storage technology
-      # behind MMRY (SQL, Azure, stored procedures and the rest). Its own step so a refusal is named
-      # in the job summary. The suite runs it again in structural/storage-wording-check.bats.
-      - name: Check customer-readable text for storage technology wording
-        shell: /bin/bash -e {0}
-        run: bash scripts/check-storage-wording.sh
-
-      # #33618: no script or test may delete a folder whose path could be empty. On 2026-11-08 a test
-      # script whose work folder was never created deleted the shared temporary folder. Its own step
-      # so a refusal is named in the job summary. The suite runs it again in
-      # structural/folder-deletes-check.bats.
-      - name: Check every folder delete is guarded against an empty path
-        shell: /bin/bash -e {0}
-        run: bash scripts/check-folder-deletes.sh
-
-      # #32957 fix round 3: round 1's substring rename damaged a Formation name
-      # (mmry_create_formation became mmry_create_database-ion) and no check noticed. Every Formation
-      # name on develop must still exist, and no rename may join a letter onto database or entry.
-      # The checkout is shallow, so develop is fetched first as the base to compare with.
-      - name: Check a rename kept every Formation name and damaged no word
-        shell: /bin/bash -e {0}
+      - name: Write the scripts
         run: |
-          git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop
-          bash scripts/check-rename-damage.sh --base origin/develop
+          cat > "$HOME/cx/selfup.sh" <<'END_OF_SELFUP'
+          # Runs the INSTALLED plugin's own self-update.sh, with curl replaced by a function that serves local 2.27.0 files.
+          # usage: selfup.sh <work folder> <scratch home> <plugin folder>
+          export W="$1" H="$2"; P="$3"
+          curl(){ local o="" u=""; while (($#)); do case "$1" in -o) o="$2"; shift 2;; --connect-timeout|--max-time) shift 2;; -*) shift;; *) u="$1"; shift;; esac; done
+           case "$u" in */marketplace.json) cat "$W/marketplace227.json";; */master.tar.gz) cat "$W/rel227.tar.gz" > "$o";; *) return 7;; esac; }
+          export -f curl
+          unset MMRY_NO_SELF_UPDATE MMRY_API_URL MMRY_API_KEY
+          export HOME="$H/home" CODEX_HOME="$H/codex" TMPDIR="$H/tmp" MMRY_TMPDIR="$H/tmp" MMRY_HOST=codex MMRY_CONFIG_FILE="$H/codex/mmry-config.json"
+          rm -f "$H/tmp/.mmry-update-checked"
+          bash "$P/hooks-handlers/self-update.sh"
+          END_OF_SELFUP
+          cat > "$HOME/cx/proof.mjs" <<'END_OF_PROOF'
+          // Drives a real Codex through a plugin update in scratch homes and counts the MMRY tools in each request.
+          // The model service is a stand-in inside this process. No sign-in and no outside service is used.
+          // usage: node proof.mjs <folder that holds market225/, rel227.tar.gz and selfup.sh> <codex program> [homes]
+          import pty from 'node-pty';
+          import xt from '@xterm/headless';
+          import http from 'node:http';
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { spawnSync } from 'node:child_process';
 
-      # #32957 fix round 4: self-update removes from customer machines every plugin file that
-      # mmry/release-files.txt does not name, so the list must match the tree exactly. Its own
-      # step so a stale list is named in the job summary. The suite runs it again in
-      # structural/release-files.bats.
-      - name: Check the release file list matches the tree
-        shell: /bin/bash -e {0}
-        run: bash scripts/build-release-files.sh --check
+          const W = process.argv[2].replaceAll('\\', '/'), CODEX = process.argv[3], WANT = (process.argv[4] || '1,2,3,4').split(',');
+          const WIN = process.platform === 'win32', PORT = 47146;
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+          const log = (...a) => { const s = a.join(' '); console.log(s); fs.appendFileSync(W + '/log/proof.log', s + '\n'); };
+          fs.mkdirSync(W + '/log', { recursive: true });
 
-      - name: Run offline tests (structural + unit + handlers)
-        # /bin/bash explicitly, so the step's own shell is the stock one on macOS too.
-        shell: /bin/bash -e {0}
-        run: |
-          cd mmry/tests
-          chmod +x run-tests.sh
-          chmod +x libs/bats-core/bin/bats
-          ./run-tests.sh offline
+          // ---- stand-in model service ----
+          const reqs = []; let nextCall = null;
+          http.createServer((q, r) => {
+            let b = ''; q.on('data', d => b += d); q.on('end', () => {
+              if (q.method !== 'POST' || !q.url.includes('responses')) { r.writeHead(404); return r.end('{}'); }
+              const j = JSON.parse(b), main = (j.tools || []).length > 0, n = reqs.length + 1;
+              const ns = (j.tools || []).find(t => t.name === 'mcp__mmry_plugin');
+              const names = (ns?.tools || []).map(t => t.name);
+              reqs.push({ n, main, names, input: j.input || [] });
+              fs.writeFileSync(`${W}/log/req-${String(n).padStart(3, '0')}.json`, b);
+              let item = { type: 'message', role: 'assistant', id: 'm' + n, content: [{ type: 'output_text', text: 'MOCK REPLY ' + n }] };
+              if (main && nextCall) { item = { type: 'function_call', id: 'f' + n, call_id: 'c' + n, ...nextCall }; nextCall = null; }
+              r.writeHead(200, { 'content-type': 'text/event-stream' });
+              const s = (t, o) => r.write(`event: ${t}\ndata: ${JSON.stringify({ type: t, ...o })}\n\n`);
+              s('response.created', { response: { id: 'r' + n } });
+              s('response.output_item.done', { output_index: 0, item });
+              s('response.completed', { response: { id: 'r' + n, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: null, output_tokens_details: null } } });
+              r.end();
+            });
+          }).listen(PORT, '127.0.0.1');
 
-  integration-tests:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-    needs: offline-tests
-    steps:
-      - name: Checkout with submodules
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
+          // ---- one scratch home ----
+          class Home {
+            constructor(id) {
+              this.id = id; this.d = `${W}/h${id}`; this.cx = this.d + '/codex'; this.shots = 0;
+              for (const x of ['codex', 'home', 'tmp', 'work', 'appdata', 'localappdata']) fs.mkdirSync(`${this.d}/${x}`, { recursive: true });
+              const e = this.env = {};
+              if (WIN) {
+                for (const k of ['SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS']) if (process.env[k]) e[k] = process.env[k];
+                e.Path = [path.dirname(CODEX), 'C:\\Windows\\System32', 'C:\\Windows', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0', 'C:\\Program Files\\Git\\cmd'].join(';');
+                Object.assign(e, { USERPROFILE: (this.d + '/home').replaceAll('/', '\\'), APPDATA: this.d + '/appdata', LOCALAPPDATA: this.d + '/localappdata', TEMP: this.d + '/tmp', TMP: this.d + '/tmp' });
+              } else {
+                e.PATH = ['/usr/bin', '/bin', '/usr/sbin', '/sbin', path.dirname(CODEX), path.dirname(process.execPath)].join(':');
+                Object.assign(e, { LANG: 'en_US.UTF-8', SHELL: '/bin/zsh', USER: 'tester', LOGNAME: 'tester' });
+              }
+              Object.assign(e, { CODEX_HOME: this.cx, HOME: this.d + '/home', TMPDIR: this.d + '/tmp', MMRY_TMPDIR: this.d + '/tmp', MMRY_CONFIG_FILE: this.cx + '/mmry-config.json', MMRY_NO_SELF_UPDATE: '1', HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', TERM: 'xterm-256color' });
+              const wk = WIN ? (this.d + '/work').replaceAll('/', '\\').toLowerCase() : this.d + '/work';
+              fs.writeFileSync(this.cx + '/config.toml', `model = "mock-model"\nmodel_provider = "mock"\ncheck_for_update_on_startup = false\n\n[model_providers.mock]\nname = "mock"\nbase_url = "http://127.0.0.1:${PORT}/v1"\nwire_api = "responses"\n\n[projects.'${wk}']\ntrust_level = "trusted"\n\n[tui]\nanimations = false\n`);
+              fs.writeFileSync(this.cx + '/mmry-config.json', JSON.stringify({ apiUrl: 'http://127.0.0.1:9', apiKey: 'made-up-not-a-key' }));
+            }
+            cmd(prog, args, label, env = this.env, lines = 12) {
+              const f = `${this.d}/tmp/out-${Date.now()}.txt`, fd = fs.openSync(f, 'w');
+              const r = spawnSync(prog, args, { env, cwd: this.d + '/work', stdio: ['ignore', fd, fd], windowsHide: true, timeout: 120000 });
+              fs.closeSync(fd);
+              const o = fs.readFileSync(f, 'utf8').trim().split('\n').slice(-lines);
+              log(`  $ ${label}\n${o.map(x => '      ' + x.slice(0, 400)).join('\n')}\n      exit ${r.status}${r.error ? ' ' + r.error.code : ''}`);
+              return r.status;
+            }
+            codex(...a) { return this.cmd(CODEX, a, 'codex ' + a.join(' ')); }
+            pluginDir() { const b = this.cx + '/plugins/cache/mmry-plugin/mmry'; return b + '/' + fs.readdirSync(b)[0]; }
+            version(d) { try { return JSON.parse(fs.readFileSync(d + '/.claude-plugin/plugin.json', 'utf8')).version; } catch { return '?'; } }
+            update() {
+              const p = x => WIN ? x.replace(/^([A-Za-z]):/, (_, c) => '/' + c.toLowerCase()) : x;
+              const sh = WIN ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/bash';
+              this.cmd(sh, [p(W) + '/selfup.sh', p(W), p(this.d), p(this.pluginDir())], "the installed plugin's own self-update.sh, download replaced by local 2.27.0 files");
+              log('  plugin folder is now', this.version(this.pluginDir()));
+            }
+            hooksRan() { try { return fs.readFileSync(this.cx + '/mmry/.last-release-mirror', 'utf8').trim().replace(/\s+/g, ' '); } catch { return 'no record'; } }
+            open(...args) { return new Tui(this, args).ready(); }
+            firstConversation() {
+              const o = []; const walk = d => { for (const f of fs.readdirSync(d, { withFileTypes: true })) f.isDirectory() ? walk(d + '/' + f.name) : /^rollout-.*\.jsonl$/.test(f.name) && o.push(f.name); };
+              walk(this.cx + '/sessions'); return o.sort()[0].match(/([0-9a-f-]{36})\.jsonl$/)[1];
+            }
+          }
 
-      - name: Run integration tests
-        env:
-          MMRY_INTEGRATION_API_KEY: ${{ secrets.MMRY_INTEGRATION_API_KEY }}
-        run: |
-          cd mmry/tests
-          chmod +x run-tests.sh
-          chmod +x libs/bats-core/bin/bats
-          ./run-tests.sh integration
+          // ---- one Codex screen ----
+          class Tui {
+            constructor(h, args) {
+              this.h = h; this.args = args; this.gone = false;
+              this.t = new xt.Terminal({ cols: 150, rows: 60, scrollback: 5000, allowProposedApi: true });
+              this.p = pty.spawn(CODEX, args, { name: 'xterm-256color', cols: 150, rows: 60, cwd: h.d + '/work', env: h.env });
+              this.p.onData(d => this.t.write(d)); this.t.onData(d => { if (!this.gone) this.p.write(d); });
+              this.p.onExit(() => { this.gone = true; });
+              log(`  > codex ${args.join(' ')}`);
+            }
+            text() { const b = this.t.buffer.active, o = []; for (let i = 0; i < b.length; i++) o.push(b.getLine(i).translateToString(true)); return o.filter(x => x.trim()).join('\n'); }
+            asks() { return /(allow|approve)\b.*(tool|mmry)/i.test(this.text().split('\n').slice(-18).join('\n')); }
+            refused() { return (this.text().match(/hook approval required/g) || []).length; }
+            shot(why, print) { const f = `${W}/log/h${this.h.id}-${String(++this.h.shots).padStart(2, '0')}-${why}.screen`; fs.writeFileSync(f, this.text() + '\n'); if (print) log(this.text().split('\n').slice(-25).map(x => '      | ' + x.slice(0, 140)).join('\n')); }
+            async until(fn, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; if (this.gone) return false; await sleep(250); } return false; }
+            async ready() {
+              this.reviewed = false;
+              const prompt = () => /Ask Codex to do anything/.test(this.text()), review = () => /Hooks need review/.test(this.text());
+              if (!await this.until(() => prompt() || review(), 60000)) { log('    NEITHER prompt nor review after 60 s, exited:', this.gone); this.shot('stuck', true); return this; }
+              await sleep(1500);
+              if (review()) {
+                this.reviewed = true; this.shot('review', !this.h.printed); this.h.printed = true;
+                this.p.write('\x1b[B'); await this.until(() => /› 2\. Trust all and continue/.test(this.text()), 5000);
+                log('    review shown; chosen line:', (this.text().match(/›.*/) || ['?'])[0]);
+                this.p.write('\r'); await this.until(() => prompt() && !review(), 30000);
+              } else log('    no hook review shown');
+              await sleep(8000); this.shot('open'); return this;
+            }
+            async say(label, call) {
+              const from = reqs.length, before = this.refused(); nextCall = call || null;
+              this.p.write(label); await sleep(900); this.p.write('\r');
+              let first, last;
+              const ok = await this.until(() => { const m = reqs.slice(from).filter(x => x.main); first = m[0]; last = m[m.length - 1]; return first && (!call || m.length > 1 || this.asks()); }, 60000);
+              if (call && ok && this.asks()) { this.shot('approval', true); log('    tool approval asked, choosing the first line'); this.p.write('\r'); await this.until(() => reqs.slice(from).filter(x => x.main).length > 1, 60000); }
+              await sleep(4000);
+              const m = reqs.slice(from).filter(x => x.main); first = m[0]; last = m[m.length - 1];
+              this.shot(label.replaceAll(' ', '-'), !ok);
+              const old = this.refused() - before;
+              if (!first) { log(`    RESULT h${this.h.id} "${label}": NO REQUEST`); return; }
+              log(`    RESULT h${this.h.id} "${label}": MMRY tools ${first.names.length}, formation_waiting_limit ${first.names.includes('formation_waiting_limit') ? 'YES' : 'no'}; hooks refused ${old}; last trusted hooks from: ${this.h.hooksRan()}`);
+              if (call) { const o = last.input.filter(i => i.type === 'function_call_output').pop(); log('      tool answer:', m.length > 1 && o ? JSON.stringify(o.output).slice(0, 400) : 'NONE'); nextCall = null; }
+            }
+            async quit() {
+              this.p.write('/quit'); await sleep(1000); this.p.write('\r');
+              if (!await this.until(() => false, 10000) && !this.gone) { this.p.write('\x03'); await sleep(400); if (!this.gone) this.p.write('\x03'); await this.until(() => false, 5000); }
+              log('    quit:', this.gone ? 'exited' : 'STILL RUNNING, killed'); if (!this.gone) { this.shot('noquit', true); this.p.kill(); } await sleep(1500);
+            }
+          }
+
+          const CALL = { name: 'formation_waiting_limit', namespace: 'mcp__mmry_plugin', arguments: '{}' };
+          async function begin(id, title) {
+            log(`\n==== HOME ${id}: ${title} ====`);
+            const h = new Home(id);
+            h.codex('plugin', 'marketplace', 'add', W + '/market225'); h.codex('plugin', 'add', 'mmry@mmry-plugin');
+            log('  plugin folder is', h.version(h.pluginDir()));
+            const t = await h.open(); await t.say('first message on the old version');
+            h.first = h.firstConversation(); h.codex('app-server', 'daemon', 'version');
+            h.update();
+            return [h, t];
+          }
+          const end = async h => { h.codex('app-server', 'daemon', 'stop'); };
+
+          const runs = {
+            async 1() {
+              const [h, a] = await begin(1, 'cleared order, with the control (resume before the background restart)');
+              await a.say('same session after the update'); await a.quit();
+              const b = await h.open(); await b.say('new after quit and reopen'); await b.quit();
+              const c = await h.open('resume', h.first); await c.say('resumed without background restart', CALL); await c.quit();
+              h.codex('app-server', 'daemon', 'restart');
+              const d = await h.open(); await d.say('new after background restart', CALL); await d.quit();
+              const e = await h.open('resume', h.first); await e.say('resumed after background restart', CALL); await e.quit(); await end(h);
+            },
+            async 2() {
+              const [h, a] = await begin(2, 'cleared order, first conversation resumed only once, at the end'); await a.quit();
+              const b = await h.open(); await b.quit();
+              h.codex('app-server', 'daemon', 'restart');
+              const c = await h.open('resume', h.first); await c.say('resumed after cleared order', CALL); await c.quit(); await end(h);
+            },
+            async 3() {
+              const [h, a] = await begin(3, 'short order: quit, background restart, resume, trust'); await a.quit();
+              h.codex('app-server', 'daemon', 'restart');
+              const c = await h.open('resume', h.first); await c.say('resumed after short order', CALL); await c.quit(); await end(h);
+            },
+            async 4() {
+              const [h, a] = await begin(4, 'short order: quit, background restart, open new, trust'); await a.quit();
+              h.codex('app-server', 'daemon', 'restart');
+              const c = await h.open(); await c.say('new after short order', CALL); await c.quit(); await end(h);
+            },
+          };
+          setTimeout(() => { log('TIME LIMIT'); process.exit(2); }, 15 * 60000);
+          const v = spawnSync(CODEX, ['--version'], { encoding: 'utf8', windowsHide: true, env: { ...process.env, CODEX_HOME: W + '/log' } }); log(process.platform, process.arch, (v.stdout || '').trim());
+          for (const k of WANT) try { await runs[k](); } catch (e) { log('HOME', k, 'STOPPED:', e.stack); }
+          log('\n==== SUMMARY ===='); for (const l of fs.readFileSync(W + '/log/proof.log', 'utf8').split('\n')) if (/^\s+RESULT|^==== HOME|tool answer/.test(l)) console.log(l.trim());
+          process.exit(0);
+          END_OF_PROOF
+
+      - name: Measure
+        run: cd "$HOME/cx" && node proof.mjs "$HOME/cx" "$(command -v codex)" </dev/null
