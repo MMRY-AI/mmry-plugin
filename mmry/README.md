@@ -56,7 +56,7 @@ Everything below goes to mmryai.com, or to the server named in your MMRY AI sett
 - Your computer's name and which assistant you use (Claude Code or Codex), when a session starts.
 - The memory text you or the assistant choose to save, with its category and labels.
 - Summaries the assistant writes when MMRY AI asks it to save: what was decided or found and, on Claude Code, a briefing before the conversation is shortened and a summary of an accepted plan.
-- The search words you or the assistant use to look up memories or AI database entries.
+- The search words you or the assistant use to look up memories or AI database entries. To find memories by what they mean, MMRY AI passes the words of a memory search, and the topic and text of your active memories, including private ones and the words saved with AI database entries, to a search service that works for MMRY AI.
 - What you put in your AI database: database names, fields and entries.
 - Visibility and sharing choices for your memories.
 - The agent name, when the session runs as a named agent.
