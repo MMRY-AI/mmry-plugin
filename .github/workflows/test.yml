@@ -71,9 +71,7 @@ jobs:
       # rather than buried among the BATS results. The suite runs it again in
       # structural/public-text-check.bats.
       - name: Check customer-readable text for internal memory mechanics
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then echo "31538 R59 planted check failure on Windows only"; exit 1; fi
-          bash scripts/check-public-text.sh
+        run: bash scripts/check-public-text.sh
 
       # #32457 (DD-150 in the mmry repository): the AI database is called a database and its
       # items entries wherever customers and assistants read the plugin, and since #32957 (DD-164)
