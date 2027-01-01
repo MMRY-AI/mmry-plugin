@@ -251,13 +251,8 @@ _context() { printf '%s' "$JSON" | jq -r '.hookSpecificOutput.additionalContext 
 # so nothing it starts escapes it.
 # #35718: 48 until 9b1335e (#34434), which cleans the computer's name at registration, then 60 on every run;
 # 38 since #35718. A jq that is a launcher (Chocolatey's) adds one for each jq. The ceiling stays 50. This case
-# is skipped on Linux and macOS, so .github/workflows/codex-start-windows.yml runs it on Windows for every pull request.
-#
-# THREE OUTCOMES, AND THE LIMIT IS STILL 50 (#36545). Since #34434 the start creates 60 processes, 12 of
-# them cleaning the computer name for the registration: a known failure (#32105) that #36685 repairs.
-# At most 50 passes. 51 to 60 is that known failure: the test has run and counted, and reports a skip with
-# the count. 61 or more fails, so the start cannot get worse unseen. Once #36685 ships, the test passes
-# by itself; the known-failure branch is then to be removed.
+# is skipped on Linux and macOS, so the Windows leg of .github/workflows/test.yml is where it runs for every
+# pull request (#36545).
 #
 # The plugin's own jq goes first on the counted start's PATH. A Chocolatey jq is a launcher that starts a
 # second jq.exe for every call, which is that machine's cost and not the plugin's work.
@@ -289,8 +284,7 @@ EOF
     assert_output --regexp '^MMRY AI loaded 1 memories\. Read them now: '
     grep -q 'POST .*/api/sessions.*count-1' "$TEST_TMPDIR/curl-log.txt" || { echo "the session was not registered"; return 1; }
     [[ "$(cat "$TEST_TMPDIR/jq-used")" == "$TEST_TMPDIR"/own-jq/jq* ]] || { echo "the counted start used another jq: $(cat "$TEST_TMPDIR/jq-used")"; return 1; }
-    (( n <= 60 )) || { echo "session-start.sh on Codex created $n processes; at most 50, and the known failure (#32105, #36685) is at most 60"; return 1; }
-    (( n <= 50 )) || skip "known failure (#32105, repaired by #36685): the Codex session start created $n processes, over its limit of 50"
+    (( n <= 50 )) || { echo "session-start.sh on Codex created $n processes; at most 50 (38 since #35718)"; return 1; }
 }
 
 # THE REQUESTS' TEMPORARY FILES GO IN ONE rm, AFTER THE MEMORIES ARE OUT (#35718). Each rm is two processes
