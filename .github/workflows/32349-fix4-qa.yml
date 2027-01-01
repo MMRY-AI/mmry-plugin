@@ -1,7 +1,7 @@
 name: 32349 independent QA of the last fixes, plugin
 on: {push: {branches: [32349/fix4-qa-runs]}}
 permissions: {contents: read}
-env: {HEAD: 2d620ae79e6caa34785edc102189d004465235bd, ONLY: long, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
+env: {HEAD: e606100d50a40cf4006769521c1c31473a15ec44, ONLY: long, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
 jobs:
   start:
     if: contains(github.event.head_commit.message, '[start]')
@@ -51,7 +51,7 @@ jobs:
         run: |
           unset LC_ALL; cd new/mmry/tests; chmod +x libs/bats-core/bin/bats; source helpers/isolate-home.bash; mmry_isolate_home
           echo "WITH THE FIX"; ./libs/bats-core/bin/bats -f 'TC5' handlers/foundation-31597-edges.bats
-          cp ../../../old/mmry/hooks-handlers/mmry-client.sh ../hooks-handlers/mmry-client.sh; echo "WITHOUT THE FIX"; ./libs/bats-core/bin/bats -f 'TC5: the by-ref' handlers/foundation-31597-edges.bats | cut -c1-300 || true
+          cp ../../../old/mmry/hooks-handlers/mmry-client.sh ../hooks-handlers/mmry-client.sh; echo "WITHOUT THE FIX"; mkdir -p "$TMPDIR"; ./libs/bats-core/bin/bats -f 'TC5: the by-ref' handlers/foundation-31597-edges.bats | cut -c1-300 || true
   long:
     if: contains(github.event.head_commit.message, '[long]')
     strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-2022, macos-latest]}}
@@ -72,4 +72,4 @@ jobs:
         run: |
           unset LC_ALL; cd new/mmry/tests; chmod +x libs/bats-core/bin/bats; source helpers/isolate-home.bash; mmry_isolate_home
           echo "WITH THE FIX"; ./libs/bats-core/bin/bats handlers/mcp-server-long-answers.bats
-          cp ../../../old/mmry/hooks-handlers/mcp-server.sh ../hooks-handlers/mcp-server.sh; echo "WITHOUT THE FIX"; ./libs/bats-core/bin/bats handlers/mcp-server-long-answers.bats | grep -E '^(ok|not ok)' || true
+          cp ../../../old/mmry/hooks-handlers/mcp-server.sh ../hooks-handlers/mcp-server.sh; echo "WITHOUT THE FIX"; mkdir -p "$TMPDIR"; ./libs/bats-core/bin/bats handlers/mcp-server-long-answers.bats | grep -E '^(ok|not ok)' || true
