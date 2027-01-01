@@ -234,7 +234,7 @@ load '../helpers/renewal-reasons-32093'
 # test, so position does not matter and appending avoids disturbing the block above.
 _plugin_with_failing_writer() {
     FAILING_ROOT="$TEST_TMPDIR/plugin"
-    cp -R "$PLUGIN_ROOT" "$FAILING_ROOT"
+    mmry_copy_plugin "$FAILING_ROOT"
     local client="$FAILING_ROOT/hooks-handlers/mmry-client.sh"
     # Force the documented failure contract: return non-zero, write nothing.
     awk '{ print } /^mmry_write_foundation_cache\(\) \{$/ { print "    return 1" }' "$client" > "$client.tmp"
