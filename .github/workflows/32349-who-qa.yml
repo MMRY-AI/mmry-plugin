@@ -1,17 +1,16 @@
-name: 32349 independent QA of who and when, plugin
+name: 32349 independent QA of who and when, one Mac file before and after
 on: {push: {branches: [32349/who-qa-runs]}}
 permissions: {contents: read}
 jobs:
-  parity:
-    strategy: {fail-fast: false, matrix: {include: [{os: ubuntu-latest, n: 300}, {os: windows-2022, n: 60}]}}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    defaults: {run: {shell: bash}}
+  macfile:
+    strategy: {fail-fast: false, matrix: {ref: [ae90c813dc0bcc5a19751985b41481a1466edbba, dcbdab21569c1a825ffad9985944a918f8f1e7f2, f363472de156d66e12809daf0ab3f8a8718181fb]}}
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: {ref: dcbdab21569c1a825ffad9985944a918f8f1e7f2, path: new, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {ref: f363472de156d66e12809daf0ab3f8a8718181fb, path: old, fetch-depth: 0, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {path: runs, persist-credentials: false}
-      - run: grep '"version"' old/mmry/.claude-plugin/plugin.json new/mmry/.claude-plugin/plugin.json; PYTHONUTF8=1 python3 runs/qa/parity.py "$PWD/new" "$PWD/old" ${{ matrix.n }}
+        with: {ref: '${{ matrix.ref }}', submodules: recursive, persist-credentials: false}
+      - run: mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
+      - shell: bash
+        run: |
+          unset LC_ALL; cd mmry/tests; chmod +x libs/bats-core/bin/bats; source helpers/isolate-home.bash; mmry_isolate_home
+          for i in 1 2 3 4; do ./libs/bats-core/bin/bats handlers/foundation-31597-edges.bats | grep -A3 -E "^not ok|^1\.\." | cut -c1-400; echo "RUN $i"; done
