@@ -1,4 +1,4 @@
-# TEMPORARY (#36545): windows-latest only, the outcomes R91 asks for. Removed before the end.
+# TEMPORARY (#36545): the three changed files, whole, on windows-latest. Removed next.
 name: TEMP 36545 round 2
 on:
   push:
@@ -6,71 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  linux:
-    name: the changed files on Linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  files:
+    name: changed files, whole (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
       - run: |
           cd mmry/tests
           ./libs/bats-core/bin/bats --tap handlers/codex-start-budget.bats structural/codex-per-message-in-time.bats structural/codex-stop-check-in-cmd.bats
-  outcomes:
-    name: round 2 outcomes
-    runs-on: windows-latest
-    timeout-minutes: 60
-    defaults: { run: { shell: bash } }
-    steps:
-      - uses: actions/checkout@v4
-        with: { submodules: recursive, fetch-depth: 0 }
-      - name: See each outcome
-        run: |
-          cd mmry/tests
-          bats=./libs/bats-core/bin/bats
-          bad=0
-          # expect NAME REGEX COMMAND...: run it, show it, and hold it to what it should say.
-          expect() {
-            local name="$1" re="$2" out; shift 2
-            echo "=== $name"
-            out="$("$@" 2>&1)" || true
-            printf '%s\n' "$out"
-            if grep -Eq "$re" <<<"$out"; then echo "=== AS EXPECTED: $name"; else echo "=== NOT AS EXPECTED: $name (wanted $re)"; bad=1; fi
-          }
-          count() { "$bats" --tap -f 'R1 \(Windows\)' handlers/codex-start-budget.bats; }
-          ss=../hooks-handlers/session-start.sh
-          # One subshell is one process on Git Bash. plant N: N more at the top of the start.
-          plant() { local i; cp "$ss" "$RUNNER_TEMP/ss.orig"; for (( i = 0; i < $1; i++ )); do sed -i '0,/^set -euo pipefail/s//set -euo pipefail\n( : )/' "$ss"; done; echo "planted: $(grep -c '^( : )$' "$ss")"; }
-          unplant() { cp "$RUNNER_TEMP/ss.orig" "$ss"; }
-
-          echo "== machine's jq: $(command -v jq)"
-          expect "count: as it is, the named skip at 60" '^ok 1 .*# skip known failure \(#32105, repaired by #36685\).* 60 processes' count
-          plant 1
-          expect "count: one process more fails at 61" 'created 61 processes; at most 50' count
-          unplant
-
-          # The plugin before #34434 (ba5c037), judged by this branch's test.
-          git -C ../.. checkout -q ba5c037f4d49ed4cf704c5682bacef0a288514a7 -- mmry/hooks-handlers mmry/hooks mmry/setup mmry/.claude-plugin mmry/release-files.txt
-          expect "count: before 34434 passes at 48" '^# session-start.sh on Codex: 48 processes' count
-          plant 2
-          expect "count: before 34434 plus 2 passes at the limit, 50" '^ok 1 [^#]*$' count
-          unplant; plant 3
-          expect "count: before 34434 plus 3 is 51, the named skip" '# skip known failure .* 51 processes' count
-          git -C ../.. checkout -q "$GITHUB_SHA" -- mmry
-          git -C ../.. status --short
-
-          load1() { "$bats" --tap -f '33967 load windows' structural/codex-per-message-in-time.bats; }
-          load2() { "$bats" --tap -f '33967 r5 load windows' structural/codex-stop-check-in-cmd.bats; }
-          expect "load 1 on GitHub" '# skip known failure on GitHub.s Windows machine \(#32105\): .*10\.6 s' load1
-          expect "load 2 on GitHub" '# skip known failure on GitHub.s Windows machine \(#32105\): .*250 ms' load2
-          expect "load 1 elsewhere" '# skip opt-in \(MMRY_TEST_LOAD=1\): it loads this machine for about five minutes' env RUNNER_ENVIRONMENT=self-hosted "$bats" --tap -f '33967 load windows' structural/codex-per-message-in-time.bats
-          expect "load 2 elsewhere" '# skip opt-in \(MMRY_TEST_LOAD=1\): it loads this machine for several minutes' env -u RUNNER_ENVIRONMENT "$bats" --tap -f '33967 r5 load windows' structural/codex-stop-check-in-cmd.bats
-
-          # session-start-macos.bats: the copy takes tests/ again, so cp fails as it did in round 1.
-          mac() { "$bats" --tap handlers/session-start-macos.bats; }
-          expect "macos file as it is: no failure" '^1\.\.12' mac
-          sed -i 's/ != tests \]\]/ != none ]]/' helpers/test-helper.bash; git -C ../.. diff --stat
-          expect "macos file, the copy fails: return 1 is seen" '^not ok .*control' mac
-          sed -i 's/mmry_copy_plugin "\$dir" || return 1/mmry_copy_plugin "$dir"/' handlers/session-start-macos.bats; git -C ../.. diff --stat
-          expect "macos file, the copy fails and return 1 is taken out: swallowed" '^1\.\.12' mac
-          exit $bad
