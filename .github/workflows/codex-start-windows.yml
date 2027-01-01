@@ -1,0 +1,32 @@
+name: Codex start on Windows
+
+# #35718: the Codex session start may create at most 50 processes on Windows. The case that counts them is
+# skipped on Linux and macOS, so a rise went unseen for a month. This runs that one case on Windows.
+# It goes when the whole suite runs on Windows (#31538).
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [main, master, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  process-count:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Count the processes the Codex session start creates
+        shell: bash
+        # A skipped case, or a name that matches nothing, is a failure here: it would have checked nothing.
+        run: |
+          out="$(bash mmry/tests/libs/bats-core/bin/bats -f 'creates at most 50 processes' mmry/tests/handlers/codex-start-budget.bats 2>&1)" || { printf '%s\n' "$out"; exit 1; }
+          printf '%s\n' "$out"
+          n="$(printf '%s\n' "$out" | sed -n 's/^# session-start.sh on Codex: \([0-9][0-9]*\) processes.*/\1/p')"
+          [ -n "$n" ] || { echo "the case did not count"; exit 1; }
+          if printf '%s\n' "$out" | grep -qi '^ok .*# skip'; then echo "the case was skipped"; exit 1; fi
+          [ "$n" -le 50 ] || { echo "$n processes; at most 50"; exit 1; }

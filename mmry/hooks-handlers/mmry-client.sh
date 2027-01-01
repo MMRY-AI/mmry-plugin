@@ -911,7 +911,9 @@ mmry_write_foundation_cache() {
 mmry_foundation_restore_nul() {
     local LC_ALL=C
     if [[ "$1" == *$'\xff'* ]]; then
-        printf '%s' "$1" | tr '\377' '\000'
+        # NAMED ON THE COMMAND: the local above reaches a child only when LC_ALL was exported already,
+        # which a Mac's Terminal does not do. Its tr then refuses 0xFF as no UTF-8 character.
+        printf '%s' "$1" | LC_ALL=C tr '\377' '\000'
     else
         printf '%s' "$1"
     fi
@@ -1153,6 +1155,23 @@ _mmry_retry_after_v() {
     return 0
 }
 
+# A FINISHED REQUEST'S TEMPORARY FILES ARE REMOVED, OR KEPT FOR ONE REMOVAL LATER (#35718). An rm is two
+# processes on Windows, and Codex's session start makes two requests before it hands the memories over. So
+# session-start.sh, on Codex only, sets _MMRY_REQ_FILES_HELD=1 and removes what is listed in _MMRY_REQ_FILES
+# itself, with its own marker, in one rm after its output is closed (_mmry_tmpcheck_cleanup there). Every
+# other caller removes them here, as before. Usage: _mmry_request_files_done FILE...
+_MMRY_REQ_FILES=()
+_mmry_request_files_done() {
+    if [[ "${_MMRY_REQ_FILES_HELD:-0}" == "1" ]]; then
+        local f
+        for f in "$@"; do
+            [[ -n "$f" ]] && _MMRY_REQ_FILES+=("$f")
+        done
+        return 0
+    fi
+    rm -f "$@"
+}
+
 _mmry_request() {
     # Usage: _mmry_request METHOD PATH [BODY]
     # Sets MMRY_HTTP_CODE and MMRY_RESPONSE globals
@@ -1213,7 +1232,7 @@ _mmry_request() {
     local http_code attempt
     for attempt in 1 2; do
         http_code=$(curl "${curl_args[@]}" "${MMRY_API_URL}${path}") || {
-            rm -f "$tmp_resp" "$tmp_body" "$tmp_hdr"
+            _mmry_request_files_done "$tmp_resp" "$tmp_body" "$tmp_hdr"
             MMRY_HTTP_CODE="000"
             MMRY_RESPONSE="curl failed"
             return 1
@@ -1236,7 +1255,7 @@ _mmry_request() {
         sleep "$(( 10#$_MMRY_RETRY_AFTER ))"
         : > "$tmp_hdr"
     done
-    rm -f "$tmp_resp" "$tmp_body" "$tmp_hdr"
+    _mmry_request_files_done "$tmp_resp" "$tmp_body" "$tmp_hdr"
     MMRY_HTTP_CODE="$http_code"
     # #34285: the Formation upgrade refusal, read once here for every Formation request.
     if [[ "$http_code" == "403" && "$path" == /api/formations* ]]; then _mmry_formation_upgrade_note; fi
@@ -1495,8 +1514,9 @@ _mmry_formation_upgrade_note() {
 # 5. JSON HELPERS
 # ============================================================================
 
-_mmry_json_escape() {
-    # Escape a string for JSON embedding
+# Escape a string for JSON embedding, into _MMRY_JSON_ESC, IN THIS SHELL (#35718): on Windows a command
+# substitution is a process, and registering a session escapes four values.
+_mmry_json_escape_v() {
     local s="$1"
     s="${s//\\/\\\\}"       # backslash
     s="${s//\"/\\\"}"       # double quote
@@ -1505,7 +1525,13 @@ _mmry_json_escape() {
     s="${s//$'\t'/\\t}"     # tab
     s="${s//$'\x08'/\\b}"   # backspace
     s="${s//$'\x0c'/\\f}"   # form feed
-    printf '%s' "$s"
+    _MMRY_JSON_ESC="$s"
+}
+
+# The printing form, for callers that take the value by command substitution.
+_mmry_json_escape() {
+    _mmry_json_escape_v "$1"
+    printf '%s' "$_MMRY_JSON_ESC"
 }
 
 _mmry_json_string() {
@@ -1541,9 +1567,9 @@ _mmry_database_name() {
         | sed "s/\"name\"[[:space:]]*:[[:space:]]*\"//" | sed 's/"$//' | head -1
 }
 
-_mmry_build_json() {
-    # Build a JSON object from key-value pairs
-    # Usage: _mmry_build_json key1 val1 key2 val2 ...
+_mmry_build_json_v() {
+    # Build a JSON object from key-value pairs, into _MMRY_JSON, with no process (#35718)
+    # Usage: _mmry_build_json_v key1 val1 key2 val2 ...
     # Prefix key with # for integer values (no quotes): #key val
     # Empty values are skipped
     local json="{"
@@ -1568,14 +1594,19 @@ _mmry_build_json() {
             key="${key:1}"
             json+="\"${key}\":${val}"
         else
-            local escaped
-            escaped="$(_mmry_json_escape "$val")"
-            json+="\"${key}\":\"${escaped}\""
+            _mmry_json_escape_v "$val"
+            json+="\"${key}\":\"${_MMRY_JSON_ESC}\""
         fi
     done
 
     json+="}"
-    echo -n "$json"
+    _MMRY_JSON="$json"
+}
+
+# The printing form. Usage: _mmry_build_json key1 val1 key2 val2 ...
+_mmry_build_json() {
+    _mmry_build_json_v "$@"
+    printf '%s' "$_MMRY_JSON"
 }
 
 # ============================================================================
@@ -1872,7 +1903,8 @@ mmry_get_startup_memories() {
     local working_dir="${1:-}" scope="${2:-}" project_id="${3:-}" moment="${4:-}"
 
     local query=""
-    [[ -n "$working_dir" ]] && query+="workingDirectory=$(_mmry_urlencode "$working_dir")&" || true
+    # Encoded in this shell (#35718): this runs before the memories are handed over.
+    [[ -n "$working_dir" ]] && { _mmry_urlencode_v "$working_dir"; query+="workingDirectory=${_MMRY_URLENC}&"; } || true
     [[ -n "$scope" ]] && query+="scope=${scope}&" || true
     [[ -n "$project_id" ]] && query+="projectId=${project_id}&" || true
     [[ "$moment" =~ ^[a-z-]+$ ]] && query+="foundationMoment=${moment}&" || true
@@ -1935,7 +1967,9 @@ mmry_get_memory_perspectives() {
 }
 
 mmry_search_memories() {
-    # Usage: mmry_search_memories KEYWORDS [SCOPE] [PROJECT_ID]
+    # Usage: mmry_search_memories KEYWORDS [SCOPE] [PROJECT_ID] [explain]
+    # With "explain" a service that knows it answers {"memories":[...],"notes":[...]} (#32349); an older one ignores
+    # it and answers the array. Without it the answer is always the array.
     local keywords="$1" scope="${2:-}" project_id="${3:-}"
 
     # URL-encode keywords
@@ -1945,6 +1979,7 @@ mmry_search_memories() {
     local query="q=${encoded_q}"
     [[ -n "$scope" ]] && query+="&scope=${scope}" || true
     [[ -n "$project_id" ]] && query+="&projectId=${project_id}" || true
+    [[ "${4:-}" == "explain" ]] && query+="&explain=true" || true
 
     _mmry_request GET "/api/memories/search?${query}"
 }
@@ -1963,32 +1998,56 @@ mmry_get_related() {
 # window to wake. COMPUTERNAME (Windows), else HOSTNAME; cleaned by the shared rule (mmry_text_clean_line,
 # #34563: control bytes go, a line break becomes a space), trimmed, and cut to at most 64 whole characters,
 # the column's size. Prints nothing when there is no name or nothing printable is left, so no field is sent.
-# Usage: _mmry_machine_name
-_mmry_machine_name() {
+#
+# A NAME OF PLAIN PRINTABLE ASCII IS CLEANED IN THIS SHELL (#35718). The two jq runs are ten processes on
+# Windows, paid at every registration, and took Codex's session start past its ceiling of 50. On characters
+# from space to ~ the shared rule changes nothing but the length, so trimming and cutting them here sends the
+# same bytes. Anything else (an accent, an emoji, a control byte, more than 4000 characters) is cleaned by jq
+# as before, and with no jq no name is sent, as before. unit/session-machine-name.bats compares the two.
+# Usage: _mmry_machine_name_v   -> _MMRY_MACHINE_NAME
+_mmry_plain_ascii() {
+    local LC_ALL=C
+    [[ "$1" != *[!\ -~]* ]]
+}
+_mmry_fits_bytes() {
+    local LC_ALL=C
+    (( ${#1} <= $2 ))
+}
+_mmry_machine_name_v() {
     local raw="${COMPUTERNAME:-}" name=""
+    _MMRY_MACHINE_NAME=""
     [[ -n "$raw" ]] || raw="${HOSTNAME:-}"
-    [[ -n "$raw" ]] || return 0
+    [[ -n "$raw" && -n "${MMRY_JQ:-}" ]] || return 0
+    if (( ${#raw} <= 4000 )) && _mmry_plain_ascii "$raw"; then
+        name="${raw#"${raw%%[! ]*}"}"
+        name="${name:0:64}"
+        _MMRY_MACHINE_NAME="${name%"${name##*[! ]}"}"
+        return 0
+    fi
     name="$(mmry_text_clean_line "$raw" 4000)"
     name="${name#"${name%%[! ]*}"}"
     name="${name%"${name##*[! ]}"}"
     [[ -n "$name" ]] || return 0
-    name="$(mmry_text_clean_line "$name" 64)"
-    name="${name%"${name##*[! ]}"}"
-    printf '%s' "$name"
+    # Cleaned text cleaned again is the same text, so the second pass only cuts, and 64 bytes or fewer can
+    # never be over 64 UTF-16 units: an ordinary accented name needs one jq, not two (#35718).
+    _mmry_fits_bytes "$name" 64 || name="$(mmry_text_clean_line "$name" 64)"
+    _MMRY_MACHINE_NAME="${name%"${name##*[! ]}"}"
+    return 0
 }
 
 mmry_register_session() {
     # Usage: mmry_register_session SESSION_ID CLIENT_NAME [WORKING_DIR] [PROJECT_ID]
     # Every caller (session-start.sh, formation-start.sh, formation-join.sh, on Claude Code and Codex alike)
     # registers here, so each sends machineName the same way (#34434).
-    local body
-    body="$(_mmry_build_json \
+    # Built in this shell (#35718): on Windows each command substitution here was a process.
+    _mmry_machine_name_v
+    _mmry_build_json_v \
         "sessionId" "$1" \
         "clientName" "$2" \
         "workingDirectory" "${3:-}" \
         "#projectId" "${4:-}" \
-        "machineName" "$(_mmry_machine_name)")"
-    _mmry_request POST "/api/sessions" "$body"
+        "machineName" "$_MMRY_MACHINE_NAME"
+    _mmry_request POST "/api/sessions" "$_MMRY_JSON"
 }
 
 mmry_get_active_sessions() {
