@@ -98,6 +98,13 @@ _memory_search() {
     _lacks commands/search.md '**Empty keywords:**'
 }
 
+# The service's sentences on how a request was read are of use only if the assistant is told to use them.
+@test "#32349 /mmry:search says what the lines under the count are, and to use them" {
+    _has commands/search.md \
+        'Lines right under the count say how the request was' \
+        '   read; use them in your answer. Each match is formatted as'
+}
+
 @test "35664 E8: /mmry:search advice" {
     _has commands/search.md \
         '- Search the way the user would say it. A short question and a few meaningful words both work.' \
