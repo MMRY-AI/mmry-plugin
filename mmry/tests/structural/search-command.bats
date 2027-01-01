@@ -41,3 +41,9 @@ setup() {
 @test "memory-system skill cross-references the search command" {
     grep -q '/mmry:search' "$PLUGIN_ROOT/skills/memory-system/SKILL.md"
 }
+
+@test "31538 control: deliberate failure on Windows only (remove after the run)" {
+    case "$(uname -s)" in
+        MINGW*|MSYS*) echo "31538 control: this test fails on purpose when uname -s is $(uname -s)"; return 1 ;;
+    esac
+}
