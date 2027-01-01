@@ -1,0 +1,43 @@
+name: mac-tc5 offline suite in parts at the fixed head
+on:
+  push:
+    branches: [mac-tc5/suite]
+permissions:
+  contents: read
+jobs:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      # As on a customer's Windows PC: a link in the bats library is checked out as a plain file.
+      - if: matrix.os == 'windows-2022'
+        shell: bash
+        run: git config --global core.symlinks false
+      - uses: actions/checkout@v4
+        with:
+          ref: c44c18229d1db3085c9b97e8d7119a0556d7671a
+          submodules: recursive
+          persist-credentials: false
+      - if: matrix.os == 'macos-latest'
+        run: |
+          mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
+      - name: Every tenth file of the offline suite
+        shell: bash
+        env: {LC_ALL: "${{ matrix.os == 'windows-2022' && 'C.UTF-8' || '' }}"}
+        run: |
+          [ -n "$LC_ALL" ] || unset LC_ALL
+          bash --version | head -1
+          cd mmry/tests; chmod +x libs/bats-core/bin/bats
+          source helpers/isolate-home.bash; mmry_isolate_home
+          i=0; list=()
+          for f in structural/*.bats unit/*.bats handlers/*.bats e2e/*.bats; do
+            [ $(( i % 10 )) -eq ${{ matrix.part }} ] && list+=("$f")
+            i=$((i + 1))
+          done
+          echo "FILES ${#list[@]} of $i"
+          ./libs/bats-core/bin/bats "${list[@]}"
