@@ -93,3 +93,26 @@ jobs:
       - if: matrix.os == 'macos-latest'
         run: mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
       - run: bash runs/qa/mac-load.sh "$PWD"
+  b32load:
+    if: contains(github.event.head_commit.message, '[b32load]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.HEAD }}', submodules: recursive, persist-credentials: false, path: new}
+      - uses: actions/checkout@v4
+        with: {ref: c44c18229d1db3085c9b97e8d7119a0556d7671a, persist-credentials: false, path: old}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.BASE }}', persist-credentials: false, path: base}
+      - uses: actions/checkout@v4
+        with: {ref: e606100d50a40cf4006769521c1c31473a15ec44, persist-credentials: false, path: hung}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - run: |
+          cat > in.sh <<'S'
+          apk add -q jq coreutils grep sed findutils procps ncurses git gawk perl python3 >/dev/null
+          git config --global --add safe.directory '*'
+          cd /w; python3 -I runs/qa/fuzz.py new; python3 -I runs/qa/fuzz.py new C
+          LIMIT=90 bash runs/qa/mac-load.sh /w
+          S
+          docker run --rm -v "$PWD:/w" bash:3.2 bash /w/in.sh
