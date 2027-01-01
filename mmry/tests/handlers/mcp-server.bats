@@ -694,93 +694,8 @@ JQCRLF
     [ "$server" = "$IDLE_RANGE_34432" ] || { echo "$server"; return 1; }
 }
 
-# #34089 (DD-203 in MMRY-AI/mmry), finish round item 14: formation_progress_limit, beside
-# formation_idle_limit, with cmo-mmry's C3 words (Revision 1, 5 to 1440, {stall_default} = 5) and
-# #169's range handling: anything that is not a whole number from 5 to 1440 is answered with the
-# approved C4 sentence alone, before any handler runs.
-PROGRESS_RANGE_34089="The progress limit is between 5 and 1440 minutes. Leave it unset to use the default of 5 minutes."
-
-@test "34089 tool: formation_progress_limit with 4, 0, 1441 or \"abc\" answers the approved range sentence alone and asks nothing" {
-    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
-    mcp "$(call 3470 formation_progress_limit '{"minutes":4}' '{"sessionId":"conv-A"}')" \
-        "$(call 3471 formation_progress_limit '{"minutes":0}' '{"sessionId":"conv-A"}')" \
-        "$(call 3472 formation_progress_limit '{"minutes":1441}' '{"sessionId":"conv-A"}')" \
-        "$(call 3473 formation_progress_limit '{"minutes":"abc"}' '{"sessionId":"conv-A"}')" \
-        "$(call 3474 formation_progress_limit '{"minutes":"4"}' '{"sessionId":"conv-A"}')" \
-        "$(call 3475 formation_progress_limit '{"minutes":2.5}' '{"sessionId":"conv-A"}')" \
-        "$(call 3476 formation_progress_limit '{"minutes":-5}' '{"sessionId":"conv-A"}')" \
-        "$(call 3477 formation_progress_limit '{"minutes":true}' '{"sessionId":"conv-A"}')"
-    local i
-    for i in 3470 3471 3472 3473 3474 3475 3476 3477; do
-        [ "$(is_error $i)" = "true" ] || { echo "call $i: isError $(is_error $i): $(text_of $i)"; return 1; }
-        [ "$(text_of $i | tr -d '\r')" = "$PROGRESS_RANGE_34089" ] || { echo "call $i: $(text_of $i)"; return 1; }
-    done
-    [ ! -s "$REQLOG" ] || { cat "$REQLOG"; return 1; }
-}
-
-@test "34089 tool: formation_progress_limit 5, 1440 and \"30\" reach the handler, which PUTs that value to progress-limit" {
-    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
-    mcp "$(call 3478 formation_progress_limit '{"minutes":5}' '{"sessionId":"conv-A"}')" \
-        "$(call 3479 formation_progress_limit '{"minutes":1440}' '{"sessionId":"conv-A"}')" \
-        "$(call 3480 formation_progress_limit '{"minutes":"30"}' '{"sessionId":"conv-A"}')"
-    local i
-    for i in 3478 3479 3480; do
-        [ "$(is_error $i)" = "false" ] || { echo "call $i: $(text_of $i)"; return 1; }
-    done
-    [ "$(sed -n 1p "$REQLOG")" = 'PUT http://fake.invalid/api/formations/77/progress-limit {"minutes":5}' ] || { cat "$REQLOG"; return 1; }
-    [ "$(sed -n 2p "$REQLOG")" = 'PUT http://fake.invalid/api/formations/77/progress-limit {"minutes":1440}' ] || { cat "$REQLOG"; return 1; }
-    [ "$(sed -n 3p "$REQLOG")" = 'PUT http://fake.invalid/api/formations/77/progress-limit {"minutes":30}' ] || { cat "$REQLOG"; return 1; }
-    [ "$(grep -c . "$REQLOG")" -eq 3 ]
-    [ "$(text_of 3480)" = "This Formation's progress limit is now 30 minutes." ] || { text_of 3480; return 1; }
-}
-
-@test "34089 tool: formation_progress_limit use_default sends null; no minutes reads, and a server with no progress limit reads as the default of 5" {
-    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
-    mcp "$(call 3481 formation_progress_limit '{"use_default":true}' '{"sessionId":"conv-A"}')" \
-        "$(call 3482 formation_progress_limit '{}' '{"sessionId":"conv-A"}')"
-    [ "$(is_error 3481)" = "false" ] || { text_of 3481; return 1; }
-    [ "$(is_error 3482)" = "false" ] || { text_of 3482; return 1; }
-    [ "$(sed -n 1p "$REQLOG")" = 'PUT http://fake.invalid/api/formations/77/progress-limit {"minutes":null}' ] || { cat "$REQLOG"; return 1; }
-    [[ "$(sed -n 2p "$REQLOG")" == "GET http://fake.invalid/api/formations/77?sessionId=conv-A "* ]] || { cat "$REQLOG"; return 1; }
-    # The fake Formation answer carries no progressNoticeAfterSeconds, as an older server's does not.
-    [ "$(text_of 3482)" = "This Formation's progress limit is 5 minutes." ] || { text_of 3482; return 1; }
-}
-
-@test "34089 tool: formation_progress_limit use_default, answered with no message and no number, reports the 5-minute default" {
-    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
-    export FAKE_PROGRESS_LIMIT_BODY='{}'
-    mcp "$(call 3483 formation_progress_limit '{"use_default":true}' '{"sessionId":"conv-A"}')"
-    unset FAKE_PROGRESS_LIMIT_BODY
-    [ "$(is_error 3483)" = "false" ] || { text_of 3483; return 1; }
-    [ "$(text_of 3483)" = "This Formation's progress limit is now 5 minutes." ] || { text_of 3483; return 1; }
-}
-
-@test "34089 tool: formation_progress_limit carries cmo-mmry's C3 description, title and argument words" {
-    mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-    local tool; tool="$(answer 2 | jq -c '.result.tools[] | select(.name == "formation_progress_limit")')"
-    [ -n "$tool" ] || { echo "no formation_progress_limit tool"; return 1; }
-    [ "$(jq -r '.description' <<< "$tool" | tr -d '\r')" = "Read or set how many minutes a member with an assignment can go without progress before the lead is told. Any member can read it; only the lead of this Formation, the person who created it, or an account administrator can set it. 5 to 1440 minutes; leave it unset for the default of 5." ] || { echo "$tool"; return 1; }
-    [ "$(jq -r '.title' <<< "$tool" | tr -d '\r')" = "Read or set the progress limit" ] || { echo "$tool"; return 1; }
-    [ "$(jq -r '.inputSchema.properties.minutes.description' <<< "$tool" | tr -d '\r')" = "Optional: the new progress limit in minutes, 5 to 1440. Omit to read the current limit." ] || { echo "$tool"; return 1; }
-    [ "$(jq -r '.inputSchema.properties.use_default.description' <<< "$tool" | tr -d '\r')" = "Optional: true to go back to the default of 5 minutes." ] || { echo "$tool"; return 1; }
-    [ "$(jq -r '.inputSchema.properties.minutes.type' <<< "$tool" | tr -d '\r')" = "integer" ] || { echo "$tool"; return 1; }
-}
-
-@test "34089: the MCP server's progress range sentence and formation-progress-limit.sh's are the same, word for word" {
-    local server handler
-    server="$(bash -c "$(grep -m1 '^MMRY_MCP_PROGRESS_LIMIT_RANGE=' "$PLUGIN_ROOT/hooks-handlers/mcp-server.sh"); printf '%s' \"\$MMRY_MCP_PROGRESS_LIMIT_RANGE\"")"
-    handler="$(bash -c "$(grep -m1 '^PROGRESS_LIMIT_RANGE=' "$PLUGIN_ROOT/hooks-handlers/formation-progress-limit.sh"); printf '%s' \"\$PROGRESS_LIMIT_RANGE\"")"
-    [ -n "$server" ] && [ "$server" = "$handler" ] || { echo "server: $server"; echo "handler: $handler"; return 1; }
-    [ "$server" = "$PROGRESS_RANGE_34089" ] || { echo "$server"; return 1; }
-}
-
-@test "34089 control: the idle limit's range is unchanged by the progress limit (1 and 4 still reach the idle handler)" {
-    printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
-    mcp "$(call 3484 formation_idle_limit '{"minutes":1}' '{"sessionId":"conv-A"}')" \
-        "$(call 3485 formation_idle_limit '{"minutes":4}' '{"sessionId":"conv-A"}')"
-    [ "$(is_error 3484)" = "false" ] && [ "$(is_error 3485)" = "false" ] || { text_of 3484; text_of 3485; return 1; }
-    [ "$(sed -n 2p "$REQLOG")" = 'PUT http://fake.invalid/api/formations/77/idle-limit {"minutes":4}' ] || { cat "$REQLOG"; return 1; }
-}
+# The progress limit (#34089) is in mcp-server-waiting-limit.bats, moved there by #36577 to keep this file
+# under the Windows size limit.
 
 @test "identity: each lead tool that names no conversation is refused, never guessed, and sends nothing" {
     export CODEX_SESSION_ID="inherited-from-somewhere"
@@ -916,6 +831,31 @@ load '../helpers/renewal-reasons-32093'
         [[ "$(text_of 3210)" == *"word for word: \"${reason}\""* ]] || { echo "expected: $reason"; echo "load: $(text_of 3210)"; return 1; }
         [[ "$(text_of 3211)" == *"${reason} Formation 77 was not closed out."* ]] || { echo "expected: $reason"; echo "debrief: $(text_of 3211)"; return 1; }
     done
+}
+
+# ---- #36577 on Codex: a canceled trial out of credits, on a refused save and a refused search ----
+load '../helpers/canceled-trial-36577'
+
+# $1 the sentence: each tool answers an error whose text is that sentence alone, and each request was sent.
+_refused_with_36577() {
+    local i bad=0
+    export FAKE_402_BODY="$(canceled_trial_402_body_36577 "$1")"
+    mcp "$(call 3651 memory_save '{"content":"We chose UPC as the key."}' '{"sessionId":"conv-A"}')" \
+        "$(call 3652 memory_search '{"query":"refund"}' '{"sessionId":"conv-A"}')"
+    for i in 3651 3652; do
+        [ "$(is_error $i)" = "true" ] || { echo "call $i: isError $(is_error $i)"; bad=1; }
+        [ "$(text_of $i | tr -d '\r')" = "$1" ] || { echo "expected: $1"; echo "call $i got: $(text_of $i)"; bad=1; }
+    done
+    [ "$bad" = 0 ] || return 1
+    grep -q '^POST .*/api/memories/process' "$REQLOG" && grep -q '^GET .*/api/memories/search' "$REQLOG" || { cat "$REQLOG"; return 1; }
+}
+
+@test "36577 codex: a refused memory_save and memory_search from a canceled trial show an administrator CT1, word for word" {
+    _refused_with_36577 "$CT1_36577"
+}
+
+@test "36577 codex: a refused memory_save and memory_search from a canceled trial show a member CT2, word for word" {
+    _refused_with_36577 "$CT2_36577"
 }
 
 # ---- #32107: the saving assistant's name in Codex search, the same line as Claude Code's --------------
