@@ -1,0 +1,100 @@
+# TEMPORARY (#36545): windows-latest only, for the triage of the Windows leg. Removed before the end.
+name: TEMP 36545 windows
+on:
+  push:
+    branches: [36545/plugin-windows]
+permissions:
+  contents: read
+jobs:
+  named:
+    name: named files A and C
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - name: A and C
+        run: |
+          cd mmry/tests
+          rc=0
+          for f in handlers/session-start.bats handlers/codex-foundation-parts.bats handlers/session-start-macos.bats unit/lib-jq.bats; do
+            echo "=== $f ($(grep -c '^@test' "$f") @test lines)"
+            ./libs/bats-core/bin/bats --tap "$f" || rc=1
+          done
+          exit $rc
+  budget:
+    name: start budget, every process named (B)
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - name: Which jq, bash and curl
+        run: |
+          for t in jq bash curl git node pwsh; do echo "$t: $(type -ap $t | tr '\n' ' ')"; done
+          j="$(command -v jq)"; ls -la "$j"; "$j" --version
+          sha256sum "$j" mmry/vendor/jq/jq-windows-amd64.exe
+          ls -la /c/ProgramData/chocolatey/lib/jq/tools 2>/dev/null || true
+      - name: Turn on process creation auditing
+        shell: pwsh
+        run: |
+          auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:enable
+          New-Item -Path HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit -Name ProcessCreationIncludeCmdLine_Enabled -Value 1 -Type DWord
+          wevtutil sl Security /ms:268435456
+          @'
+          param([string]$Since)
+          $ev = Get-WinEvent -FilterHashtable @{LogName='Security';Id=4688;StartTime=[datetime]$Since} | Sort-Object RecordId
+          $live = @{}; $rows = @()
+          foreach ($e in $ev) {
+            $new = $e.Properties[4].Value; $par = $e.Properties[7].Value
+            $name = Split-Path $e.Properties[5].Value -Leaf; $cmd = [string]$e.Properties[8].Value
+            if (($name -eq 'bash.exe' -and $cmd -like '*\ss.sh*' -and $cmd -notlike '*CommandLine*') -or $live.ContainsKey($par)) {
+              $live[$new] = 1
+              if ($cmd.Length -gt 150) { $cmd = $cmd.Substring(0,150) }
+              $rows += [pscustomobject]@{ New=('{0:x}' -f $new); Parent=('{0:x}' -f $par); Path=$e.Properties[5].Value; Cmd=($cmd -replace '\s+',' ') }
+            } else { $live.Remove($new) }
+          }
+          "TOTAL $($rows.Count)"
+          $rows | Group-Object Path | Sort-Object Count -Descending | ForEach-Object { "{0,4}  {1}" -f $_.Count, $_.Name }
+          $i=0; $rows | ForEach-Object { $i++; "{0,3} {1,6} <- {2,6}  {3}  | {4}" -f $i,$_.New,$_.Parent,$_.Path,$_.Cmd }
+          '@ | Set-Content "$env:RUNNER_TEMP\tree.ps1"
+      - name: The count as the test makes it
+        id: count
+        continue-on-error: true
+        run: |
+          date '+%Y-%m-%dT%H:%M:%S' > "$RUNNER_TEMP/t1"
+          cd mmry/tests
+          ./libs/bats-core/bin/bats --tap -f 'R1 \(Windows\)' handlers/codex-start-budget.bats
+      - name: Every process of that count
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\tree.ps1" -Since (Get-Content "$env:RUNNER_TEMP\t1")'
+      - name: The same count with the real jq first on PATH
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/realjq"; cp mmry/vendor/jq/jq-windows-amd64.exe "$RUNNER_TEMP/realjq/jq.exe"
+          export PATH="$(cygpath -u "$RUNNER_TEMP")/realjq:$PATH"; command -v jq
+          sleep 2; date '+%Y-%m-%dT%H:%M:%S' > "$RUNNER_TEMP/t2"
+          cd mmry/tests
+          ./libs/bats-core/bin/bats --tap -f 'R1 \(Windows\)' handlers/codex-start-budget.bats
+      - name: Every process of the second count
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\tree.ps1" -Since (Get-Content "$env:RUNNER_TEMP\t2")'
+      - name: Red when the test itself was red
+        run: '[ "${{ steps.count.outcome }}" = success ]'
+  load:
+    name: 3a load tests (MMRY_TEST_LOAD=1)
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive }
+      - name: Load tests
+        env: { MMRY_TEST_LOAD: '1' }
+        run: |
+          cd mmry/tests
+          rc=0
+          for f in structural/codex-per-message-in-time.bats structural/codex-stop-check-in-cmd.bats; do
+            time ./libs/bats-core/bin/bats --tap -f '33967 (r5 )?load windows' "$f" || rc=1
+          done
+          exit $rc
