@@ -1,66 +1,27 @@
-# TEMPORARY (#36545): windows-latest only, for the triage of the Windows leg. Removed before the end.
-name: TEMP 36545 windows
+# TEMPORARY (#36545): the whole offline suite on Linux, in parts. Removed before the end.
+name: TEMP 36545 linux
 on:
   push:
     branches: [36545/plugin-windows]
 permissions:
   contents: read
 jobs:
-  named:
-    name: named files A and C
-    runs-on: windows-latest
-    defaults: { run: { shell: bash } }
-    steps:
-      - uses: actions/checkout@v4
-        with: { submodules: recursive }
-      - name: A and C
-        run: |
-          cd mmry/tests
-          rc=0
-          for f in handlers/session-start.bats handlers/codex-foundation-parts.bats handlers/session-start-macos.bats unit/lib-jq.bats; do
-            echo "=== $f ($(grep -c '^@test' "$f") @test lines)"
-            ./libs/bats-core/bin/bats --tap "$f" || rc=1
-          done
-          exit $rc
-  load:
-    name: 3a load tests (MMRY_TEST_LOAD=1), try ${{ matrix.try }}
-    runs-on: windows-latest
-    strategy: { fail-fast: false, matrix: { try: [1, 2, 3] } }
-    defaults: { run: { shell: bash } }
-    steps:
-      - uses: actions/checkout@v4
-        with: { submodules: recursive }
-      - name: Load tests
-        env: { MMRY_TEST_LOAD: '1' }
-        run: |
-          cd mmry/tests
-          rc=0
-          for f in structural/codex-per-message-in-time.bats structural/codex-stop-check-in-cmd.bats; do
-            time ./libs/bats-core/bin/bats --tap -f '33967 (r5 )?load windows' "$f" || rc=1
-          done
-          exit $rc
-  bisect:
-    name: start budget at ${{ matrix.at }}
-    runs-on: windows-latest
+  linux:
+    name: linux ${{ matrix.part }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { at: 'before 34434 on its branch (d86605c)', ref: d86605c19674eb9e2c161827c5dd77ec9144335c }
-          - { at: '34434 sends the computer name (9b1335e)', ref: 9b1335e91fb635fbed27510a7397bc1e4f328c33 }
-          - { at: 'develop before 34434 merged (ba5c037)', ref: ba5c037f4d49ed4cf704c5682bacef0a288514a7 }
-          - { at: 'develop with 34434 merged (5d576fa)', ref: 5d576faef3be13851d5988d153b062e6765dba27 }
-    defaults: { run: { shell: bash } }
+        part: ['structural 1/3', 'structural 2/3', 'structural 3/3', 'unit 1/1', 'handlers 1/4', 'handlers 2/4', 'handlers 3/4', 'handlers 4/4', 'e2e 1/1']
+    defaults: { run: { shell: '/bin/bash -e {0}' } }
     steps:
       - uses: actions/checkout@v4
-        with: { submodules: recursive, ref: '${{ matrix.ref }}' }
-      - name: Count, with the machine's jq and then with the real jq first on PATH
+        with: { submodules: recursive }
+      - name: This part of the folder
+        env: { PART: '${{ matrix.part }}' }
         run: |
-          git log -1 --format='%h %s'
           cd mmry/tests
-          echo "== jq on PATH: $(command -v jq)"
-          ./libs/bats-core/bin/bats --tap -f 'R1 \(Windows\)' handlers/codex-start-budget.bats || true
-          mkdir -p "$RUNNER_TEMP/realjq"; cp ../vendor/jq/jq-windows-amd64.exe "$RUNNER_TEMP/realjq/jq.exe"
-          export PATH="$(cygpath -u "$RUNNER_TEMP")/realjq:$PATH"
-          echo "== jq on PATH: $(command -v jq)"
-          ./libs/bats-core/bin/bats --tap -f 'R1 \(Windows\)' handlers/codex-start-budget.bats || true
+          dir="${PART%% *}"; k="${PART##* }"; n="${k##*/}"; k="${k%%/*}"
+          files="$(ls "$dir"/*.bats | awk -v k="$k" -v n="$n" 'NR % n == k % n')"
+          echo "FILES $(echo "$files" | wc -l) of $(ls "$dir"/*.bats | wc -l) in $dir"
+          ./libs/bats-core/bin/bats --tap $files

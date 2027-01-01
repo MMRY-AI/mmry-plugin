@@ -119,31 +119,17 @@ _load_stop() {
     echo "load workers left after stop: $left" >&3
     rm -f "$TEST_TMPDIR/load.pids"
 }
-# Starts MMRY_TEST_LOAD_WORKERS workers (12) and adds or drops workers until the median is inside the
-# window. Sets LOAD_MS. Fails if the window is not reached in 14 samples. Each step is the number the last
-# median calls for, one at least (#36545): one at a time never reached the window on a GitHub Windows
-# machine, which gives about 24 ms a worker (25 workers, 587 ms of the 1500). The window is unchanged.
+# Starts MMRY_TEST_LOAD_WORKERS workers (12) and adds or drops one at a time until the median is inside
+# the window. Sets LOAD_MS. Fails if the window is not reached in 14 samples.
 _load_calibrate() {
-    local n="${MMRY_TEST_LOAD_WORKERS:-12}" try step mid=$(( (LOAD_LOW + LOAD_HIGH) / 2 ))
+    local n="${MMRY_TEST_LOAD_WORKERS:-12}" try
     : > "$TEST_TMPDIR/load.pids"
     _load_add "$n"
     for (( try = 0; try < 14; try++ )); do
         LOAD_MS="$(_load_sample)"
         echo "load: $n workers, median ${LOAD_MS} ms per process start" >&3
-        (( LOAD_MS > 0 )) || LOAD_MS=1
-        step=$(( n * mid / LOAD_MS - n ))
-        if (( LOAD_MS < LOAD_LOW )); then
-            (( step >= 1 )) || step=1
-            (( step <= 2 * n )) || step=$(( 2 * n ))
-            _load_add "$step"; n=$(( n + step )); continue
-        fi
-        if (( LOAD_MS > LOAD_HIGH )); then
-            step=$(( -step )); (( step >= 1 )) || step=1
-            (( step < n )) || step=$(( n - 1 ))
-            n=$(( n - step ))
-            while (( step > 0 )); do _load_drop_one; step=$(( step - 1 )); done
-            sleep 2; continue
-        fi
+        if (( LOAD_MS < LOAD_LOW )); then _load_add 1; n=$(( n + 1 )); continue; fi
+        if (( LOAD_MS > LOAD_HIGH )); then _load_drop_one; n=$(( n - 1 )); sleep 2; continue; fi
         return 0
     done
     return 1
