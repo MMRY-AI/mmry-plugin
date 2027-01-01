@@ -120,21 +120,65 @@ _mcp_send() {
     printf '%s\n' "$1"
 }
 
+# NOTHING THAT CAN GROW IS AN ARGUMENT (#32349, LT-4). Windows refuses a command line over about 32,000
+# characters, so jq never started for an answer of 50 ordinary memories, an empty line went out, and
+# Codex waited for ever. What an answer carries goes to jq on its standard input, and as JSON, not as raw
+# text (jq -R): a Windows jq reading raw text drops a CR before a newline and stops at a Ctrl-Z, and jq
+# 1.7.1, the one we ship, breaks a character that lies across two of its 4,096-byte reads.
+
+# $1 as a JSON string, into MMRY_MCP_JSON, with no process. In pieces, because replacing inside one long
+# value takes bash time that grows with the square of its length. Bytes, not characters: a piece may end
+# inside a character, and the next one completes it.
+_mcp_json_v() {
+    local LC_ALL=C text="$1" out='"' piece hex i
+    local control=$'[\x01-\x1f]'
+    for (( i = 0; i < ${#text}; i += 4096 )); do
+        piece="${text:i:4096}"
+        piece="${piece//\\/\\\\}"
+        piece="${piece//\"/\\\"}"
+        piece="${piece//$'\n'/\\n}"
+        piece="${piece//$'\r'/\\r}"
+        piece="${piece//$'\t'/\\t}"
+        while [[ "$piece" =~ $control ]]; do
+            printf -v hex '\\u%04x' "'${BASH_REMATCH[0]}"
+            piece="${piece//"${BASH_REMATCH[0]}"/$hex}"
+        done
+        out+="$piece"
+    done
+    MMRY_MCP_JSON="${out}\""
+}
+
+_mcp_answer() {
+    # $1 id (JSON), $2 what the answer carries (JSON, jq's standard input), then jq's own arguments.
+    # exec: the substitution's process becomes jq, so an answer is one process, as it always was.
+    local id="$1" carries="$2" line rc
+    shift 2
+    line="$(exec "$JQ" -c --argjson id "$id" "$@" <<< "$carries")"
+    rc=$?
+    if (( rc != 0 )) || [[ -z "$line" ]]; then
+        # Never silence: Codex waits for ever for an answer that does not come. Without jq, which is
+        # what just failed; the id is JSON already.
+        printf -v line '{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"(no output, exit status %s)"}}' "$id" "$rc"
+    fi
+    _mcp_send "$line"
+}
+
 _mcp_error() {
     # $1 id (JSON), $2 code, $3 message
-    _mcp_send "$("$JQ" -cn --argjson id "$1" --argjson code "$2" --arg m "$3" \
-        '{jsonrpc:"2.0", id:$id, error:{code:$code, message:$m}}')"
+    _mcp_json_v "$3"
+    _mcp_answer "$1" "$MMRY_MCP_JSON" --argjson code "$2" '{jsonrpc:"2.0", id:$id, error:{code:$code, message:.}}'
 }
 
 _mcp_result() {
     # $1 id (JSON), $2 result (JSON)
-    _mcp_send "$("$JQ" -cn --argjson id "$1" --argjson r "$2" '{jsonrpc:"2.0", id:$id, result:$r}')"
+    _mcp_answer "$1" "$2" '{jsonrpc:"2.0", id:$id, result:.}'
 }
 
 _mcp_tool_text() {
     # $1 id, $2 text, $3 isError (true|false)
-    _mcp_send "$("$JQ" -cn --argjson id "$1" --arg t "$2" --argjson e "$3" \
-        '{jsonrpc:"2.0", id:$id, result:{content:[{type:"text", text:$t}], isError:$e}}')"
+    _mcp_json_v "$2"
+    _mcp_answer "$1" "$MMRY_MCP_JSON" --argjson e "$3" \
+        '{jsonrpc:"2.0", id:$id, result:{content:[{type:"text", text:.}], isError:$e}}'
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -882,8 +926,12 @@ _mcp_dispatch() {
     # shellcheck disable=SC2016
     head="$("$JQ" -r 'if type == "object" then
             "method=\((.method // "") | tostring | @sh); has_id=\(has("id")); id=\((.id // null) | tojson | @sh); params=\((.params // {}) | tojson | @sh)"
-        else "has_id=false" end' <<< "$line" 2>/dev/null)" || {
-        _mcp_error null -32700 "Parse error"
+        else "has_id=false" end' <<< "$line" 2>/dev/null)" && [[ -n "$head" ]] || {
+        # jq may have failed rather than the line (#32349), and an error without the request's id is one
+        # Codex cannot match to its call. Codex writes the id second, so it is read from there.
+        local id_second='^\{"jsonrpc":"2\.0","id":([0-9]+|"[^"\\]*"),'
+        [[ "${line:0:300}" =~ $id_second ]] && id="${BASH_REMATCH[1]}"
+        _mcp_error "$id" -32700 "Parse error"
         return 0
     }
     eval "$head"

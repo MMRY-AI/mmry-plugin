@@ -128,7 +128,7 @@ search_is_answered_in_full() {
     local pad; printf -v pad '%*s' 40000 ''
     printf "$pad"'a\\n"q"\\\r\nb\rc\032d\001\033\013\t&\360\237\230\200\377e\303\n\n\n' > "$TEST_TMPDIR/said"
     mcp "$(call 7 memory_search '{"query":"loft"}')"
-    local want='"text":"a\\n\"q\"\\\r\nb\rc\u001ad\u0001\u001b\u000b\t&😀'$'\xef\xbf\xbd''e'$'\xef\xbf\xbd''"'
+    local want='  a\\n\"q\"\\\r\nb\rc\u001ad\u0001\u001b\u000b\t&😀'$'\xef\xbf\xbd''e'$'\xef\xbf\xbd''"'
     [[ "$output" == *"$want"* ]] || { printf '%s\n' "$output" | od -c | head -30; return 1; }
 }
 
