@@ -2004,6 +2004,10 @@ _mmry_plain_ascii() {
     local LC_ALL=C
     [[ "$1" != *[!\ -~]* ]]
 }
+_mmry_fits_bytes() {
+    local LC_ALL=C
+    (( ${#1} <= $2 ))
+}
 _mmry_machine_name_v() {
     local raw="${COMPUTERNAME:-}" name=""
     _MMRY_MACHINE_NAME=""
@@ -2019,7 +2023,9 @@ _mmry_machine_name_v() {
     name="${name#"${name%%[! ]*}"}"
     name="${name%"${name##*[! ]}"}"
     [[ -n "$name" ]] || return 0
-    name="$(mmry_text_clean_line "$name" 64)"
+    # Cleaned text cleaned again is the same text, so the second pass only cuts, and 64 bytes or fewer can
+    # never be over 64 UTF-16 units: an ordinary accented name needs one jq, not two (#35718).
+    _mmry_fits_bytes "$name" 64 || name="$(mmry_text_clean_line "$name" 64)"
     _MMRY_MACHINE_NAME="${name%"${name##*[! ]}"}"
     return 0
 }

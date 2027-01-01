@@ -161,7 +161,7 @@ _same_name_as_before() {
         "José" "MÜLLER-PC" "Ерик-ПК" "東京オフィス" "PC 💻 desk" "💻" $'e\xcc\x81-combining' $'\xc2\xa0nbsp\xc2\xa0'
         $'zero\xe2\x80\x8bwidth' $'bad\xff\xfebyte' $'cut\xc3' $'tab\tname' $'line\nbreak' $'cr\r\nlf' $'\x7fdel' $'\x01\x02' $'esc\e[31m'
         "$a63" "$a64" "${a64}b" "${a64}${a64}" "${a63} b" "${a63}  " " ${a64}" "  ${a63} bcd"
-        "${a63}é" "${a63}💻" "${a63}éé" "${a64}é" "$(printf 'x%.0s' {1..3999}) y" "$(printf ' %.0s' {1..3999})ab" "$(printf ' %.0s' {1..4100})ab"
+        "${a63%a}é" "${a63%a}é " "${a63%aaa}💻" "${a63%aa}💻" "${a63%a}💻" "${a63}é" "${a63}💻" "${a63}éé" "${a64}é" "$(printf 'x%.0s' {1..3999}) y" "$(printf ' %.0s' {1..3999})ab" "$(printf ' %.0s' {1..4100})ab"
     )
     for n in "${names[@]}"; do _same_name_as_before "$n"; done
 }
@@ -179,6 +179,15 @@ _same_name_as_before() {
     COMPUTERNAME="RICODEV13" HOSTNAME="RICODEV13" MMRY_JQ=""
     mmry_register_session "s" "codex" "" ""
     [[ "$SENT_BODY" == '{"sessionId":"s","clientName":"codex"}' ]] || { echo "body: $SENT_BODY"; return 1; }
+}
+
+@test "session register (#35718): a short accented name is cleaned by one jq, not two" {
+    printf '#!/usr/bin/env bash\necho run >> "%s/jq-runs"\nexec "%s" "$@"\n' "$TEST_TMPDIR" "$(command -v "$MMRY_JQ")" > "$TEST_TMPDIR/jq-seen"
+    chmod +x "$TEST_TMPDIR/jq-seen"
+    MMRY_JQ="$TEST_TMPDIR/jq-seen" COMPUTERNAME="JOSÉ PC"
+    mmry_register_session "s" "codex" "" ""
+    [[ "$SENT_BODY" == '{"sessionId":"s","clientName":"codex","machineName":"JOSÉ PC"}' ]] || { echo "body: $SENT_BODY"; return 1; }
+    [[ "$(grep -c run "$TEST_TMPDIR/jq-runs")" == 1 ]] || { echo "jq runs: $(grep -c run "$TEST_TMPDIR/jq-runs")"; return 1; }
 }
 
 @test "session register (#35718): the body of an ordinary name is built with no process at all" {
