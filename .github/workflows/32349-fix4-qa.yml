@@ -1,7 +1,7 @@
 name: 32349 independent QA of the last fixes, plugin
 on: {push: {branches: [32349/fix4-qa-runs]}}
 permissions: {contents: read}
-env: {HEAD: 0e40ec70830438fc48c5de5212a53546d06a243d, ONLY: long, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
+env: {HEAD: 10539f4320974d5b933dce3ff60d228167ba6fcf, ONLY: long, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
 jobs:
   start:
     if: contains(github.event.head_commit.message, '[start]')
@@ -117,3 +117,16 @@ jobs:
           python3 -I runs/qa/count.py new hung; LIMIT=20 bash runs/qa/mac-load.sh /w
           S
           docker run --rm -v "$PWD:/w" bash:3.2 bash /w/in.sh
+  ib21:
+    if: contains(github.event.head_commit.message, '[ib21]')
+    strategy: {fail-fast: false, matrix: {which: [HEAD, BASE]}}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env[matrix.which] }}', submodules: recursive, persist-credentials: false}
+      - run: |
+          git rev-parse HEAD; r=0; cd mmry/tests
+          for i in $(seq 1 25); do o=$(bash libs/bats-core/bin/bats -f '^IB21' handlers/codex-interrupt-budget.bats 2>&1); if grep -q '^ok 1' <<<"$o"; then r=$((r+1)); else echo "$o" | head -6; fi; done
+          echo "IB21 ${{ matrix.which }} green $r of 25"
