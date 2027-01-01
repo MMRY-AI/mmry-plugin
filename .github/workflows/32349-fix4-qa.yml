@@ -127,6 +127,6 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: '${{ env[matrix.which] }}', submodules: recursive, persist-credentials: false}
       - run: |
-          git rev-parse HEAD; r=0; cd mmry/tests
-          for i in $(seq 1 25); do o=$(bash libs/bats-core/bin/bats -f '^IB21' handlers/codex-interrupt-budget.bats 2>&1); if grep -q '^ok 1' <<<"$o"; then r=$((r+1)); else echo "$o" | head -6; fi; done
+          set +e; git rev-parse HEAD; r=0; cd mmry/tests
+          for i in $(seq 1 25); do o=$(bash libs/bats-core/bin/bats -f '^IB21' handlers/codex-interrupt-budget.bats 2>&1); if grep -q '^ok 1' <<<"$o"; then r=$((r+1)); else echo "$o" | head -8 | cut -c1-240; fi; done
           echo "IB21 ${{ matrix.which }} green $r of 25"
