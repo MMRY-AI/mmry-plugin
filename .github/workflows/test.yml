@@ -1,6 +1,9 @@
 name: Plugin Tests
 
-# TEMPORARY (#31538, R81): IB16 in the full suite, ubuntu only, no macOS or Windows leg. Reverted right after.
+# `develop` is on both lists deliberately (#31385). The macOS leg of this matrix has existed since
+# the workflow was written, but the triggers only ever named the release branches, so no branch
+# targeting `develop` had ever run on a Mac. A macOS-specific defect therefore shipped with "there
+# is no Mac here" written into its own tests while a Mac runner sat unused in this file.
 on:
   push:
     branches: [main, master, develop]
@@ -9,180 +12,130 @@ on:
 
 jobs:
   offline-tests:
-    name: offline-tests (ib16 ${{ matrix.label }} job ${{ matrix.job }})
+    # The name is written out so that adding `shell` to the matrix cannot change the check names
+    # (#31538): they stay "offline-tests (ubuntu-latest)" and so on.
+    name: offline-tests (${{ matrix.os }})
     strategy:
+      # fail-fast stays false (#31538): a failure on one system must not cancel the others.
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
         include:
-          - {job: 1, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
-          - {job: 2, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
-          - {job: 3, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
-          - {job: 4, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
-          - {job: 5, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
-          - {job: 6, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
-          - {job: 7, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
-          - {job: 8, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
-          - {job: 9, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
-          - {job: 10, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
-          - {job: 11, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
-          - {job: 12, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
+          - os: ubuntu-latest
+            shell: /bin/bash -e {0}
+          - os: macos-latest
+            shell: /bin/bash -e {0}
+          # GitHub's `bash` keyword: Git Bash on Windows (it adds -o pipefail and --noprofile
+          # --norc there only). Never a bare `bash -e {0}`, which can resolve to the WSL bash in
+          # System32.
+          - os: windows-latest
+            shell: bash
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
-        shell: /bin/bash -e {0}
+        # /bin/bash explicitly on Linux and macOS, so the step's own shell is the stock one on macOS
+        # too. Named once here for every `run:` step in this job (#31538).
+        shell: ${{ matrix.shell }}
     steps:
       - name: Checkout with submodules
         uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
           submodules: recursive
 
-      - name: Tree, CPU and load
+      # A macOS runner is not by itself a test of the shell macOS ships. The image also carries a
+      # Homebrew bash 5 that wins on PATH, so `#!/usr/bin/env bash` in bats and in every handler
+      # would silently pick the NEW shell and the run would prove nothing about the 3.2 a customer
+      # actually has at /bin/bash. This puts a `bash` that IS /bin/bash at the front of PATH, so the
+      # whole suite - bats, handlers, fixtures - runs on the stock shell.
+      - name: Pin bash to the stock /bin/bash (macOS only)
+        if: runner.os == 'macOS'
         run: |
-          echo "JOB ${{ matrix.job }} label=${{ matrix.label }} traced=${{ matrix.traced }} ref=${{ matrix.ref }}"
-          echo "JOB ${{ matrix.job }} tree=$(git rev-parse HEAD^{tree})"
-          echo "JOB ${{ matrix.job }} CPU: $(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //') nproc=$(nproc)"
-          echo "JOB ${{ matrix.job }} load at start: $(cat /proc/loadavg)"
+          mkdir -p "$HOME/stockbash"
+          ln -sf /bin/bash "$HOME/stockbash/bash"
+          ln -sf /bin/sh   "$HOME/stockbash/sh"
+          echo "$HOME/stockbash" >> "$GITHUB_PATH"
 
-      - name: Offline suite in its normal order, stopped after codex-interrupt-budget.bats
+      - name: Report the shell under test
+        shell: bash
         run: |
-          JOB=${{ matrix.job }}; TRACED=${{ matrix.traced }}; START_NOW=${{ matrix.now }}; ONLY=${{ matrix.only }}
-          W="$RUNNER_TEMP/ib"; mkdir -p "$W/trace"; OUT="$W/out.txt"
+          echo "runner.os      = ${{ runner.os }}"
+          echo "which bash     = $(command -v bash)"
+          echo "bash --version = $(bash --version | head -1)"
+          echo "/bin/bash      = $(/bin/bash --version | head -1)"
+          echo "BASH_VERSION   = ${BASH_VERSION}"
+          echo "timeout        = $(command -v timeout || echo ABSENT)"
+          echo "gtimeout       = $(command -v gtimeout || echo ABSENT)"
+
+      # #32272 (DD-140 in the mmry repository): customer-readable text must not name an internal
+      # memory mechanic. Its own step, ahead of the suite, so a refusal is named in the job summary
+      # rather than buried among the BATS results. The suite runs it again in
+      # structural/public-text-check.bats.
+      - name: Check customer-readable text for internal memory mechanics
+        run: bash scripts/check-public-text.sh
+
+      # #32457 (DD-150 in the mmry repository): the AI database is called a database and its
+      # items entries wherever customers and assistants read the plugin, and since #32957 (DD-164)
+      # in every name too. The suite runs it again in structural/database-names-check.bats.
+      - name: Check customer-readable text for the AI database names
+        run: bash scripts/check-database-names.sh
+
+      # #32944 (MMRY feedback #43): customer-readable text must not name the storage technology
+      # behind MMRY (SQL, Azure, stored procedures and the rest). Its own step so a refusal is named
+      # in the job summary. The suite runs it again in structural/storage-wording-check.bats.
+      - name: Check customer-readable text for storage technology wording
+        run: bash scripts/check-storage-wording.sh
+
+      # #33618: no script or test may delete a folder whose path could be empty. On 2026-11-08 a test
+      # script whose work folder was never created deleted the shared temporary folder. Its own step
+      # so a refusal is named in the job summary. The suite runs it again in
+      # structural/folder-deletes-check.bats.
+      - name: Check every folder delete is guarded against an empty path
+        run: bash scripts/check-folder-deletes.sh
+
+      # #32957 fix round 3: round 1's substring rename damaged a Formation name
+      # (mmry_create_formation became mmry_create_database-ion) and no check noticed. Every Formation
+      # name on develop must still exist, and no rename may join a letter onto database or entry.
+      # The checkout is shallow, so develop is fetched first as the base to compare with.
+      - name: Check a rename kept every Formation name and damaged no word
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop
+          bash scripts/check-rename-damage.sh --base origin/develop
+
+      # #32957 fix round 4: self-update removes from customer machines every plugin file that
+      # mmry/release-files.txt does not name, so the list must match the tree exactly. Its own
+      # step so a stale list is named in the job summary. The suite runs it again in
+      # structural/release-files.bats.
+      - name: Check the release file list matches the tree
+        run: bash scripts/build-release-files.sh --check
+
+      - name: Run offline tests (structural + unit + handlers)
+        # Windows only: run the suite even after a failed check step, so the first Windows count
+        # always exists (#31538). Linux and macOS keep skipping it after a failed check. The job
+        # still ends red if any step failed.
+        if: ${{ !cancelled() && (success() || matrix.os == 'windows-latest') }}
+        run: |
           cd mmry/tests
           chmod +x run-tests.sh
           chmod +x libs/bats-core/bin/bats
-          cat > "$W/trace-env.sh" <<'TRACEENV'
-          case "${0##*/}" in
-              formation-helper.sh|codex-hook.sh)
-                  if [[ -n "${IB_TRACE_DIR:-}" ]]; then
-                      _ib_t="${IB_TRACE_DIR}/t.${0##*/}.$$.${RANDOM}"
-                      exec 19>>"$_ib_t"
-                      BASH_XTRACEFD=19
-                      PS4='+ ${EPOCHREALTIME} ${BASH_SOURCE[0]##*/}:${LINENO}: '
-                      echo "# pid=$$ ppid=$PPID script=$0 deferred=${MMRY_FH_DEFERRED:-no} start=$EPOCHREALTIME args=$*" >&19
-                      set -x
-                  fi ;;
-          esac
-          TRACEENV
-          cat > "$W/snap.sh" <<'SNAP'
-          #!/bin/bash
-          out="$1"; n=0
-          while :; do
-              n=$((n+1))
-              {
-                  echo "## snapshot $n $(date +%s.%N)"
-                  find /tmp -maxdepth 6 \( -name '.mmry-helper*' -o -name urls -o -name bodies \) 2>/dev/null | sort | while IFS= read -r f; do
-                      if [ -d "$f" ]; then echo "DIR $f"; ls -la "$f" 2>&1; for g in "$f"/*; do [ -f "$g" ] && { echo "  FILE $g: $(head -c 300 "$g" 2>&1)"; }; done
-                      else echo "FILE $f: $(head -c 600 "$f" 2>&1)"; fi
-                  done
-              } >> "$out" 2>&1
-              sleep 0.5
-          done
-          SNAP
-          cat > "$W/report.py" <<'REPORT'
-          import sys, re, glob, os
-          D = sys.argv[1]
-          rows = []
-          for l in open(D + "/out.txt", errors="replace"):
-              m = re.match(r"^([0-9.]+) ((?:not )?ok) (\d+) (.*)", l)
-              if m: rows.append((float(m.group(1)), m.group(2), m.group(4)))
-          i = next(k for k, r in enumerate(rows) if r[2].startswith("IB16:"))
-          t16 = rows[i][0]; t15 = rows[i-1][0]
-          print("WINDOW: previous test ended %.2f, IB16 ended %.2f (%.1f s)" % (t15, t16, t16 - t15))
-          print("===== state snapshots in the window (printed only when they change)")
-          blocks = re.split(r"(?m)^## snapshot \d+ ", open(D + "/snap.txt", errors="replace").read())[1:]
-          prev = None
-          for b in blocks:
-              ts, _, body = b.partition("\n")
-              try: t = float(ts.strip())
-              except ValueError: continue
-              if t15 - 1 <= t <= t16 + 1 and body != prev:
-                  print("-- at +%.1f s:" % (t - t15)); print(body.rstrip()[:3500]); prev = body
-          print("===== trace files whose process started in the window")
-          found = False
-          for f in sorted(glob.glob(D + "/trace/t.*")):
-              head = open(f, errors="replace").readline()
-              m = re.search(r"start=([0-9.]+)", head)
-              if not m: continue
-              st = float(m.group(1))
-              if t15 - 1 <= st <= t16 + 1:
-                  dfr = "deferred=1" in head
-                  print("%s start +%.1f s %s" % (os.path.basename(f), st - t15, "DEFERRED" if dfr else ""))
-                  if dfr:
-                      found = True
-                      lines = open(f, errors="replace").read().split("\n")
-                      print("\n".join(lines[:60])); print("   ... (%d lines) last 120:" % len(lines)); print("\n".join(lines[-120:]))
-          if not found: print("NO DEFERRED COPY OF formation-helper.sh STARTED IN THE WINDOW (or the job was untraced)")
-          REPORT
-          cat > "$W/watch.sh" <<'WATCH'
-          #!/bin/bash
-          # $1 out file, $2 work dir, $3 start-now flag
-          out="$1"; W="$2"; now="$3"; sp=""; got=0
-          while :; do
-              if [ -z "$sp" ]; then
-                  if [ "$now" = 1 ] || grep -qE '^[0-9.]+ (not )?ok [0-9]+ IB14:' "$out" 2>/dev/null; then
-                      "$W/snap.sh" "$W/snap.txt" & sp=$!
-                      echo "$(date +%s.%N) snapshot poller started" >> "$W/watch.log"
-                  fi
-              fi
-              if [ "$got" = 0 ] && grep -qE '^[0-9.]+ (not )?ok [0-9]+ IB15:' "$out" 2>/dev/null; then
-                  got=1
-                  {
-                      echo "AT IB16 START (IB15's result line just seen) epoch=$(date +%s.%N)"
-                      echo "CPU: $(grep -m1 'model name' /proc/cpuinfo | sed 's/.*: //') nproc=$(nproc)"
-                      echo "loadavg: $(cat /proc/loadavg)"
-                      echo "process count: $(ps -e --no-headers | wc -l)"
-                      echo "memory: $(grep -E 'MemAvailable' /proc/meminfo)"
-                      echo "processes of user runner (pid ppid start etime stat command), oldest first; the count above is all processes:"
-                      ps -u runner -o pid,ppid,lstart,etime,stat,args --sort=start_time | cut -c1-230
-                  } > "$W/at-ib16.txt" 2>&1
-              fi
-              if grep -qE '^[0-9.]+ (not )?ok [0-9]+ IB16:' "$out" 2>/dev/null; then
-                  sleep 1; [ -n "$sp" ] && kill "$sp" 2>/dev/null; break
-              fi
-              sleep 0.2
-          done
-          WATCH
-          chmod +x "$W/snap.sh" "$W/watch.sh"
-          # the suite's own home isolation, as run-tests.sh does it before any test
-          source helpers/isolate-home.bash
-          mmry_isolate_home
-          trap 'mmry_release_home' EXIT
-          if [ "$ONLY" = 1 ]; then
-              LIST="handlers/codex-interrupt-budget.bats"; FILTER=(-f 'IB15|IB16')
-          else
-              HF=$(ls handlers/*.bats | LC_ALL=C sort | awk '{print} /codex-interrupt-budget\.bats$/{exit}')
-              LIST="structural/ unit/ $HF"; FILTER=()
-          fi
-          echo "JOB $JOB runs: bats ${FILTER[*]} $(echo $LIST | wc -w) arguments, last = $(echo $LIST | awk '{print $NF}')"
-          : > "$OUT"
-          "$W/watch.sh" "$OUT" "$W" "$START_NOW" & WP=$!
-          rc=0
-          if [ "$TRACED" = 1 ]; then
-              IB_TRACE_DIR="$W/trace" BASH_ENV="$W/trace-env.sh" ./libs/bats-core/bin/bats "${FILTER[@]}" $LIST > >(while IFS= read -r l; do printf '%s %s\n' "$(date +%s.%N)" "$l"; done > "$OUT") 2>&1 || rc=$?
-          else
-              ./libs/bats-core/bin/bats "${FILTER[@]}" $LIST > >(while IFS= read -r l; do printf '%s %s\n' "$(date +%s.%N)" "$l"; done > "$OUT") 2>&1 || rc=$?
-          fi
-          sleep 3
-          kill "$WP" 2>/dev/null || true; wait "$WP" 2>/dev/null || true
-          cp "$OUT" "$W/out.txt.copy" 2>/dev/null || true
-          r16=$(grep -E '^[0-9.]+ (not )?ok [0-9]+ IB16:' "$OUT" | sed 's/^[0-9.]* //; s/ IB16:.*//')
-          bad=$(grep -E '^[0-9.]+ not ok ' "$OUT" | sed 's/^[0-9.]* //; s/:.*//' | tr '\n' ';')
-          t15=$(grep -E '^[0-9.]+ (not )?ok [0-9]+ IB15:' "$OUT" | cut -d' ' -f1); t16=$(grep -E '^[0-9.]+ (not )?ok [0-9]+ IB16:' "$OUT" | cut -d' ' -f1)
-          echo "RESULT job=$JOB label=${{ matrix.label }} traced=$TRACED rc=$rc IB16=[$r16] ib16_seconds=$(echo "$t16 - $t15" | bc 2>/dev/null) tests=$(grep -cE '^[0-9.]+ (not )?ok ' "$OUT") not_ok=[$bad]"
-          echo "===== AT IB16 START"; cat "$W/at-ib16.txt" 2>/dev/null || echo "(not captured)"
-          if grep -qE '^[0-9.]+ not ok [0-9]+ IB16:' "$OUT" || [ "$ONLY" = 1 ]; then
-              echo "===== IB16 red (or forced proof): test output"; grep -E '^[0-9.]+ (not ok|#)' "$OUT" | head -30
-              echo "===== the suite's fakes? checking before any trace is printed"
-              echo "env check: MMRY_API_KEY=${MMRY_API_KEY:+SET-IN-JOB-ENV} MMRY_INTEGRATION_API_KEY=${MMRY_INTEGRATION_API_KEY:+SET-IN-JOB-ENV} (this workflow maps no secret, so both must be empty here)"
-              echo "key values the suite itself used, as seen in the trace and snapshot files:"; grep -rhoE '(MMRY_API_KEY=|X-Api-Key: )[A-Za-z0-9_.-]+' "$W/trace" "$W/snap.txt" "$W/out.txt" 2>/dev/null | sort | uniq -c | head -5
-              if [ -n "${MMRY_API_KEY:-}${MMRY_INTEGRATION_API_KEY:-}" ] || grep -rhoE '(MMRY_API_KEY=|_fh_key=|X-Api-Key: )[A-Za-z0-9_.-]{16,}' "$W/trace" "$W/snap.txt" "$W/out.txt" 2>/dev/null | grep -vE '=fake-key$|: fake-key$' | head -1 | grep -q .; then
-                  echo "REFUSED: a key that is not the suite's fake-key is present; nothing printed"
-              else
-                  echo "checked: only fake-key, http://fake.invalid seen"
-                  mkdir -p "$W/d"; cp "$OUT" "$W/d/out.txt"; cp "$W/snap.txt" "$W/d/snap.txt" 2>/dev/null || : > "$W/d/snap.txt"; ln -sfn "$W/trace" "$W/d/trace"
-                  python3 "$W/report.py" "$W/d"
-              fi
-          fi
-          echo "===== the snapshot poller log"; cat "$W/watch.log" 2>/dev/null || true
+          # Called directly, with its output straight to the runner (#31538, R69): a pipe through tee
+          # made handlers IB16 fail on Linux in 7 of 10 runs. Counts are read from the job log.
+          ./run-tests.sh offline
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    needs: offline-tests
+    steps:
+      - name: Checkout with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Run integration tests
+        env:
+          MMRY_INTEGRATION_API_KEY: ${{ secrets.MMRY_INTEGRATION_API_KEY }}
+        run: |
+          cd mmry/tests
+          chmod +x run-tests.sh
+          chmod +x libs/bats-core/bin/bats
+          ./run-tests.sh integration
