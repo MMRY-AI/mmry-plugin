@@ -1,0 +1,51 @@
+name: 35718 Windows runs
+
+# Measurements for #35718, never merged. Runs on pushes to this branch only.
+on:
+  push:
+    branches: [35718/windows-runs]
+
+jobs:
+  measure:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: f363472de156d66e12809daf0ab3f8a8718181fb
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+      - name: The computer
+        run: |
+          git --version; bash --version | head -1; echo "jq: $(command -v jq) $(jq --version)"; command -v bash curl powershell.exe
+      - name: Count, three runs each, and the commit search
+        run: |
+          set +e
+          cat > "$RUNNER_TEMP/one.sh" <<'ONE'
+          # one.sh LABEL [VAR=VALUE] : one isolated run of the process-count case, with the computer's state beside it
+          label="$1"
+          st="$(powershell.exe -NoProfile -Command '$o=Get-CimInstance Win32_OperatingSystem; "{0:N1}% | {1}" -f (100*(1-$o.FreeVirtualMemory/$o.TotalVirtualMemorySize)), (Get-Process).Count' | tr -d '\r')"
+          out="$(bash mmry/tests/libs/bats-core/bin/bats -f 'creates at most 50 processes' mmry/tests/handlers/codex-start-budget.bats 2>&1)"
+          n="$(printf '%s\n' "$out" | sed -n 's/.*session-start.sh on Codex: \([0-9?]*\) processes.*/\1/p')"
+          r="$(printf '%s\n' "$out" | grep -E '^(not )?ok |^ [^ ]+ ' | head -1 | cut -c1-12)"
+          echo "ROW | $label | ${n:-none} | $(git --version | cut -d' ' -f3) | $st | $r"
+          [ -n "$n" ] || printf '%s\n' "$out" | tail -20
+          ONE
+          one() { bash "$RUNNER_TEMP/one.sh" "$@"; }
+          at() { git checkout -q -f "$1" && git clean -qfd; }
+          D=f363472de156d66e12809daf0ab3f8a8718181fb
+          at $D
+          for i in 1 2 3; do one "f363472 run $i"; done
+          for i in 1 2 3; do MMRY_JQ_SKIP_SYSTEM=1 one "f363472 bundled jq run $i"; done
+          export MMRY_JQ_SKIP_SYSTEM=1
+          for c in 5d6b814 d86605c 9b1335e; do at $c; one "$c"; done
+          # 9b1335e with its machineName argument taken out, and with the cleaning skipped (the 1.44 trial patch)
+          at 9b1335e; perl -0pi -e 's/ \\\n\s*"machineName" "\$\(_mmry_machine_name\)"\)"/)"/' mmry/hooks-handlers/mmry-client.sh; git diff | grep '^[-+]'; one "9b1335e without machineName"
+          at 9b1335e; perl -0pi -e 's/(    \[\[ -n "\$raw" \]\] \|\| return 0\n)(    name="\$\(mmry_text_clean_line "\$raw" 4000\)")/$1    printf "%s" "\$raw"; return 0\n$2/' mmry/hooks-handlers/mmry-client.sh; git diff | grep '^[-+]'; one "9b1335e without the two cleanings"
+          at $D; perl -0pi -e 's/ \\\n\s*"machineName" "\$\(_mmry_machine_name\)"\)"/)"/' mmry/hooks-handlers/mmry-client.sh; git diff | grep '^[-+]'; one "f363472 without machineName"
+          true
