@@ -26,9 +26,11 @@ jobs:
           bash --version | head -1
           cd mmry/tests; chmod +x libs/bats-core/bin/bats
           source helpers/isolate-home.bash; mmry_isolate_home
-          rc=0; i=0
+          # One bats run for the part: a run's own clean-up removes the private home, so a run for each file would break the next.
+          i=0; list=()
           for f in structural/*.bats unit/*.bats handlers/*.bats e2e/*.bats; do
-            if [ $(( i % 10 )) -eq ${{ matrix.part }} ]; then echo "FILE $f"; ./libs/bats-core/bin/bats "$f" || { rc=1; echo "FILE-RED $f"; }; fi
+            [ $(( i % 10 )) -eq ${{ matrix.part }} ] && list+=("$f")
             i=$((i + 1))
           done
-          echo "FILES TOTAL $i"; mmry_release_home; exit $rc
+          echo "FILES ${#list[@]} of $i"
+          ./libs/bats-core/bin/bats "${list[@]}"
