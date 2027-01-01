@@ -31,7 +31,7 @@ jobs:
           echo "JOB ${{ matrix.job }} nproc: $(nproc)"
           echo "JOB ${{ matrix.job }} image: ${ImageOS:-?} ${ImageVersion:-?}"
 
-      - name: IB15 and IB16, 15 repeats
+      - name: the whole codex-interrupt-budget.bats file once
         run: |
           JOB=${{ matrix.job }}
           TRACED=0; [ "$JOB" -ge 5 ] && TRACED=1
@@ -46,7 +46,7 @@ jobs:
                       exec 19>>"$_ib_t"
                       BASH_XTRACEFD=19
                       PS4='+ ${EPOCHREALTIME} ${BASH_SOURCE[0]##*/}:${LINENO}: '
-                      echo "# pid=$$ ppid=$PPID script=$0 deferred=${MMRY_FH_DEFERRED:-no} args=$*" >&19
+                      echo "# pid=$$ ppid=$PPID script=$0 deferred=${MMRY_FH_DEFERRED:-no} start=$EPOCHREALTIME args=$*" >&19
                       set -x
                   fi ;;
           esac
@@ -59,8 +59,8 @@ jobs:
           while :; do
               n=$((n+1))
               {
-                  echo "## snapshot $n $(date +%T.%N)"
-                  for d in /tmp/tmp.*; do
+                  echo "## snapshot $n $(date +%s.%N)"
+                  for d in /tmp/tmp.* /tmp/tmp.*/tmp/tmp.*; do
                       [ -d "$d" ] || continue
                       for f in "$d"/.mmry-*; do
                           [ -e "$f" ] || continue
@@ -73,35 +73,65 @@ jobs:
           done
           SNAP
           sed -i 's/^          //' "$W/snap.sh"; chmod +x "$W/snap.sh"
+          cat > "$W/report.py" <<'REPORT'
+          import sys, re, glob, os
+          D = sys.argv[1]
+          rows = []
+          for l in open(D + "/out.txt", errors="replace"):
+              m = re.match(r"^([0-9.]+) ((?:not )?ok) (\d+) (.*)", l)
+              if m: rows.append((float(m.group(1)), m.group(2), m.group(4)))
+          i = next(k for k, r in enumerate(rows) if r[2].startswith("IB16:"))
+          t16 = rows[i][0]; t15 = rows[i-1][0]
+          print("WINDOW: previous test ended %.2f, IB16 ended %.2f (%.1f s)" % (t15, t16, t16 - t15))
+          print("===== state snapshots in the window (printed only when they change)")
+          blocks = re.split(r"(?m)^## snapshot \d+ ", open(D + "/snap.txt", errors="replace").read())[1:]
+          prev = None
+          for b in blocks:
+              ts, _, body = b.partition("\n")
+              try: t = float(ts.strip())
+              except ValueError: continue
+              if t15 - 1 <= t <= t16 + 1 and body != prev:
+                  print("-- at +%.1f s:" % (t - t15)); print(body.rstrip()[:3000]); prev = body
+          print("===== trace files whose process started in the window")
+          found = False
+          for f in sorted(glob.glob(D + "/trace/t.*")):
+              head = open(f, errors="replace").readline()
+              m = re.search(r"start=([0-9.]+)", head)
+              if not m: continue
+              st = float(m.group(1))
+              if t15 - 1 <= st <= t16 + 1:
+                  dfr = "deferred=1" in head
+                  print("%s start +%.1f s %s" % (os.path.basename(f), st - t15, "DEFERRED" if dfr else ""))
+                  if dfr:
+                      found = True
+                      lines = open(f, errors="replace").read().split("\n")
+                      print("\n".join(lines[:60])); print("   ... (%d lines) last 120:" % len(lines)); print("\n".join(lines[-120:]))
+          if not found: print("NO DEFERRED COPY OF formation-helper.sh STARTED IN THE WINDOW (or the job was untraced)")
+          REPORT
           REDS=0
-          for i in $(seq 1 15); do
+          for i in 1; do
               D="$W/i$i"; mkdir -p "$D/trace"
               "$W/snap.sh" "$D/snap.txt" & SP=$!
               rc=0
               if [ "$TRACED" = 1 ]; then
-                  IB_TRACE_DIR="$D/trace" BASH_ENV="$W/trace-env.sh" ./libs/bats-core/bin/bats -f 'IB15|IB16' handlers/codex-interrupt-budget.bats > "$D/out.txt" 2>&1 || rc=$?
+                  IB_TRACE_DIR="$D/trace" BASH_ENV="$W/trace-env.sh" ./libs/bats-core/bin/bats handlers/codex-interrupt-budget.bats > >(while IFS= read -r l; do printf '%s %s\n' "$(date +%s.%N)" "$l"; done > "$D/out.txt") 2>&1 || rc=$?; sleep 2
               else
-                  ./libs/bats-core/bin/bats -f 'IB15|IB16' handlers/codex-interrupt-budget.bats > "$D/out.txt" 2>&1 || rc=$?
+                  ./libs/bats-core/bin/bats handlers/codex-interrupt-budget.bats > >(while IFS= read -r l; do printf '%s %s\n' "$(date +%s.%N)" "$l"; done > "$D/out.txt") 2>&1 || rc=$?; sleep 2
               fi
               kill "$SP" 2>/dev/null || true; wait "$SP" 2>/dev/null || true
-              r15=$(grep -E '^(not )?ok [0-9]+ IB15:' "$D/out.txt" | sed 's/ IB15:.*//'); r16=$(grep -E '^(not )?ok [0-9]+ IB16:' "$D/out.txt" | sed 's/ IB16:.*//')
-              echo "RESULT job=$JOB traced=$TRACED iter=$i rc=$rc IB15=[$r15] IB16=[$r16] tests_run=$(grep -cE '^(not )?ok ' "$D/out.txt")"
-              if [ "$rc" != 0 ]; then
+              r16=$(grep -E '^[0-9.]+ (not )?ok [0-9]+ IB16:' "$D/out.txt" | sed 's/^[0-9.]* //; s/ IB16:.*//')
+              bad=$(grep -E '^[0-9.]+ not ok ' "$D/out.txt" | sed 's/^[0-9.]* //; s/:.*//' | tr '\n' ';')
+              echo "RESULT job=$JOB traced=$TRACED rc=$rc IB16=[$r16] tests=$(grep -cE '^[0-9.]+ (not )?ok ' "$D/out.txt") not_ok=[$bad]"
+              if grep -qE '^[0-9.]+ not ok [0-9]+ IB16:' "$D/out.txt"; then
                   REDS=$((REDS+1))
-                  echo "===== RED job=$JOB iter=$i: test output"; cat "$D/out.txt"
+                  echo "===== RED job=$JOB: IB16 not ok"; grep -E '^[0-9.]+ (not ok|#)' "$D/out.txt" | head -30
                   echo "===== the suite's fakes? checking before any trace is printed"
                   if grep -rhoE '(MMRY_API_KEY|_fh_key|X-Api-Key)[=: ]+[^ ]+' "$D" 2>/dev/null | grep -vE "fake-key|=$|[$]|=''|=\"\"" | head -1 | grep -q .; then
                       echo "REFUSED: a key other than the suite's fake-key appears in the trace; nothing printed"
                   else
                       echo "checked: only fake-key, http://fake.invalid seen"
-                      echo "===== state snapshots (last 6)"; grep -n '^## snapshot' "$D/snap.txt" | tail -1; tail -n 120 "$D/snap.txt"
-                      echo "===== trace files"; ls -la "$D/trace"
-                      for t in "$D"/trace/t.formation-helper.sh.*; do
-                          [ -f "$t" ] || continue
-                          if head -1 "$t" | grep -q 'deferred=1'; then echo "===== DEFERRED COPY TRACE $t"; cat "$t" | tail -n 150; fi
-                      done
-                      echo "===== no deferred copy trace above means: it never started"
+                      python3 "$W/report.py" "$D"
                   fi
               fi
           done
-          echo "SUMMARY job=$JOB traced=$TRACED reds=$REDS of 15"
+          echo "SUMMARY job=$JOB traced=$TRACED reds=$REDS of 1"
