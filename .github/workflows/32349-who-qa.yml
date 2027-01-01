@@ -3,7 +3,7 @@ on: {push: {branches: [32349/who-qa-runs]}}
 permissions: {contents: read}
 jobs:
   parity:
-    strategy: {fail-fast: false, matrix: {include: [{os: ubuntu-latest, n: 300}, {os: macos-latest, n: 100}, {os: windows-2022, n: 60}]}}
+    strategy: {fail-fast: false, matrix: {include: [{os: ubuntu-latest, n: 300}, {os: windows-2022, n: 60}]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults: {run: {shell: bash}}

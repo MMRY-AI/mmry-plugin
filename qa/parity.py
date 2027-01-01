@@ -7,7 +7,7 @@ def ask(root,answer,*args):
     e={k:v for k,v in os.environ.items() if not k.startswith('MMRY_')}; f=lambda p:p.replace('\\','/')
     if os.name=='nt': f=lambda p:subprocess.run(['cygpath','-u',p],capture_output=True,text=True).stdout.strip()
     e.update(HOME=f(t),TMPDIR=f(t),TEST_TMPDIR=f(t),MMRY_CONFIG_FILE=f(t+'/c.json'),MOCK_CURL_HTTP_CODE='200',MOCK_CURL_RESPONSE=json.dumps(answer) if not isinstance(answer,str) else answer,PATH=(f(t)+'/bin:' if os.name!='nt' else t+'\\bin;')+e['PATH'])
-    p=subprocess.run(['bash',root+'/mmry/hooks-handlers/search-memories.sh',*args],env=e,capture_output=True)
+    p=subprocess.run([BASH,root+'/mmry/hooks-handlers/search-memories.sh',*args],env=e,capture_output=True)
     try: log=open(t+'/curl-log.txt',encoding='utf-8',errors='replace').read()
     except OSError: log=''
     shutil.rmtree(t,ignore_errors=True); return p.returncode,p.stdout,p.stderr,log
@@ -18,6 +18,7 @@ def memory(r,named=False):
     if r.random()<.3: m['perspectives']=r.choice([None,{'label':'Perspectives','synthesis':r.choice(odd)}])
     if named and r.random()<.7: m['savedByName']=r.choice(odd+[None])
     return m
+BASH='bash' if os.name!='nt' else 'C:/Program Files/Git/usr/bin/bash.exe'
 bad=0
 def no(*a):
     global bad; bad+=1; print('WRONG',*a)
@@ -25,15 +26,15 @@ same=0
 for s in range(N):
     r=random.Random(s); a=[memory(r) for _ in range(r.randrange(0,6))]; args=(['--ids'] if r.random()<.5 else [])+[r.choice(['what is x','100% & more #1',"it's"])]+(['yard'] if r.random()<.4 else [])
     x,y=ask(OLD,a,*args),ask(NEW,a,*args)
-    if x[:3]==y[:3]: same+=1
+    if x[:3]==y[:3] and x[1].startswith(b'Found %d memories' % len(a)): same+=1
     else: no('array',s,a,x[:3],y[:3])
     if 'explain=true' not in y[3] or 'explain' in x[3]: no('address',y[3][-200:])
 print('an older service\'s array, 2.27.1 beside 2.28.0, same bytes, errors and exit:',same,'of',N)
 same=0
 for s in range(N):
     r=random.Random(9000+s); a=[memory(r,True) for _ in range(r.randrange(0,6))]; bare=[{k:v for k,v in m.items() if k!='savedByName'} for m in a]
-    x,y=ask(OLD,a,'--ids','q'),ask(OLD,bare,'--ids','q'); same+=x[:3]==y[:3]
-    if x[:3]!=y[:3]: no('2.27.1 and savedByName',s,a)
+    x,y=ask(OLD,a,'--ids','q'),ask(OLD,bare,'--ids','q'); same+=x[:3]==y[:3] and x[1].startswith(b'Found')
+    if x[:3]!=y[:3] or not x[1].startswith(b'Found'): no('2.27.1 and savedByName',s,a)
 print('the released 2.27.1, a new service\'s array beside the same one without savedByName: same',same,'of',N)
 # Hostile names and notes: only topic, scope and content (which this change does not touch) are plain here, so every line can be counted.
 import itertools
