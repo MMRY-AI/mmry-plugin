@@ -1,0 +1,33 @@
+name: 32349 independent QA of the last fixes, plugin
+on: {push: {branches: [32349/fix4-qa-runs]}}
+permissions: {contents: read}
+env: {HEAD: 968817af52cc74e10565bc112b952e32673d8eca, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
+jobs:
+  start:
+    if: contains(github.event.head_commit.message, '[start]')
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-2022]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.HEAD }}', submodules: recursive, persist-credentials: false, path: new}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.BASE }}', persist-credentials: false, path: old}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - run: |
+          cp runs/qa/qa-start.bats new/mmry/tests/handlers/; export QA_OLD="$PWD/old/mmry" PYTHONUTF8=1; cd new/mmry/tests; chmod +x libs/bats-core/bin/bats
+          ./libs/bats-core/bin/bats handlers/qa-start.bats
+      - if: matrix.os == 'windows-2022'
+        run: for i in 1 2 3; do bash new/mmry/tests/libs/bats-core/bin/bats -f 'creates at most 50 processes' new/mmry/tests/handlers/codex-start-budget.bats 2>&1 | grep -E '^ok|^not ok|processes'; done
+  breaks:
+    if: contains(github.event.head_commit.message, '[breaks]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.HEAD }}', submodules: recursive, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - run: sudo apt-get install -y parallel >/dev/null 2>&1; mv runs "$RUNNER_TEMP/runs"; python3 -I "$RUNNER_TEMP/runs/qa/break.py"
