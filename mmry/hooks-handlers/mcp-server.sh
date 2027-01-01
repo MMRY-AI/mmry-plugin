@@ -130,7 +130,7 @@ _mcp_send() {
 # value takes bash time that grows with the square of its length. Bytes, not characters: a piece may end
 # inside a character, and the next one completes it.
 _mcp_json_v() {
-    local LC_ALL=C text="$1" out='"' piece rest char i k
+    local LC_ALL=C text="$1" out='"' piece rest clean char i
     for (( i = 0; i < ${#text}; i += 4096 )); do
         piece="${text:i:4096}"
         piece="${piece//\\/\\\\}"
@@ -139,14 +139,16 @@ _mcp_json_v() {
         piece="${piece//$'\r'/\\r}"
         piece="${piece//$'\t'/\\t}"
         if [[ "$piece" == *[[:cntrl:]]* ]]; then
-            # Any other control character, rare, one character at a time. No list or range of them: the
-            # Mac's bash 3.2 loses a \x01 that is written in a pattern.
+            # Any other control character, rare: the piece is cut at each one. No list or range of them:
+            # the Mac's bash 3.2 loses a \x01 that is written in a pattern.
             rest="$piece"; piece=""
-            for (( k = 0; k < ${#rest}; k++ )); do
-                char="${rest:k:1}"
-                [[ "$char" != [[:cntrl:]] ]] || printf -v char '\\u%04x' "'$char"
-                piece+="$char"
+            while [[ "$rest" == *[[:cntrl:]]* ]]; do
+                clean="${rest%%[[:cntrl:]]*}"
+                printf -v char '\\u%04x' "'${rest:${#clean}:1}"
+                piece+="${clean}${char}"
+                rest="${rest:${#clean}+1}"
             done
+            piece+="$rest"
         fi
         out+="$piece"
     done
