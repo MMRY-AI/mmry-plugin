@@ -196,6 +196,14 @@ _send() { printf '{"session_id":"%s"}' "$SID" | env CODEX_HOME="$CODEX_DIR" MMRY
 # A live holder of the session's helpers lock (a detached sender mid-clear, or a hook mid-change).
 _hold_lock() { mkdir "${HELPERS}.lock"; date +%s > "${HELPERS}.lock/at"; }
 _release_lock() { rm -f "${HELPERS}.lock/at"; rmdir "${HELPERS}.lock" 2>/dev/null || true; }
+# Is the lock folder $1 still the one the test made, carrying the stamp $2 it wrote? Says what it found when not
+# (#31538, lead ruling R121): asked before a test releases a lock, so that a lock taken from it is never missed.
+_lock_still_mine() {
+    local at=""
+    [[ -d "$1" ]] || { echo "the lock was taken while the test still held it: its folder is gone ($1)"; return 1; }
+    [[ ! -f "$1/at" ]] || read -r at < "$1/at" 2>/dev/null || true
+    [[ "$at" == "$2" ]] || { echo "the lock was taken while the test still held it: its stamp is [$at], not the test's [$2] ($1)"; return 1; }
+}
 _names_file() { tr -d '\r' < "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" 2>/dev/null || true; }
 
 # IB16's case (#31538, lead ruling R93), run in the current shell against $PLUGIN_ROOT. Returns 0 when it passes,
@@ -224,8 +232,8 @@ _ib16_case() {
 # truncating write of the Formation state file in mmry_formation_state_seen (a brace group ending
 # `} > "$MMRY_FS_PATH" 2>/dev/null || true`) writes a temp file beside it and renames it over, so a reader sees the
 # old lines or the new, never an empty file. The temp name starts .mmry-fstmp-, outside the .mmry-formation-*
-# pattern the hook gates and the membership sweep match. REFUSES (returns 1, saying why) when it changed nothing
-# or left a truncating write behind: a re-run against an unrepaired copy would prove nothing.
+# pattern the hook gates and the membership sweep match. REFUSES (returns 1, saying why) unless it replaced exactly
+# the three writes that function has (R121): a re-run against a copy repaired only in part would prove nothing.
 _ib16_write_then_rename() {
     local f="$1" out="$1.ib16" line n=0
     local old='} > "$MMRY_FS_PATH" 2>/dev/null || true'
@@ -236,7 +244,7 @@ _ib16_write_then_rename() {
         if [[ "$line" == *"$old" ]]; then printf '%s%s\n' "${line%"$old"}" "$new"; n=$(( n + 1 ))
         else printf '%s\n' "$line"; fi
     done < "$f" > "$out" || { echo "R93 guard: could not write $out"; return 1; }
-    (( n >= 1 )) || { echo "R93 guard: the state writer was NOT replaced (no truncating write found in $f)"; return 1; }
+    (( n == 3 )) || { echo "R93 guard: the state writer was NOT replaced (found ${n} truncating writes in the known form, not 3, in $f)"; return 1; }
     ! cmp -s "$f" "$out" || { echo "R93 guard: the state writer was NOT replaced (the copy is unchanged)"; return 1; }
     ! grep -qF "$old" "$out" || { echo "R93 guard: a truncating write of the state file is left in the copy"; return 1; }
     [[ "$(grep -c 'mv -f .*"\$MMRY_FS_PATH"' "$out")" -eq "$n" ]] || { echo "R93 guard: the rename is not in every replaced write"; return 1; }
