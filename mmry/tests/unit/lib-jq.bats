@@ -96,3 +96,10 @@ setup() {
     [[ "$output" == *"jq"* ]]
     [[ "$output" == *"setup"* ]]
 }
+
+# TEMPORARY (#36545), this branch only: fails on Windows and nowhere else.
+@test "PLANTED 36545: this test fails on Windows only" {
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) echo "planted failure on $(uname -s)"; return 1 ;;
+    esac
+}
