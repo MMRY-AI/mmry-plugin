@@ -117,8 +117,8 @@ jobs:
           cd mmry/tests
           chmod +x run-tests.sh
           chmod +x libs/bats-core/bin/bats
-          # Called directly, with its output straight to the runner (#31538, R69): a pipe through tee
-          # made handlers IB16 fail on Linux in 7 of 10 runs. Counts are read from the job log.
+          # Called directly, with its output straight to the runner (#31538), as the Linux and macOS
+          # legs ran it before this task. Counts are read from the job log.
           ./run-tests.sh offline
 
   integration-tests:

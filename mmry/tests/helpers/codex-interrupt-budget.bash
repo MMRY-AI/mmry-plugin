@@ -198,6 +198,74 @@ _hold_lock() { mkdir "${HELPERS}.lock"; date +%s > "${HELPERS}.lock/at"; }
 _release_lock() { rm -f "${HELPERS}.lock/at"; rmdir "${HELPERS}.lock" 2>/dev/null || true; }
 _names_file() { tr -d '\r' < "${TMPDIR:-/tmp}/.mmry-helpernames-${SID}" 2>/dev/null || true; }
 
+# IB16's case (#31538, lead ruling R93), run in the current shell against $PLUGIN_ROOT. Returns 0 when it passes,
+# 3 when the deferred clear never arrived, and 1 on any other failure. Each step checks its own result, because a
+# function called in a || list runs with errexit off.
+_ib16_case() {
+    local t0 took n
+    _spawned_and_started || return 1
+    _hold_lock || { echo "could not plant the held helpers lock"; return 1; }
+    t0=$(date +%s)
+    _codex_event PostToolUse "$(_fixture interrupt-post)"
+    took=$(( $(date +%s) - t0 ))
+    (( took < 15 )) || { _release_lock; echo "the interrupt's hook took ${took}s with the lock held"; return 1; }
+    [[ -f "$SVC/mark" ]] || { _release_lock; echo "the mark was cleared while another held the lock"; return 1; }
+    _release_lock
+    n="$(_await_clears 60 1)"
+    (( n >= 1 )) || { echo "the deferred interrupt never cleared: $(cat "$URLS")"; return 3; }
+    (( n == 1 )) || { echo "the deferred interrupt sent ${n} clears, not 1: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
+    return 0
+}
+
+# The repair proven 3 of 3 (31538/ib16-cause.md, case D), applied to a COPY's formation-state.sh ($1): each
+# truncating write of the Formation state file in mmry_formation_state_seen (a brace group ending
+# `} > "$MMRY_FS_PATH" 2>/dev/null || true`) writes a temp file beside it and renames it over, so a reader sees the
+# old lines or the new, never an empty file. The temp name starts .mmry-fstmp-, outside the .mmry-formation-*
+# pattern the hook gates and the membership sweep match. REFUSES (returns 1, saying why) when it changed nothing
+# or left a truncating write behind: a re-run against an unrepaired copy would prove nothing.
+_ib16_write_then_rename() {
+    local f="$1" out="$1.ib16" line n=0
+    local old='} > "$MMRY_FS_PATH" 2>/dev/null || true'
+    local tmp='"${MMRY_FS_PATH%/*}/.mmry-fstmp-${MMRY_FS_SAFE}.${BASHPID:-$$}"'
+    local new="} > ${tmp} 2>/dev/null && mv -f ${tmp} \"\$MMRY_FS_PATH\" 2>/dev/null || rm -f ${tmp} 2>/dev/null || true"
+    [[ -f "$f" ]] || { echo "R93 guard: no state writer to replace at $f"; return 1; }
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == *"$old" ]]; then printf '%s%s\n' "${line%"$old"}" "$new"; n=$(( n + 1 ))
+        else printf '%s\n' "$line"; fi
+    done < "$f" > "$out" || { echo "R93 guard: could not write $out"; return 1; }
+    (( n >= 1 )) || { echo "R93 guard: the state writer was NOT replaced (no truncating write found in $f)"; return 1; }
+    ! cmp -s "$f" "$out" || { echo "R93 guard: the state writer was NOT replaced (the copy is unchanged)"; return 1; }
+    ! grep -qF "$old" "$out" || { echo "R93 guard: a truncating write of the state file is left in the copy"; return 1; }
+    [[ "$(grep -c 'mv -f .*"\$MMRY_FS_PATH"' "$out")" -eq "$n" ]] || { echo "R93 guard: the rename is not in every replaced write"; return 1; }
+    bash -n "$out" || { echo "R93 guard: the replaced writer does not parse"; return 1; }
+    mv -f "$out" "$f" || { echo "R93 guard: could not put the replaced writer in place"; return 1; }
+    return 0
+}
+
+# IB16's case once more against a scratch copy of the plugin (every file but tests/, under this test's own folder)
+# whose state writer writes then renames. Runs in a subshell with the copy as PLUGIN_ROOT and its own temp folder.
+# Returns 0 when the case passes there, 2 when the writer could not be replaced, and 1 otherwise.
+_ib16_repaired_rerun() {
+    local C="$TEST_TMPDIR/ib16-repaired" d
+    mkdir -p "$C/plugin" "$C/tmp" || { echo "could not make the scratch copy's folders"; return 1; }
+    for d in "$PLUGIN_ROOT"/* "$PLUGIN_ROOT"/.[!.]*; do
+        [[ -e "$d" && "${d##*/}" != tests ]] || continue
+        cp -R "$d" "$C/plugin/" || { echo "could not copy ${d##*/} into the scratch copy"; return 1; }
+    done
+    _ib16_write_then_rename "$C/plugin/hooks-handlers/formation-state.sh" || return 2
+    (
+        export PLUGIN_ROOT="$C/plugin" CLAUDE_PLUGIN_ROOT="$C/plugin"
+        export TEST_TMPDIR="$C/tmp" TMPDIR="$C/tmp" MMRY_TMPDIR="$C/tmp"
+        setup || { echo "the scratch copy's setup failed"; exit 1; }
+        rc=0; _ib16_case || rc=$?
+        bash "$HH/formation-state.sh" clear "$SID" >/dev/null 2>&1 || true
+        exit "$rc"
+    )
+}
+
 # A second helper (task "build_docs", agent AGENT_B), its start, and its interrupt.
 _spawn_and_start_b() {
     _codex_event PostToolUse "$(_fixture spawn-post | "$JQ" -c '.tool_input.task_name = "build_docs" | .tool_response = "{\"task_name\":\"/root/build_docs\"}"')"
