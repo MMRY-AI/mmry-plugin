@@ -142,10 +142,14 @@ _mmry_codex=0
 # only place this is said, so two prompts later it is not said again. #33628 (degrade quietly, and
 # record why, in the other hooks) builds on exactly this shape: one check, before the first write.
 _mmry_tmpcheck_file=""
+# On Codex it also removes, in the same rm, the temporary files of the requests made before the memories
+# were handed over (#35718; _mmry_request_files_done in the client), and ends the holding of them.
 _mmry_tmpcheck_cleanup() {
-    [[ -n "$_mmry_tmpcheck_file" ]] || return 0
-    rm -f "$_mmry_tmpcheck_file" 2>/dev/null || true
+    _MMRY_REQ_FILES_HELD=0
+    [[ -n "$_mmry_tmpcheck_file" || -n "${_MMRY_REQ_FILES[*]:-}" ]] || return 0
+    rm -f ${_mmry_tmpcheck_file:+"$_mmry_tmpcheck_file"} ${_MMRY_REQ_FILES[@]+"${_MMRY_REQ_FILES[@]}"} 2>/dev/null || true
     _mmry_tmpcheck_file=""
+    _MMRY_REQ_FILES=()
 }
 # 0 when a marker can be written in $1 and read back as written. Sets _mmry_tmpcheck_why when not.
 _mmry_tmp_takes_a_write() {
@@ -421,6 +425,8 @@ _mmry_fnd_sweep() {
 # 0.5 to 2.4 s of the start's budget, measured. The EXIT trap closes stdout first, so the hand-over is
 # not held for it, and it runs on every way out of this file, as it ran before every one of them.
 if (( _mmry_codex == 1 )); then
+    # From here the trap removes the requests' temporary files, so the requests need not (#35718).
+    _MMRY_REQ_FILES_HELD=1
     trap 'exec >/dev/null; _mmry_tmpcheck_cleanup; _mmry_fnd_sweep; mmry_foundation_private_v "$MMRY_TMPDIR"' EXIT
 else
     _mmry_fnd_sweep
@@ -727,8 +733,10 @@ fi
 # same call Claude Code makes above, with the same id and directory; it only happens later.
 if (( _mmry_codex == 1 )); then
     exec >/dev/null
-    # The #33468 marker goes first, before the registration's request: on a start that ends here it is the
-    # only thing left to remove, and it is removed by this line, not by the exit trap alone.
+    # The #33468 marker, and with it the two requests' files (#35718), go first, before the registration's
+    # request: on a start that ends here they are the only things left to remove, and they are removed by
+    # this line, not by the exit trap alone.
     _mmry_tmpcheck_cleanup
-    mmry_register_session "$SESSION_ID" "$(mmry_host_client_name)" "$WORK_DIR" "" 2>/dev/null || true
+    # The client's name from the resolver's own variable, as mmry_host_client_name prints it (#35718).
+    mmry_register_session "$SESSION_ID" "$_MMRY_HOST_CLIENT_V" "$WORK_DIR" "" 2>/dev/null || true
 fi
