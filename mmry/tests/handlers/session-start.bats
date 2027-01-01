@@ -129,6 +129,40 @@ load '../helpers/renewal-reasons-32093'
     done
 }
 
+# ---- #36577: a canceled trial out of credits, at session start, on Claude Code and on Codex ----
+# Session start neither saves nor searches: the one thing it can have refused is its read of the
+# startup memories. So these show that refused read, and that no save or search was sent. A refused
+# save and a refused search are in unit/print-error.bats (Claude Code) and mcp-server.bats (Codex).
+load '../helpers/canceled-trial-36577'
+
+# $1 the sentence; the rest, the environment the host gives the handler. The whole context is compared.
+_start_refused_with_36577() {
+    local said="$1" ctx; shift
+    export MOCK_CURL_HTTP_CODE="402" MOCK_CURL_RESPONSE="$(canceled_trial_402_body_36577 "$said")"
+    run env "$@" bash -c 'printf "{\"session_id\":\"test-session-123\"}" | bash "$PLUGIN_ROOT/hooks-handlers/session-start.sh"'
+    [[ "$status" -eq 0 ]] || { echo "status $status: $output"; return 1; }
+    ctx="$(printf '%s' "$output" | "${MMRY_JQ:-jq}" -r '.hookSpecificOutput.additionalContext' | tr -d '\r')" || { echo "not JSON: $output"; return 1; }
+    [[ "$ctx" == "MMRY AI did not load memories for this session (HTTP 402). Tell the user this sentence from MMRY AI, word for word: \"${said}\"" ]] || { echo "expected: $said"; echo "got:      $ctx"; return 1; }
+    grep -q '^GET .*/api/memories/startup' "$TEST_TMPDIR/curl-log.txt" || { echo "no startup read"; cat "$TEST_TMPDIR/curl-log.txt"; return 1; }
+    ! grep -qE '/api/memories/(process|search)' "$TEST_TMPDIR/curl-log.txt" || { cat "$TEST_TMPDIR/curl-log.txt"; return 1; }
+}
+
+@test "36577 session-start: Claude Code, a canceled trial's refused read hands over an administrator's CT1, word for word" {
+    _start_refused_with_36577 "$CT1_36577" -u MMRY_HOST
+}
+
+@test "36577 session-start: Claude Code, a canceled trial's refused read hands over a member's CT2, word for word" {
+    _start_refused_with_36577 "$CT2_36577" -u MMRY_HOST
+}
+
+@test "36577 session-start: Codex, a canceled trial's refused read hands over an administrator's CT1, word for word" {
+    _start_refused_with_36577 "$CT1_36577" MMRY_HOST=codex CODEX_HOME="$TEST_TMPDIR/codexhome"
+}
+
+@test "36577 session-start: Codex, a canceled trial's refused read hands over a member's CT2, word for word" {
+    _start_refused_with_36577 "$CT2_36577" MMRY_HOST=codex CODEX_HOME="$TEST_TMPDIR/codexhome"
+}
+
 @test "33716 session-start: a 402 with an empty or non-JSON body keeps today's fixed text" {
     local body
     for body in '' 'Payment Required' '{"code":"credits_exhausted"}'; do
