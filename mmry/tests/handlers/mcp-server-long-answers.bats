@@ -129,7 +129,7 @@ search_is_answered_in_full() {
     printf "$pad"'a\\n"q"\\\r\nb\rc\032d\001\033\013\t&\360\237\230\200\377e\303\n\n\n' > "$TEST_TMPDIR/said"
     mcp "$(call 7 memory_search '{"query":"loft"}')"
     local want='  a\\n\"q\"\\\r\nb\rc\u001ad\u0001\u001b\u000b\t&😀'$'\xef\xbf\xbd''e'$'\xef\xbf\xbd''"'
-    [[ "$output" == *"$want"* ]] || { printf '%s\n' "$output" | od -c | head -30; return 1; }
+    printf '%s\n' "$output" | LC_ALL=C grep -qF -- "$want" || { printf '%s\n' "$output" | od -c | head -30; return 1; }
 }
 
 @test "32349: every control character in an answer arrives, and a minus sign is left alone" {
@@ -143,12 +143,12 @@ search_is_answered_in_full() {
 
 @test "32349: one line of 50,000 characters of more than one byte loses none of them, wherever a read ends" {
     server_that_says
-    local pad line
-    printf -v line '%*s' 50000 ''; line="${line// /あ}"
+    local pad
     for pad in "" x xx; do
-        printf '%s%s\n' "$pad" "$line" > "$TEST_TMPDIR/said"
+        { printf '%s' "$pad"; printf '%50000s' '' | sed 's/ /あ/g'; } > "$TEST_TMPDIR/said"
         mcp "$(call 7 memory_search '{"query":"loft"}')"
-        [[ "$output" == *"\"text\":\"${pad}${line}\""* ]] || { echo "changed with ${#pad} in front"; return 1; }
+        answer 7 | jq -j '.result.content[0].text' > "$TEST_TMPDIR/got"
+        cmp "$TEST_TMPDIR/said" "$TEST_TMPDIR/got" || { echo "changed with ${#pad} in front"; return 1; }
     done
 }
 
@@ -160,7 +160,7 @@ search_is_answered_in_full() {
 }
 
 @test "32349: a method name longer than Windows allows as an argument gets its error" {
-    local long; printf -v long '%*s' 40000 ''; long="${long// /m}"
+    local long; long="$(printf '%40000s' '' | tr ' ' m)"
     mcp "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"$long\"}" "$PING"
     [ "$(answer 7 | jq -r '.error.message' | tr -d '\r')" = "Method not found: $long" ]
     [ -n "$(answer 99)" ]
@@ -206,7 +206,7 @@ search_is_answered_in_full() {
 
 @test "32349: a list of tools longer than Windows allows as an argument is still listed" {
     server_that_says
-    local long; printf -v long '%*s' 10000 ''; long="${long// /t}"
+    local long; long="$(printf '%10000s' '' | tr ' ' t)"
     sed "s/\"title\": \"Save a memory\"/\"title\": \"$long\"/" "$SERVER" > "$SERVER.long"
     SERVER="$SERVER.long"
     mcp '{"jsonrpc":"2.0","id":7,"method":"tools/list"}' "$PING"

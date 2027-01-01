@@ -552,7 +552,15 @@ mmry_foundation_writable_name "$_mmry_mem_out" || _mmry_mem_out=/dev/null
 # answer that is not an array, or where that finds none but the array is not empty, is counted by jq.
 if (( _mmry_codex == 1 )); then
     # In bytes (LC_ALL=C): a multibyte locale makes the same work far slower on a large answer.
-    _mmry_count_tier() { local LC_ALL=C; local r="${MMRY_RESPONSE//\"memoryTier\":/}"; count=$(( (${#MMRY_RESPONSE} - ${#r}) / 13 )); }
+    # In pieces (#32349): the Mac's bash 3.2 takes minutes to replace inside one large answer. Each piece
+    # runs 12 bytes into the next, one less than the 13 of the key, so every key is whole in exactly one.
+    _mmry_count_tier() {
+        local LC_ALL=C; local piece r i; count=0
+        for (( i = 0; i < ${#MMRY_RESPONSE}; i += 4096 )); do
+            piece="${MMRY_RESPONSE:i:4108}"; r="${piece//\"memoryTier\":/}"
+            count=$(( count + (${#piece} - ${#r}) / 13 ))
+        done
+    }
     _mmry_count_tier
     if [[ "$MMRY_RESPONSE" != \[* ]] || { (( count == 0 )) && [[ ! "$MMRY_RESPONSE" =~ ^\[[[:space:]]*\]$ ]]; }; then
         count="$("$MMRY_JQ" 'length' <<<"$MMRY_RESPONSE" 2>/dev/null || echo 0)"
