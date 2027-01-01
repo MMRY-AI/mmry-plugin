@@ -1,7 +1,7 @@
 name: 32349 independent QA of the last fixes, plugin
 on: {push: {branches: [32349/fix4-qa-runs]}}
 permissions: {contents: read}
-env: {HEAD: 968817af52cc74e10565bc112b952e32673d8eca, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
+env: {HEAD: c44c18229d1db3085c9b97e8d7119a0556d7671a, ONLY: 'fault Mac other', BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
 jobs:
   start:
     if: contains(github.event.head_commit.message, '[start]')
@@ -30,4 +30,25 @@ jobs:
         with: {ref: '${{ env.HEAD }}', submodules: recursive, persist-credentials: false}
       - uses: actions/checkout@v4
         with: {path: runs, persist-credentials: false}
-      - run: sudo apt-get install -y parallel >/dev/null 2>&1; mv runs "$RUNNER_TEMP/runs"; python3 -I "$RUNNER_TEMP/runs/qa/break.py"
+      - run: sudo apt-get install -y parallel >/dev/null 2>&1; mv runs "$RUNNER_TEMP/runs"; python3 -I "$RUNNER_TEMP/runs/qa/break.py" $ONLY
+  nul:
+    if: contains(github.event.head_commit.message, '[nul]')
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-2022, macos-latest]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.HEAD }}', submodules: recursive, persist-credentials: false, path: new}
+      - uses: actions/checkout@v4
+        with: {ref: 968817af52cc74e10565bc112b952e32673d8eca, persist-credentials: false, path: old}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - if: matrix.os == 'macos-latest'
+        run: mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
+      - run: bash --version | head -1; bash runs/qa/byte-check.sh "$PWD/old/mmry" "$PWD/new/mmry"
+      - if: always()
+        run: |
+          unset LC_ALL; cd new/mmry/tests; chmod +x libs/bats-core/bin/bats; source helpers/isolate-home.bash; mmry_isolate_home
+          echo "WITH THE FIX"; ./libs/bats-core/bin/bats -f 'TC5' handlers/foundation-31597-edges.bats
+          cp ../../../old/mmry/hooks-handlers/mmry-client.sh ../hooks-handlers/mmry-client.sh; echo "WITHOUT THE FIX"; ./libs/bats-core/bin/bats -f 'TC5: the by-ref' handlers/foundation-31597-edges.bats | cut -c1-300 || true

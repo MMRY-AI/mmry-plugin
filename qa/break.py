@@ -16,11 +16,14 @@ T=[('the old words',S,'MMRY AI loaded no memories at the start of this conversat
 F=['handlers/codex-tools-first-output.bats','handlers/session-start.bats','handlers/foundation-31597-edges.bats','handlers/foundation-directive.bats','structural/search-wording-35664.bats']
 import glob,os
 F+=[os.path.relpath(p,'mmry/tests').replace('\\','/') for p in glob.glob('mmry/tests/handlers/*moment*.bats')]
+ONLY=sys.argv[1:]
+if ONLY: F+=['handlers/session-start-macos.bats','handlers/session-start-reload.bats']
 def run():
     o=subprocess.run(['./libs/bats-core/bin/bats','-j','4']+F,cwd='mmry/tests',capture_output=True,text=True).stdout
     return len(re.findall(r'^ok ',o,re.M)),re.findall(r'^not ok \d+ (.*)',o,re.M)
 print('files:',F); g,b=run(); print('CLEAN',g,'ok',len(b),'not ok',b[:5],flush=True); clean=set(b); green=[]
 for n,f,a,c in T:
+    if ONLY and not any(o in n for o in ONLY): continue
     s=open(f,encoding='utf-8',newline='').read()
     if s.count(a)!=1: print('NOT APPLIED |',n,'|',s.count(a)); green.append(n); continue
     open(f,'w',encoding='utf-8',newline='').write(s.replace(a,c)); g,b=run(); open(f,'w',encoding='utf-8',newline='').write(s); b=[x for x in b if x not in clean]
