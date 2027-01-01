@@ -1,0 +1,24 @@
+name: 32349 one file on Windows
+on: {push: {branches: [32349/windows-one]}}
+permissions: {contents: read}
+jobs:
+  one:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: "2.27.2, as the runner is", ref: ae90c813dc0bcc5a19751985b41481a1466edbba, lang: ""}
+          - {name: "this change, UTF-8", ref: 1cfd295545406f7c12eca677df38418bad789169, lang: "C.UTF-8"}
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - shell: bash
+        run: git config --global core.symlinks false
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.ref }}", submodules: recursive, persist-credentials: false}
+      - shell: bash
+        run: |
+          [ -z "${{ matrix.lang }}" ] || export LC_ALL="${{ matrix.lang }}" LANG="${{ matrix.lang }}"
+          cd mmry/tests; source helpers/isolate-home.bash; mmry_isolate_home
+          bash libs/bats-core/bin/bats unit/lib-jq.bats
