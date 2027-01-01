@@ -185,9 +185,9 @@ _EMPTY_WORDS='this account has no Foundation directives'
     _start tc4b
     run jq -r '.systemMessage // empty' "$TEST_TMPDIR/start-tc4b.json"
     [[ "$output" == *"$_EMPTY_WORDS"* ]] || { echo "SessionStart said: $(cat "$TEST_TMPDIR/start-tc4b.json")"; return 1; }
-    # The welcome is still there for the assistant.
+    # What a start with no memories says is still there for the assistant.
     run jq -r '.hookSpecificOutput.additionalContext' "$TEST_TMPDIR/start-tc4b.json"
-    [[ "$output" == *'Welcome to MMRY AI'* ]]
+    [[ "$output" == *'MMRY AI loaded no memories at the start of this conversation.'* ]]
 }
 
 @test "#31597 TC4: a set with directives says nothing about being empty at SessionStart" {
