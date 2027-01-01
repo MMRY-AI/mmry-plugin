@@ -1,7 +1,7 @@
 name: 32349 independent QA of the last fixes, plugin
 on: {push: {branches: [32349/fix4-qa-runs]}}
 permissions: {contents: read}
-env: {HEAD: e606100d50a40cf4006769521c1c31473a15ec44, ONLY: long, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
+env: {HEAD: cb72b34ee9534bd1dc0c83e055914a1c59ae665c, ONLY: long, BASE: dcbdab21569c1a825ffad9985944a918f8f1e7f2}
 jobs:
   start:
     if: contains(github.event.head_commit.message, '[start]')
@@ -86,6 +86,8 @@ jobs:
         with: {ref: c44c18229d1db3085c9b97e8d7119a0556d7671a, persist-credentials: false, path: old}
       - uses: actions/checkout@v4
         with: {ref: '${{ env.BASE }}', persist-credentials: false, path: base}
+      - uses: actions/checkout@v4
+        with: {ref: e606100d50a40cf4006769521c1c31473a15ec44, persist-credentials: false, path: hung}
       - uses: actions/checkout@v4
         with: {path: runs, persist-credentials: false}
       - if: matrix.os == 'macos-latest'

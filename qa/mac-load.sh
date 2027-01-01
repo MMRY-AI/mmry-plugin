@@ -20,11 +20,11 @@ limited() { # seconds, then the command; 142 when it ran out of time
 LOAD='{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"memory_load","arguments":{},"_meta":{"sessionId":"conv-A"}}}'
 for shape in "10 1000 mixed" "50 300 mixed" "50 1000 plain" "50 1000 mixed" "50 3000 mixed"; do
   body $shape
-  for jq in plain strict; do for h in base old new; do
+  for jq in strict; do for h in base old hung new; do
     export CODEX_HOME="$T/home-$RANDOM$RANDOM" HOME="$T/h-$RANDOM$RANDOM"; mkdir -p "$CODEX_HOME" "$HOME"
     s=$SECONDS
     printf '%s\n{"jsonrpc":"2.0","id":99,"method":"ping"}\n' "$LOAD" > "$T/ask"
-    PATH="$T/$jq:$PATH" limited "${LIMIT:-60}" bash -c 'bash "$1" < "$2" > "$3" 2> "$4"' x "$root/$h/mmry/hooks-handlers/mcp-server.sh" "$T/ask" "$T/out" "$T/err"; code=$?
+    PATH="$T/$jq:$PATH" limited "${LIMIT:-45}" bash -c 'bash "$1" < "$2" > "$3" 2> "$4"' x "$root/$h/mmry/hooks-handlers/mcp-server.sh" "$T/ask" "$T/out" "$T/err"; code=$?
     echo "LOAD $shape, jq $jq, $h: $((SECONDS - s)) s, exit $code, answered $(grep -c '"id":7' "$T/out"), loaded $(grep -o 'loaded [0-9]* memories' "$T/out" | head -1), ping $(grep -c '"id":99' "$T/out")"
   done; done
 done

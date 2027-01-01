@@ -16,4 +16,9 @@ for i,t in enumerate(texts,1):
     except Exception as e: ok=False
     if not ok: bad+=1; print('WRONG',i,repr(t[:60]),o[:80])
 lie=json.loads(open('fz/10.out','rb').read().decode())+'x'
+import time
+for name,t in (('plain',('word '*20)*1500),('a control character in every 100',('word '*19+'word\x1b')*1500)):
+    open('fz/1.in','wb').write(t.encode()+b'\0'); a=time.time()
+    subprocess.run([next((b for b in ['C:/Program Files/Git/bin/bash.exe'] if os.path.exists(b)),'bash'),'fz/f.sh','1'],check=True,env=dict(os.environ,**({'LC_ALL':sys.argv[2]} if len(sys.argv)>2 else {})))
+    print('TIME',len(t),'characters,',name,round(time.time()-a,1),'s, right',json.loads(open('fz/1.out','rb').read().decode())==t)
 print(len(texts),'texts,',sum(len(t) for t in texts),'characters, wrong',bad,'| control, a changed text seen:',lie!=texts[9]); sys.exit(bad>0)
