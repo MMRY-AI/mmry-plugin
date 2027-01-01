@@ -15,9 +15,9 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: c44c18229d1db3085c9b97e8d7119a0556d7671a, path: old, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: 0e40ec70830438fc48c5de5212a53546d06a243d, path: new, persist-credentials: false}
+        with: {ref: 0e40ec70830438fc48c5de5212a53546d06a243d, path: new, submodules: recursive, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: c4f6080b71333a2bff8ac60c1189a922094bb71a, path: mid, persist-credentials: false}
+        with: {ref: c4f6080b71333a2bff8ac60c1189a922094bb71a, path: mid, submodules: recursive, persist-credentials: false}
       - shell: bash
         run: |
           [ "$RUNNER_OS" = Windows ] && export LC_ALL=C.UTF-8
