@@ -1,94 +1,23 @@
-name: fix5 offline suite in parts, and the new tests red and green
+name: fix5 proof that the count and the starts are the same
 on:
   push:
-    branches: [32349/fix5-runs]
+    branches: [32349/fix5-prove]
 permissions:
   contents: read
 jobs:
-  redgreen:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-2022, macos-latest]
+  prove:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, windows-2022, macos-latest]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - if: matrix.os == 'windows-2022'
-        shell: bash
-        run: git config --global core.symlinks false
       - uses: actions/checkout@v4
-        with:
-          ref: c4f6080b71333a2bff8ac60c1189a922094bb71a
-          submodules: recursive
-          fetch-depth: 0
-          persist-credentials: false
-      - if: matrix.os == 'macos-latest'
+        with: {path: runs, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: c44c18229d1db3085c9b97e8d7119a0556d7671a, path: old, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: c4f6080b71333a2bff8ac60c1189a922094bb71a, path: new, persist-credentials: false}
+      - shell: bash
         run: |
-          mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
-      - name: The new tests, green with two jqs, then red with the server of c44c1822
-        shell: bash
-        run: |
-          set +e
           [ "$RUNNER_OS" = Windows ] && export LC_ALL=C.UTF-8
-          bash --version | head -1; jq --version
-          cd mmry/tests; chmod +x libs/bats-core/bin/bats
-          F=handlers/mcp-server-long-answers.bats
-          echo "== GREEN, the runner's jq"
-          ./libs/bats-core/bin/bats $F; g1=$?
-          case "$RUNNER_OS-$(uname -m)" in
-            Linux*) b=jq-linux-amd64 ;; macOS-arm64) b=jq-macos-arm64 ;; macOS*) b=jq-macos-amd64 ;; *) b=jq-windows-amd64.exe ;;
-          esac
-          J="$PWD/bundled-jq"; mkdir -p "$J"
-          if [ "$RUNNER_OS" = Windows ]; then cp "../vendor/jq/$b" "$J/jq.exe"; else cp "../vendor/jq/$b" "$J/jq"; chmod +x "$J/jq"; fi
-          echo "== GREEN, the bundled jq: $(PATH="$J:$PATH" jq --version)"
-          PATH="$J:$PATH" ./libs/bats-core/bin/bats $F; g2=$?
-          echo "== TIME of the JSON string for 5,000 memories"
-          sed -n '/^_mcp_json_v()/,/^}/p' ../hooks-handlers/mcp-server.sh > "$J/v.sh"
-          cat > "$J/time.sh" <<'T'
-          . "$1"
-          l='He said "it is in C:\path" and left it there, near the blue door of the loft. He said it again, and then once more, so that everybody in the room could hear it and nobody could say later that they had not been told about it, which is what they did.'
-          t=""; for (( i = 0; i < 5000; i++ )); do t+="$l"$'\n'; done
-          echo "${#t} characters"; time _mcp_json_v "$t"
-          T
-          bash "$J/time.sh" "$J/v.sh"
-          git show c44c18229d1db3085c9b97e8d7119a0556d7671a:mmry/hooks-handlers/mcp-server.sh > "$J/old.sh" && cp "$J/old.sh" ../hooks-handlers/mcp-server.sh
-          echo "== RED, the server of c44c1822"
-          ./libs/bats-core/bin/bats $F; r=$?
-          echo "green $g1, green with the bundled jq $g2, red $r"
-          [ $g1 -eq 0 ] && [ $g2 -eq 0 ] && [ $r -ne 0 ]
-  part:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-2022, macos-latest]
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
-    steps:
-      # As on a customer's Windows PC: a link in the bats library is checked out as a plain file.
-      - if: matrix.os == 'windows-2022'
-        shell: bash
-        run: git config --global core.symlinks false
-      - uses: actions/checkout@v4
-        with:
-          ref: c4f6080b71333a2bff8ac60c1189a922094bb71a
-          submodules: recursive
-          persist-credentials: false
-      - if: matrix.os == 'macos-latest'
-        run: |
-          mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
-      - name: Every tenth file of the offline suite
-        shell: bash
-        env: {LC_ALL: "${{ matrix.os == 'windows-2022' && 'C.UTF-8' || '' }}"}
-        run: |
-          [ -n "$LC_ALL" ] || unset LC_ALL
-          bash --version | head -1
-          cd mmry/tests; chmod +x libs/bats-core/bin/bats
-          source helpers/isolate-home.bash; mmry_isolate_home
-          i=0; list=()
-          for f in structural/*.bats unit/*.bats handlers/*.bats e2e/*.bats; do
-            [ $(( i % 10 )) -eq ${{ matrix.part }} ] && list+=("$f")
-            i=$((i + 1))
-          done
-          echo "FILES ${#list[@]} of $i"
-          ./libs/bats-core/bin/bats "${list[@]}"
+          [ "$RUNNER_OS" = macOS ] && { mkdir -p "$HOME/sb"; ln -sf /bin/bash "$HOME/sb/bash"; ln -sf /bin/sh "$HOME/sb/sh"; export PATH="$HOME/sb:$PATH"; }
+          tr -d '\r' < runs/prove.sh > prove.sh; bash prove.sh old new
