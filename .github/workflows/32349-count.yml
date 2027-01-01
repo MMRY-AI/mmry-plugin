@@ -1,0 +1,20 @@
+name: 32349 Codex start, processes on Windows
+on: {push: {branches: [32349/windows-one]}}
+permissions: {contents: read}
+jobs:
+  count:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [ae90c813dc0bcc5a19751985b41481a1466edbba, dcbdab21569c1a825ffad9985944a918f8f1e7f2]
+        lang: ["", "C.UTF-8"]
+    name: "${{ matrix.ref }} ${{ matrix.lang }}"
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.ref }}", submodules: recursive, persist-credentials: false}
+      - shell: bash
+        run: |
+          [ -z "${{ matrix.lang }}" ] || export LC_ALL="${{ matrix.lang }}"
+          for i in 1 2; do bash mmry/tests/libs/bats-core/bin/bats -f 'creates at most 50 processes' mmry/tests/handlers/codex-start-budget.bats; done
