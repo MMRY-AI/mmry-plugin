@@ -187,7 +187,7 @@ id 41 | Operational | yard | Crane | saved by Tamsin Okoro, 2027-01-01 11:30 UTC
 
 @test "32349: search, the skill and Codex's tool say to pass the request with the name and the time" {
     local file
-    for file in commands/search.md skills/memory-system/SKILL.md hooks-handlers/mcp-server.sh; do
+    for file in commands/search.md skills/memory-system/SKILL.md skills-codex/memory-system/SKILL.md hooks-handlers/mcp-server.sh; do
         tr -d '\r' < "$PLUGIN_ROOT/$file" | grep -qF "Pass the request as the user said it, with any name and time in it." || { echo "missing in $file"; return 1; }
     done
 }

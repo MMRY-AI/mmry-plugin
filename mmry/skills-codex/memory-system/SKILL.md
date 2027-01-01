@@ -139,8 +139,10 @@ Bad: `We had a long discussion about identifiers and decided UPC was best for va
 ## Recalling and searching
 
 Call `memory_search` with a short question or a few words as `query`, up to 200 characters, and
-optionally a `scope` such as `backend`. Keep any exact word, number or code. Each match is printed
-with its id, tier, scope and topic, then its content.
+optionally a `scope` such as `backend`. Keep any exact word, number or code.
+Pass the request as the user said it, with any name and time in it. Each match is printed
+with its id, tier, scope and topic, and who saved it and when if that is known, then its content.
+Lines right under the count say how the request was read; use them in your answer.
 
 Search finds memories by meaning or by their words, including memories that were not loaded at
 session start. Some results may be only loosely related, so use the ones that answer the question.
