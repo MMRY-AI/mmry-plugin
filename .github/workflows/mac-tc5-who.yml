@@ -1,0 +1,20 @@
+name: mac-tc5 who can meet it, runs only, never merged
+on: {push: {branches: [mac-tc5/who]}}
+permissions: {contents: read}
+jobs:
+  who:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: prod, ref: f363472de156d66e12809daf0ab3f8a8718181fb, submodules: recursive, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: head, ref: 968817af52cc74e10565bc112b952e32673d8eca, submodules: recursive, persist-credentials: false}
+      - run: mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
+      - shell: bash --noprofile --norc {0}
+        run: |
+          export RUNS="$PWD/runs" PROD="$PWD/prod" HEAD_DIR="$PWD/head"
+          chmod +x prod/mmry/tests/libs/bats-core/bin/bats head/mmry/tests/libs/bats-core/bin/bats
+          bash "$RUNS/tc5/who.sh"
