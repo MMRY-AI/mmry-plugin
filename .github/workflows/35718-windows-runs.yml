@@ -5,7 +5,7 @@ on:
   push:
     branches: [35718/windows-runs]
 env:
-  FIX: df9e987e94277e5364b04a2ccf3b0e2564ea11d1
+  FIX: ae90c813dc0bcc5a19751985b41481a1466edbba
   BASE: f363472de156d66e12809daf0ab3f8a8718181fb
 jobs:
   measure:
@@ -44,10 +44,6 @@ jobs:
           export PATH="$RUNNER_TEMP/jq:$PATH"; echo "jq now: $(command -v jq)"
           at $BASE; for i in 1 2 3; do one "f363472 run $i"; done
           at $FIX; for i in 1 2 3; do one "fix run $i"; done
-          for c in 5d6b814 d86605c 9b1335e 5d576fa; do at $c; one "$c"; done
-          at 9b1335e; perl -0pi -e 's/ \\\n\s*"machineName" "\$\(_mmry_machine_name\)"\)"/)"/' mmry/hooks-handlers/mmry-client.sh; git diff | grep '^[-+]'; one "9b1335e without machineName"
-          at 9b1335e; perl -0pi -e 's/(    \[\[ -n "\$raw" \]\] \|\| return 0\n)(    name="\$\(mmry_text_clean_line "\$raw" 4000\)")/$1    printf "%s" "\$raw"; return 0\n$2/' mmry/hooks-handlers/mmry-client.sh; git diff | grep '^[-+]'; one "9b1335e without the two cleanings"
-          at $BASE; perl -0pi -e 's/ \\\n\s*"machineName" "\$\(_mmry_machine_name\)"\)"/)"/' mmry/hooks-handlers/mmry-client.sh; git diff | grep '^[-+]'; one "f363472 without machineName"
           at $FIX; COMPUTERNAME="JOSÉ PC" one "fix, accented name"
           COMPUTERNAME="Bob's PC" one "fix, name with a space and a quote"
           # Seen to refuse: helper programs planted before the hand-over.
@@ -63,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [fix, base]
+        ref: [fix]
         file: [handlers/codex-start-budget.bats, handlers/codex-session.bats, handlers/session-start.bats, unit/session-machine-name.bats, handlers/tmp-selfcheck.bats, unit/http-core.bats]
     name: win ${{ matrix.ref }} ${{ matrix.file }}
     runs-on: windows-2022
@@ -78,7 +74,45 @@ jobs:
           ref: ${{ matrix.ref == 'fix' && env.FIX || env.BASE }}
           submodules: recursive
           persist-credentials: false
+      # bats-core's own fixtures hold links Git Bash cannot copy (three cases in session-start.bats copy the whole tree, tests included; 36545 repairs that).
+      - run: rm -rf mmry/tests/libs/bats-core/test
       - run: bash mmry/tests/libs/bats-core/bin/bats --timing mmry/tests/${{ matrix.file }}
+  mutants:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FIX }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Each guard removed, its test seen red
+        run: |
+          set +e
+          C=mmry/hooks-handlers/mmry-client.sh; S=mmry/hooks-handlers/session-start.sh
+          m() { # LABEL FILE PERL TESTFILE
+            git checkout -q -f .; perl -0pi -e "$3" "$2"
+            [ -n "$(git diff --stat)" ] || { [ "$1" = control ] || { echo "MUTANT | $1 | NOT APPLIED"; return; }; }
+            out="$(bash mmry/tests/libs/bats-core/bin/bats -f '#35718' "mmry/tests/$4" 2>&1)"
+            echo "MUTANT | $1 | ok $(printf '%s\n' "$out" | grep -c '^ok') | red: $(printf '%s\n' "$out" | grep '^not ok' | sed 's/.*#35718): //' | tr '\n' ';')"
+          }
+          N=unit/session-machine-name.bats; B=handlers/codex-start-budget.bats
+          m control $C 's/x{0}//' $N
+          m "sends a name with no jq" $C 's/\[\[ -n "\$raw" && -n "\$\{MMRY_JQ:-\}" \]\]/[[ -n "\$raw" ]]/' $N
+          m "every name taken as plain" $C 's/\[\[ "\$1" != \*\[!\\ -~\]\* \]\]/true/' $N
+          m "cut at 65" $C 's/name:0:64/name:0:65/' $N
+          m "no trim at the end" $C 's/_MMRY_MACHINE_NAME="\$\{name%"\$\{name##\*\[! \]\}"\}"\n        return 0/_MMRY_MACHINE_NAME="\$name"\n        return 0/' $N
+          m "no trim at the start" $C 's/name="\$\{raw#"\$\{raw%%\[! \]\*\}"\}"\n        name=/name="\$raw"\n        name=/' $N
+          m "70 bytes taken as short" $C 's/_mmry_fits_bytes "\$name" 64/_mmry_fits_bytes "\$name" 70/' $N
+          m "plain names cleaned by jq" $C 's/_mmry_plain_ascii "\$raw"; then/false; then/' $N
+          m control $C 's/x{0}//' $B
+          m "files not held" $S 's/    _MMRY_REQ_FILES_HELD=1\n//' $B
+          m "held files never removed" $S 's/ \$\{_MMRY_REQ_FILES\[\@\]\+"\$\{_MMRY_REQ_FILES\[\@\]\}"\}//' $B
+          true
   offline:
     strategy:
       fail-fast: false
