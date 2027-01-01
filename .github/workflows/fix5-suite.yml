@@ -1,7 +1,7 @@
-name: fix5 how long a start takes on bash 3.2
+name: fix5 the count in pieces on bash 3.2 and the Mac
 on:
   push:
-    branches: [32349/fix5-start]
+    branches: [32349/fix5-start2]
 permissions:
   contents: read
 jobs:
@@ -13,21 +13,18 @@ jobs:
       - uses: actions/checkout@v4
         with: {path: runs, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: cb72b34ee9534bd1dc0c83e055914a1c59ae665c, path: w, submodules: recursive, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {ref: f363472d, path: old, persist-credentials: false}
-        continue-on-error: true
+        with: {ref: c4f6080b71333a2bff8ac60c1189a922094bb71a, path: w, submodules: recursive, persist-credentials: false}
       - if: matrix.os == 'ubuntu-latest'
         run: |
           cat > go.sh <<'S'
           apk add -q jq coreutils grep sed findutils procps ncurses git gawk perl diffutils
-          bash --version | head -1; cd /x
-          bash runs/time-start.sh /x/w codex; cd /x; bash runs/time-start.sh /x/w claude-code; cd /x; [ -d old/mmry ] && { echo "2.27.1:"; bash runs/time-start.sh /x/old codex; }
-          cd /x; cp runs/new-tests.bats w/mmry/tests/handlers/mcp-server-long-answers.bats; cd w/mmry/tests; chmod +x libs/bats-core/bin/bats
-          ./libs/bats-core/bin/bats -f 'memories of (1|3),000 characters reach|byte for byte|control char|one line|nothing|method|when jq|8,000|list of tools' handlers/mcp-server-long-answers.bats
+          bash --version | head -1
+          bash /x/runs/time-start.sh /x/w codex
+          cd /x/w/mmry/tests; chmod +x libs/bats-core/bin/bats; ./libs/bats-core/bin/bats handlers/mcp-server-long-answers.bats
           S
           docker run --rm -v "$PWD:/x" bash:3.2 bash /x/go.sh
       - if: matrix.os == 'macos-latest'
         run: |
-          /bin/bash --version | head -1; mkdir -p "$HOME/sb"; ln -sf /bin/bash "$HOME/sb/bash"; printf '#!/bin/sh\nexec perl -e "alarm shift; exec @ARGV" "$@"\n' > "$HOME/sb/timeout"; chmod +x "$HOME/sb/timeout"; export PATH="$HOME/sb:$PATH"
-          bash runs/time-start.sh "$PWD/w" codex; bash runs/time-start.sh "$PWD/w" claude-code
+          mkdir -p "$HOME/sb"; ln -sf /bin/bash "$HOME/sb/bash"; ln -sf /bin/sh "$HOME/sb/sh"; printf '#!/bin/sh\nexec perl -e "alarm shift; exec @ARGV" "$@"\n' > "$HOME/sb/timeout"; chmod +x "$HOME/sb/timeout"; export PATH="$HOME/sb:$PATH"; bash --version | head -1
+          bash runs/time-start.sh "$PWD/w" codex
+          cd w/mmry/tests; chmod +x libs/bats-core/bin/bats; ./libs/bats-core/bin/bats handlers/mcp-server-long-answers.bats
