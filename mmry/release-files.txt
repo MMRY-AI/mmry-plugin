@@ -235,6 +235,7 @@ tests/handlers/stop-check.bats
 tests/handlers/tmp-selfcheck.bats
 tests/handlers/userpromptsubmit-foundation.bats
 tests/handlers/visibility.bats
+tests/helpers/canceled-trial-36577.bash
 tests/helpers/codex-hook-group.ps1
 tests/helpers/codex-interrupt-budget.bash
 tests/helpers/codex-per-message.bash

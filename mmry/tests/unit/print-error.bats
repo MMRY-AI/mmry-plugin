@@ -144,6 +144,40 @@ load '../helpers/renewal-reasons-32093'
     [[ "$output" == "$api" ]] || { echo "expected: $api"; echo "got:      $output"; return 1; }
 }
 
+# ---- #36577: a canceled trial out of credits, through the save and search commands Claude Code runs ----
+# The commands themselves, against the stand-in curl answering 402, so the sentence is seen where the
+# person sees it. Nothing else is printed: no fixed text, no raw body, no word of a save or a result.
+load '../helpers/mock-config'
+load '../helpers/canceled-trial-36577'
+
+# $1 the sentence, then the command: refused, the sentence alone printed, one request of the kind $2 sent.
+_refused_with_36577() {
+    local said="$1" request="$2"; shift 2
+    setup_mock_curl
+    rm -f "$TEST_TMPDIR/curl-log.txt"
+    export MOCK_CURL_HTTP_CODE=402 MOCK_CURL_RESPONSE="$(canceled_trial_402_body_36577 "$said")"
+    run bash "$@"
+    [[ "$status" -eq 1 ]] || { echo "status $status: $output"; return 1; }
+    [[ "$output" == "$said" ]] || { echo "expected: $said"; echo "got:      $output"; return 1; }
+    grep -q "$request" "$TEST_TMPDIR/curl-log.txt" || { echo "not sent: $request"; cat "$TEST_TMPDIR/curl-log.txt"; return 1; }
+}
+
+@test "36577 client: a refused save from a canceled trial shows an administrator CT1, word for word" {
+    _refused_with_36577 "$CT1_36577" '^POST .*/api/memories/process' "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" --context "We chose UPC as the key."
+}
+
+@test "36577 client: a refused save from a canceled trial shows a member CT2, word for word" {
+    _refused_with_36577 "$CT2_36577" '^POST .*/api/memories/process' "$PLUGIN_ROOT/hooks-handlers/save-memory.sh" --context "We chose UPC as the key."
+}
+
+@test "36577 client: a refused search from a canceled trial shows an administrator CT1, word for word" {
+    _refused_with_36577 "$CT1_36577" '^GET .*/api/memories/search' "$PLUGIN_ROOT/hooks-handlers/search-memories.sh" "refund"
+}
+
+@test "36577 client: a refused search from a canceled trial shows a member CT2, word for word" {
+    _refused_with_36577 "$CT2_36577" '^GET .*/api/memories/search' "$PLUGIN_ROOT/hooks-handlers/search-memories.sh" "refund"
+}
+
 @test "format-error: other statuses keep the generic message with the server response" {
     export MMRY_HTTP_CODE="500"
     export MMRY_RESPONSE="server down"
