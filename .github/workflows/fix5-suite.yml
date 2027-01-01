@@ -15,9 +15,16 @@ jobs:
       - uses: actions/checkout@v4
         with: {ref: c44c18229d1db3085c9b97e8d7119a0556d7671a, path: old, persist-credentials: false}
       - uses: actions/checkout@v4
-        with: {ref: c4f6080b71333a2bff8ac60c1189a922094bb71a, path: new, persist-credentials: false}
+        with: {ref: 0e40ec70830438fc48c5de5212a53546d06a243d, path: new, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: c4f6080b71333a2bff8ac60c1189a922094bb71a, path: mid, persist-credentials: false}
       - shell: bash
         run: |
           [ "$RUNNER_OS" = Windows ] && export LC_ALL=C.UTF-8
           [ "$RUNNER_OS" = macOS ] && { mkdir -p "$HOME/sb"; ln -sf /bin/bash "$HOME/sb/bash"; ln -sf /bin/sh "$HOME/sb/sh"; export PATH="$HOME/sb:$PATH"; }
-          tr -d '\r' < runs/prove.sh > prove.sh; bash prove.sh old new
+          for f in prove same; do tr -d '\r' < runs/$f.sh > $f.sh; done
+          echo "== SAME BYTES"; bash same.sh mid/mmry/hooks-handlers/mcp-server.sh new/mmry/hooks-handlers/mcp-server.sh
+          t=tests/handlers/mcp-server-long-answers.bats; cp new/mmry/$t mid/mmry/$t
+          echo "== RED at c4f6080"; (cd mid/mmry/tests && ./libs/bats-core/bin/bats --show-output-of-passing-tests -f 'hardly slows|counts a large' handlers/mcp-server-long-answers.bats) || true
+          echo "== GREEN at the new head"; (cd new/mmry/tests && ./libs/bats-core/bin/bats --show-output-of-passing-tests handlers/mcp-server-long-answers.bats)
+          echo "== COUNT AND STARTS"; SKIP_OLD_BIG=1 bash prove.sh old new
