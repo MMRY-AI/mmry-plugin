@@ -1,0 +1,37 @@
+name: 32349 offline suite in parts
+on:
+  push:
+    branches: [32349/suite-runs]
+permissions:
+  contents: read
+jobs:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-2022]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ec7a12b9fdf07d287a10907281b7509b2343fe02
+          submodules: recursive
+          persist-credentials: false
+      - if: matrix.os == 'macos-latest'
+        run: |
+          mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
+      - name: Every tenth file of the offline suite
+        shell: bash
+        run: |
+          bash --version | head -1
+          cd mmry/tests; chmod +x libs/bats-core/bin/bats
+          source helpers/isolate-home.bash; mmry_isolate_home
+          i=0; list=()
+          for f in structural/*.bats unit/*.bats handlers/*.bats e2e/*.bats; do
+            [ $(( i % 10 )) -eq ${{ matrix.part }} ] && list+=("$f")
+            i=$((i + 1))
+          done
+          echo "FILES ${#list[@]} of $i"
+          ./libs/bats-core/bin/bats "${list[@]}"
