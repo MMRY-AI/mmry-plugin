@@ -30,7 +30,12 @@ jobs:
           # System32.
           - os: windows-latest
             shell: bash
+            # A full Windows run takes about three hours (#36545), so it stops at five, not at
+            # GitHub's six.
+            timeout: 300
     runs-on: ${{ matrix.os }}
+    # 360 is GitHub's own default, so the systems that name no timeout keep it.
+    timeout-minutes: ${{ matrix.timeout || 360 }}
     defaults:
       run:
         # /bin/bash explicitly on Linux and macOS, so the step's own shell is the stock one on macOS
