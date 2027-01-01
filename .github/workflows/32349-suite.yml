@@ -1,0 +1,52 @@
+name: 32349 offline suite in parts
+on:
+  push:
+    branches: [32349/suite-runs]
+permissions:
+  contents: read
+jobs:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-2022]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      # As on a customer's Windows PC: a link in the bats library is checked out as a plain file.
+      - if: matrix.os == 'windows-2022'
+        shell: bash
+        run: git config --global core.symlinks false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1cfd295545406f7c12eca677df38418bad789169
+          submodules: recursive
+          persist-credentials: false
+      - if: matrix.os == 'macos-latest'
+        run: |
+          mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
+      - name: Every tenth file of the offline suite
+        shell: bash
+        run: |
+          bash --version | head -1
+          cd mmry/tests; chmod +x libs/bats-core/bin/bats
+          source helpers/isolate-home.bash; mmry_isolate_home
+          i=0; list=()
+          for f in structural/*.bats unit/*.bats handlers/*.bats e2e/*.bats; do
+            [ $(( i % 10 )) -eq ${{ matrix.part }} ] && list+=("$f")
+            i=$((i + 1))
+          done
+          echo "FILES ${#list[@]} of $i"
+          ./libs/bats-core/bin/bats "${list[@]}"
+  before:
+    name: 2.27.2 on Windows, links as the runner makes them
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: ae90c813dc0bcc5a19751985b41481a1466edbba, submodules: recursive, persist-credentials: false}
+      - shell: bash
+        run: |
+          cd mmry/tests; source helpers/isolate-home.bash; mmry_isolate_home
+          bash libs/bats-core/bin/bats -f 'a Foundation store failure at session start gives the Codex' handlers/codex-foundation-parts.bats
