@@ -41,10 +41,11 @@ _memory_search() {
     _lacks hooks-handlers/search-memories.sh '<KEYWORDS> [SCOPE]'
 }
 
+# #32349 added the sentence on the name and the time.
 @test "35664 E2: memory_search is described by the cleared words, then the unchanged last sentence" {
     local got
     got="$(_memory_search .description)"
-    [ "$got" = 'Search MMRY AI memories by meaning or words, even those not loaded at session start. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.' ] || { echo "$got"; return 1; }
+    [ "$got" = 'Search MMRY AI memories by meaning or words, even those not loaded at session start. Pass the request as the user said it, with any name and time in it. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.' ] || { echo "$got"; return 1; }
 }
 
 @test "35664 E3: the query argument says a question or words and names the limit" {

@@ -470,7 +470,7 @@ It prints the synthesis and each reflection under its position and mindset. It o
 
 ## Search
 
-Search finds memories by meaning or by the words in their topic and content, including memories that were not loaded at session start. Pass a short question or a few words, up to 200 characters, and keep any exact word, number or code. Some results may be only loosely related, so use the ones that answer the question.
+Search finds memories by meaning or by the words in their topic and content, including memories that were not loaded at session start. Pass a short question or a few words, up to 200 characters, and keep any exact word, number or code. Pass the request as the user said it, with any name and time in it. Some results may be only loosely related, so use the ones that answer the question.
 
 Users can also trigger a search directly with the `/mmry:search <question or words> [scope]` command, which wraps the same `search-memories.sh` hook shown below. Reach for the command when the user explicitly asks to search; use the hook calls here when you are searching as part of your own reasoning.
 

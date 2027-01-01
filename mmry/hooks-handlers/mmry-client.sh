@@ -1965,7 +1965,9 @@ mmry_get_memory_perspectives() {
 }
 
 mmry_search_memories() {
-    # Usage: mmry_search_memories KEYWORDS [SCOPE] [PROJECT_ID]
+    # Usage: mmry_search_memories KEYWORDS [SCOPE] [PROJECT_ID] [explain]
+    # With "explain" a service that knows it answers {"memories":[...],"notes":[...]} (#32349); an older one ignores
+    # it and answers the array. Without it the answer is always the array.
     local keywords="$1" scope="${2:-}" project_id="${3:-}"
 
     # URL-encode keywords
@@ -1975,6 +1977,7 @@ mmry_search_memories() {
     local query="q=${encoded_q}"
     [[ -n "$scope" ]] && query+="&scope=${scope}" || true
     [[ -n "$project_id" ]] && query+="&projectId=${project_id}" || true
+    [[ "${4:-}" == "explain" ]] && query+="&explain=true" || true
 
     _mmry_request GET "/api/memories/search?${query}"
 }
