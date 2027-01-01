@@ -1,49 +1,22 @@
-name: fix5 probe, the Mac's bash 3.2
+name: fix5 IB21 ten times
 on:
   push:
     branches: [32349/fix5-probe]
 permissions:
   contents: read
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  ten:
+    strategy: {fail-fast: false, matrix: {half: [1, 2]}}
+    runs-on: windows-2022
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: {ref: e606100d50a40cf4006769521c1c31473a15ec44, submodules: recursive, fetch-depth: 0, persist-credentials: false}
-      - if: matrix.os == 'macos-latest'
+        with: {ref: 10539f4320974d5b933dce3ff60d228167ba6fcf, submodules: recursive, persist-credentials: false}
+      - shell: bash
         run: |
-          mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
-      - if: matrix.os == 'ubuntu-latest'
-        run: |
-          docker create --name b3 bash:3.2 && docker cp b3:/usr/local/bin/bash /tmp/b32 && docker cp -L b3:/lib/ld-musl-x86_64.so.1 /tmp/ld-musl-x86_64.so.1
-          docker run --rm -v "$PWD:/w" -w /w bash:3.2 bash -c 'sed -n "/^_mcp_json_v()/,/^}/p" mmry/hooks-handlers/mcp-server.sh > /tmp/v.sh; . /tmp/v.sh; for n in 01 02 1a 1b 1f 7f 2d; do printf -v c "\\x$n"; ( sleep 5; kill $$ ) 2>/dev/null & _mcp_json_v "a${c}b - ok"; kill $! 2>/dev/null; printf "%s: " $n; printf "%s" "$MMRY_MCP_JSON" | od -An -c; done' || true
-      - if: matrix.os == 'macos-latest'
-        shell: bash
-        run: |
-          set +e
-          cd mmry/tests; chmod +x libs/bats-core/bin/bats
-          sed -n '/^_mcp_json_v()/,/^}/p' ../hooks-handlers/mcp-server.sh > v.sh
-          echo "== the JSON string, one control character at a time"
-          for n in 01 02 1a 1b 1f 7f 2d; do
-            perl -e 'alarm 5; exec @ARGV' bash -c '. ./v.sh; printf -v c "\x'$n'"; _mcp_json_v "a${c}b - ok"; printf "%s: " '$n'; printf "%s" "$MMRY_MCP_JSON" | od -An -c' || echo "$n: HUNG or failed"
-          done
-          cp ../hooks-handlers/mcp-server.sh new.sh; git show c44c18229d1db3085c9b97e8d7119a0556d7671a:mmry/hooks-handlers/mcp-server.sh > old.sh
-          for v in old new; do
-            echo "== memory_load, $v server"
-            sed 's/^set +e$/set +e; set -x/' $v.sh > ../hooks-handlers/mcp-server.sh
-            ./libs/bats-core/bin/bats -f 'memory_load answers' handlers/mcp-server-long-answers.bats > out.txt 2>&1 & B=$!
-            for i in $(seq 60); do kill -0 $B 2>/dev/null || break; sleep 1; done
-            if kill -0 $B 2>/dev/null; then echo HUNG; ps -Ao pid,ppid,etime,time,command | grep -vE 'grep|runner|/System|/usr/libexec|/usr/sbin' | tail -40 | cut -c1-230
-              for f in $(find "${TMPDIR:-/tmp}" /tmp -name stderr -size +0 2>/dev/null); do echo "-- $f $(wc -l < $f)"; tail -25 "$f" | cut -c1-300; done
-            fi
-            cut -c1-300 out.txt | head -20; pkill -f mcp-server; pkill -f bats; sleep 1
-          done
-          cp new.sh ../hooks-handlers/mcp-server.sh
-          echo "== the others, new server"
-          for t in 'whatever its bytes' 'one line of 50,000' 'prints nothing' 'method name' 'cannot build the answer' 'build a result' 'even read the request' '8,000 characters' 'list of tools'; do
-            perl -e 'alarm 60; exec @ARGV' ./libs/bats-core/bin/bats -f "$t" handlers/mcp-server-long-answers.bats 2>&1 | cut -c1-300 | grep -v '^1\.\.' ; done
+          export LC_ALL=C.UTF-8; cd mmry/tests; f=handlers/codex-interrupt-budget.bats
+          for i in 1 2 3 4 5; do echo "== RUN $i of half ${{ matrix.half }}"; ./libs/bats-core/bin/bats $f > out.txt 2>&1 || true; echo "ok $(grep -c '^ok' out.txt), not ok $(grep -c '^not ok' out.txt)"; grep -A6 '^not ok' out.txt || true; done
+          [ "${{ matrix.half }}" = 1 ] || exit 0
+          cp $f keep.txt
+          sed -i 's|^    rm -f "$NL/at"; rmdir "$NL"$|    rm -f "$NL/at"; sleep 1; rmdir "$NL"|' $f; git diff --stat; echo "== A SECOND BETWEEN THE TWO"; for i in 1 2 3; do ./libs/bats-core/bin/bats -f '^IB21' $f || true; done
+          cp keep.txt $f; sed -i 's|^    rm -f "$NL/at"; rmdir "$NL"$|    rm -f "$NL/at"; sleep 1; rmdir "$NL" 2>/dev/null \|\| true|' $f; echo "== THE SAME, AND THE TEST ALLOWS THAT THE HOOK HAS IT"; for i in 1 2 3; do ./libs/bats-core/bin/bats -f '^IB21' $f || true; done
