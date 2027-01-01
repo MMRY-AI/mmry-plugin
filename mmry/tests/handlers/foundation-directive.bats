@@ -162,15 +162,15 @@ _loaded_then_directive() {
     [[ "${ctx#*$'\n'}" == "$BLOCK_PREFIX$DIRECTIVE" ]] || { echo "after: ${ctx:0:400}"; return 1; }
 }
 
-@test "#34281 CC a fresh account is welcomed first, and the directive follows on a line of its own" {
+@test "#34281 CC a start with no memories says so first, and the directive follows on a line of its own" {
     printf '[]' > "$TEST_TMPDIR/mock-moments.json"
     local out ctx
     out="$(_cc_start cc-dir-fresh)"
     ctx="$(printf '%s' "$out" | _ctx)"
     ctx="${ctx%|*}"
-    [[ "$ctx" == "Welcome to MMRY AI. This is a fresh start"* ]] || { echo "not welcomed first: ${ctx:0:300}"; return 1; }
+    [[ "$ctx" == "MMRY AI loaded no memories at the start of this conversation."* ]] || { echo "not said first: ${ctx:0:300}"; return 1; }
     [ "$(_count "$ctx" "$DIRECTIVE")" = "1" ] || { echo "$ctx"; return 1; }
-    [[ "${ctx#*$'\n'}" == "$BLOCK_PREFIX$DIRECTIVE" ]] || { echo "after the welcome: ${ctx:0:600}"; return 1; }
+    [[ "${ctx#*$'\n'}" == "$BLOCK_PREFIX$DIRECTIVE" ]] || { echo "after it: ${ctx:0:600}"; return 1; }
 }
 
 @test "#34281 CC every prompt delivers the directive as its own block, beside the account's set" {

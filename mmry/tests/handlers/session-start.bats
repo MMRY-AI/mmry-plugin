@@ -43,7 +43,7 @@ setup() {
     export MOCK_CURL_HTTP_CODE="200"
     run bash "$PLUGIN_ROOT/hooks-handlers/session-start.sh"
     [[ "$status" -eq 0 ]] || return 1
-    [[ "$output" == *'Welcome to MMRY AI'* ]] || [[ "$output" == *'fresh start'* ]]
+    [[ "$output" == *'MMRY AI loaded no memories at the start of this conversation.'* ]]
 }
 
 @test "session-start: handles API error gracefully (exits 0)" {

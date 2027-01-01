@@ -249,6 +249,9 @@ _context() { printf '%s' "$JSON" | jq -r '.hookSpecificOutput.additionalContext 
 # hook runs it, created 77 processes from start to registration, 61 of them before it handed the
 # memories over. The count is taken by the operating system (a job object, helpers/count-processes.ps1),
 # so nothing it starts escapes it.
+# #35718: 48 until 9b1335e (#34434), which cleans the computer's name at registration, then 60 on every run;
+# 38 since #35718. A jq that is a launcher (Chocolatey's) adds one for each jq. The ceiling stays 50. This case
+# is skipped on Linux and macOS, so .github/workflows/codex-start-windows.yml runs it on Windows for every pull request.
 #
 # THREE OUTCOMES, AND THE LIMIT IS STILL 50 (#36545). Since #34434 the start creates 60 processes, 12 of
 # them cleaning the computer name for the registration: a known failure (#32105) that #36685 repairs.
@@ -288,6 +291,49 @@ EOF
     [[ "$(cat "$TEST_TMPDIR/jq-used")" == "$TEST_TMPDIR"/own-jq/jq* ]] || { echo "the counted start used another jq: $(cat "$TEST_TMPDIR/jq-used")"; return 1; }
     (( n <= 60 )) || { echo "session-start.sh on Codex created $n processes; at most 50, and the known failure (#32105, #36685) is at most 60"; return 1; }
     (( n <= 50 )) || skip "known failure (#32105, repaired by #36685): the Codex session start created $n processes, over its limit of 50"
+}
+
+# THE REQUESTS' TEMPORARY FILES GO IN ONE rm, AFTER THE MEMORIES ARE OUT (#35718). Each rm is two processes
+# on Windows, and the start made one after each of its two requests, before it handed the memories over.
+# _codex_start_script: session-start.sh as codex-hook.sh runs it, with an rm that notes, for each call,
+# whether the answer was already written. Runs on every system.
+_codex_start_script() {
+    : > "$TEST_TMPDIR/su-finished"
+    local real; real="$(command -v rm)"
+    mkdir -p "$TEST_TMPDIR/rm-bin"
+    cat > "$TEST_TMPDIR/rm-bin/rm" <<EOF
+#!/usr/bin/env bash
+if [[ -s "$TEST_TMPDIR/ss.out" ]]; then echo "after: \$*"; else echo "before: \$*"; fi >> "$TEST_TMPDIR/rm-log.txt"
+exec "$real" "\$@"
+EOF
+    chmod +x "$TEST_TMPDIR/rm-bin/rm"
+    printf '{"session_id":"files-1","hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' "$TEST_TMPDIR" > "$TEST_TMPDIR/payload.json"
+    env -u MMRY_CONFIG_FILE -u MMRY_NO_SELF_UPDATE PATH="$TEST_TMPDIR/rm-bin:$PATH" HOME="$HOME" CODEX_HOME="$CX" \
+        MMRY_HOST=codex CLAUDE_PLUGIN_ROOT="$ROOT" \
+        bash "$ROOT/hooks-handlers/session-start.sh" < "$TEST_TMPDIR/payload.json" > "$TEST_TMPDIR/ss.out" 2> "$TEST_TMPDIR/ss.err"
+}
+_request_files_left() { ls -a "$TEST_TMPDIR" | grep -E '^(mmry-(resp|hdr|body)-|\.mmry-tmpcheck\.)' || true; }
+
+@test "R1 (#35718): nothing is deleted before the memories are handed over, and no request's temporary file is left" {
+    _codex_start_script
+    run jq -r '.hookSpecificOutput.additionalContext' "$TEST_TMPDIR/ss.out"
+    assert_output --regexp '^MMRY AI loaded 1 memories\. Read them now: '
+    grep -q 'POST .*/api/sessions.*files-1' "$TEST_TMPDIR/curl-log.txt" || { echo "the session was not registered"; return 1; }
+    [ -s "$TEST_TMPDIR/rm-log.txt" ] || { echo "the rm that records its calls was never used"; return 1; }
+    if grep '^before:' "$TEST_TMPDIR/rm-log.txt"; then echo "an rm ran before the memories were handed over"; return 1; fi
+    [ -z "$(_request_files_left)" ] || { echo "left behind: $(_request_files_left)"; return 1; }
+}
+
+@test "R1 (#35718): a start whose memories are refused leaves no request's temporary file either" {
+    cat > "$TEST_TMPDIR/mock-bin/curl" <<'EOF'
+#!/usr/bin/env bash
+while (( $# )); do [[ "$1" == "-o" ]] && printf '{"error":"no"}' > "$2"; shift; done
+printf '401'
+EOF
+    chmod +x "$TEST_TMPDIR/mock-bin/curl"
+    _codex_start_script
+    grep -q 'sign-in credential is invalid' "$TEST_TMPDIR/ss.out" || { cat "$TEST_TMPDIR/ss.out"; return 1; }
+    [ -z "$(_request_files_left)" ] || { echo "left behind: $(_request_files_left)"; return 1; }
 }
 
 @test "R1: a start forced past its budget still hands the memories to the conversation with the first prompt" {
