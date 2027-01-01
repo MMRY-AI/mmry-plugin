@@ -18,7 +18,7 @@ _who_parts() { # sid, words per memory, extra JSON, wanted: a set that is shown
     _start "$1"; _prompt "$1"; echo "parts: $(grep -c additionalContext "$TEST_TMPDIR/prompt.json")"
     _received "$TEST_TMPDIR/got.bin"; cmp "$TEST_TMPDIR/want.bin" "$TEST_TMPDIR/got.bin"
 }
-_item() { printf "{\"memoryTier\":\"Foundation\",\"topic\":\"X\",\"content\":\"$1\"}" > "$TEST_TMPDIR/item"; printf -- "- X: $2\n" > "$TEST_TMPDIR/wantx"; }
+_item() { printf "{\"memoryTier\":\"Foundation\",\"topic\":\"X\",\"content\":\"$1\"}" > "$TEST_TMPDIR/item"; printf -- "- X: $2" > "$TEST_TMPDIR/wantx"; }
 @test "WHO ref 1: accents and emoji, no NUL" { _item 'caf\303\251 na\303\257ve \360\237\230\200 \346\227\245\346\234\254' 'caf\303\251 na\303\257ve \360\237\230\200 \346\227\245\346\234\254'; _who_ref w1 "$TEST_TMPDIR/item" "$TEST_TMPDIR/wantx"; }
 @test "WHO ref 2: the letter U+00FF" { _item 'a\303\277b' 'a\303\277b'; _who_ref w2 "$TEST_TMPDIR/item" "$TEST_TMPDIR/wantx"; }
 @test "WHO ref 3: a raw 0xFF byte in the answer" { _item 'a\377b' 'a\357\277\275b'; _who_ref w3 "$TEST_TMPDIR/item" "$TEST_TMPDIR/wantx"; }
