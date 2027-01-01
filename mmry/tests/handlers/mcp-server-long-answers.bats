@@ -234,7 +234,7 @@ for (( i = 0; i < 50; i++ )); do plain+="$memory"$'\n'; coloured+="$memory"$'\03
 ms_of _mcp_json_v "$plain"; without=$ms
 ms_of _mcp_json_v "$coloured"
 echo "without $without ms, with $ms ms"
-(( ms <= 3 * without + 300 ))
+(( ms <= 3 * without + 300 )) || exit 1
 T
 }
 
@@ -250,6 +250,6 @@ ms_of _mmry_count_tier; took=$ms
 if (( BASH_VERSINFO[0] < 4 )); then echo "$took ms"; (( took <= 5000 )); exit; fi
 one_line() { local LC_ALL=C; local r="${MMRY_RESPONSE//\"memoryTier\":/}"; }
 ms_of one_line; echo "$took ms, one line $ms ms"
-(( took <= 2 * ms + 300 ))
+(( took <= 2 * ms + 300 )) || exit 1
 T
 }
