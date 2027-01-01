@@ -206,6 +206,7 @@ tests/handlers/list-groups.bats
 tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
 tests/handlers/mcp-server-claims.bats
+tests/handlers/mcp-server-long-answers.bats
 tests/handlers/mcp-server-waiting-limit.bats
 tests/handlers/mcp-server.bats
 tests/handlers/perspectives-36125.bats

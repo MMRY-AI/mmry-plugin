@@ -194,3 +194,13 @@ search_is_answered_in_full() {
     [ "$(jq -r '.context | length' < "$SENT" | tr -d '\r')" -eq "$(printf '"%s end"' "$long" | jq length | tr -d '\r')" ]
     [[ "$(jq -r .context < "$SENT")" == *" end"* ]]
 }
+
+@test "32349: a list of tools longer than Windows allows as an argument is still listed" {
+    server_that_says
+    local long; printf -v long '%*s' 10000 ''; long="${long// /t}"
+    sed "s/\"title\": \"Save a memory\"/\"title\": \"$long\"/" "$SERVER" > "$SERVER.long"
+    SERVER="$SERVER.long"
+    mcp '{"jsonrpc":"2.0","id":7,"method":"tools/list"}' "$PING"
+    [ "$(answer 7 | jq -r '.result.tools[0].title' | tr -d '\r')" = "$long" ] || { printf '%s\n' "${output:0:300}"; return 1; }
+    [ -n "$(answer 99)" ]
+}
