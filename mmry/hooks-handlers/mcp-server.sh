@@ -130,8 +130,7 @@ _mcp_send() {
 # value takes bash time that grows with the square of its length. Bytes, not characters: a piece may end
 # inside a character, and the next one completes it.
 _mcp_json_v() {
-    local LC_ALL=C text="$1" out='"' piece hex i
-    local control=$'[\x01-\x1f]'
+    local LC_ALL=C text="$1" out='"' piece rest char i k
     for (( i = 0; i < ${#text}; i += 4096 )); do
         piece="${text:i:4096}"
         piece="${piece//\\/\\\\}"
@@ -139,10 +138,16 @@ _mcp_json_v() {
         piece="${piece//$'\n'/\\n}"
         piece="${piece//$'\r'/\\r}"
         piece="${piece//$'\t'/\\t}"
-        while [[ "$piece" =~ $control ]]; do
-            printf -v hex '\\u%04x' "'${BASH_REMATCH[0]}"
-            piece="${piece//"${BASH_REMATCH[0]}"/$hex}"
-        done
+        if [[ "$piece" == *[[:cntrl:]]* ]]; then
+            # Any other control character, rare, one character at a time. No list or range of them: the
+            # Mac's bash 3.2 loses a \x01 that is written in a pattern.
+            rest="$piece"; piece=""
+            for (( k = 0; k < ${#rest}; k++ )); do
+                char="${rest:k:1}"
+                [[ "$char" != [[:cntrl:]] ]] || printf -v char '\\u%04x' "'$char"
+                piece+="$char"
+            done
+        fi
         out+="$piece"
     done
     MMRY_MCP_JSON="${out}\""

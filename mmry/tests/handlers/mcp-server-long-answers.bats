@@ -132,6 +132,15 @@ search_is_answered_in_full() {
     [[ "$output" == *"$want"* ]] || { printf '%s\n' "$output" | od -c | head -30; return 1; }
 }
 
+@test "32349: every control character in an answer arrives, and a minus sign is left alone" {
+    server_that_says
+    local n
+    for (( n = 1; n < 32; n++ )); do printf "\\$(printf '%03o' "$n")"; done > "$TEST_TMPDIR/said"
+    printf ' - \177.' >> "$TEST_TMPDIR/said"
+    mcp "$(call 7 memory_search '{"query":"loft"}')"
+    [ "$(answer 7 | jq -c '.result.content[0].text | explode' | tr -d '\r')" = "[$(seq -s, 1 31 | sed 's/,$//'),32,45,32,127,46]" ] || { echo "$output"; return 1; }
+}
+
 @test "32349: one line of 50,000 characters of more than one byte loses none of them, wherever a read ends" {
     server_that_says
     local pad line
