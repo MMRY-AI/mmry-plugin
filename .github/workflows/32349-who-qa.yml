@@ -1,0 +1,36 @@
+name: 32349 independent QA of who and when, plugin
+on: {push: {branches: [32349/who-qa-runs]}}
+permissions: {contents: read}
+jobs:
+  breaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: dcbdab21569c1a825ffad9985944a918f8f1e7f2, submodules: recursive, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - run: mv runs "$RUNNER_TEMP/runs"; python3 -I "$RUNNER_TEMP/runs/qa/break.py"
+  parity:
+    strategy: {fail-fast: false, matrix: {include: [{os: ubuntu-latest, n: 300}, {os: macos-latest, n: 100}, {os: windows-2022, n: 60}]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: dcbdab21569c1a825ffad9985944a918f8f1e7f2, path: new, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: f363472, path: old, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - run: grep '"version"' old/mmry/.claude-plugin/plugin.json new/mmry/.claude-plugin/plugin.json; PYTHONUTF8=1 python3 runs/qa/parity.py "$PWD/new" "$PWD/old" ${{ matrix.n }}
+  start:
+    strategy: {fail-fast: false, matrix: {ref: [ae90c813dc0bcc5a19751985b41481a1466edbba, dcbdab21569c1a825ffad9985944a918f8f1e7f2]}}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ matrix.ref }}', submodules: recursive, persist-credentials: false}
+      - shell: bash
+        run: |
+          which -a jq; for i in 1 2 3; do bash mmry/tests/libs/bats-core/bin/bats -f 'creates at most 50 processes' mmry/tests/handlers/codex-start-budget.bats 2>&1 | grep -E '^ok|^not ok|processes'; done
