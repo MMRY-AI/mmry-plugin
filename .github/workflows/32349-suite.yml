@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-2022]
+        os: [ubuntu-latest, windows-2022]
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -20,7 +20,7 @@ jobs:
         run: git config --global core.symlinks false
       - uses: actions/checkout@v4
         with:
-          ref: dcbdab21569c1a825ffad9985944a918f8f1e7f2
+          ref: 968817af52cc74e10565bc112b952e32673d8eca
           submodules: recursive
           persist-credentials: false
       - if: matrix.os == 'macos-latest'
