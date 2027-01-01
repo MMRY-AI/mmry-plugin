@@ -15,7 +15,6 @@ jobs:
       - shell: bash --noprofile --norc {0}
         run: |
           export RUNS="$PWD/runs" PROD="$PWD/prod"; cd prod/mmry/tests; chmod +x libs/bats-core/bin/bats
-          source helpers/isolate-home.bash; mmry_isolate_home
           bash "$RUNS/tc5/probe.sh"
   fixcheck:
     needs: probe
@@ -32,7 +31,6 @@ jobs:
       - shell: bash --noprofile --norc {0}
         run: |
           export RUNS="$PWD/runs" PROD="$PWD/prod"; cd prod/mmry/tests; chmod +x libs/bats-core/bin/bats
-          source helpers/isolate-home.bash; mmry_isolate_home
           bash "$RUNS/tc5/fixcheck.sh"
   repeat:
     needs: probe
@@ -49,7 +47,6 @@ jobs:
       - shell: bash --noprofile --norc {0}
         run: |
           export RUNS="$PWD/runs" PROD="$PWD/prod"; cd prod/mmry/tests; chmod +x libs/bats-core/bin/bats
-          source helpers/isolate-home.bash; mmry_isolate_home
           bash "$RUNS/tc5/repeat.sh"
   part:
     needs: probe
@@ -66,5 +63,4 @@ jobs:
       - shell: bash --noprofile --norc {0}
         run: |
           export RUNS="$PWD/runs" PROD="$PWD/prod"; cd prod/mmry/tests; chmod +x libs/bats-core/bin/bats
-          source helpers/isolate-home.bash; mmry_isolate_home
           bash "$RUNS/tc5/part.sh"

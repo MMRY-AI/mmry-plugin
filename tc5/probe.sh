@@ -1,9 +1,10 @@
 . "$RUNS/tc5/lib.sh"
 echo "the runner's own: $(loc)"; sw_vers; command -v tr; bash --version | head -1
 echo "--- A. tr alone, by locale"
-for l in runner terminal langc none exported; do ( use $l; printf 'x\377y' | tr '\377' '\000' > /tmp/t 2>/tmp/e; rc=$?; echo "A $l | $(loc) | rc=$rc | $(cat /tmp/e) | $(od -An -c /tmp/t | tr -s ' ')" ); done
+for l in runner red terminal langc none allc; do ( use $l; printf 'x\377y' | tr '\377' '\000' > /tmp/t 2>/tmp/e; rc=$?; echo "A $l | $(loc) | rc=$rc | $(cat /tmp/e) | $(od -An -c /tmp/t | tr -s ' ')" ); done
+env | sed -n 's/^\(LC_[A-Z]*\)=.*/the runner exports \1/p'
 echo "--- B. does a function's local LC_ALL=C reach a child"
-for l in runner terminal exported; do ( use $l; f() { local LC_ALL=C; /usr/bin/env | grep '^LC_ALL=' || echo 'child sees no LC_ALL'; }; echo "B $l | $(loc) | $(f)" ); done
+for l in runner red terminal; do ( use $l; f() { local LC_ALL=C; /usr/bin/env | grep '^LC_ALL=' || echo 'child sees no LC_ALL'; }; echo "B $l | $(loc) | $(f)" ); done
 echo "--- C. each step of the hook, instrumented, released 2.27.1"
 H="$PROD/mmry/hooks-handlers/userpromptsubmit-foundation.sh"; cp "$H" /tmp/hook.orig
 cat > /tmp/ins <<'I'
@@ -15,7 +16,7 @@ cat > /tmp/ins <<'I'
 I
 n=$(grep -n 'if \[\[ ! -d "\$_fnd_snap" \]\]' "$H" | cut -d: -f1); [ -n "$n" ] || { echo "no place to instrument"; exit 1; }
 sed -i '' "$((n-1))r /tmp/ins" "$H"; bash -n "$H"
-for l in runner terminal langc none exported; do rm -f /tmp/tc5-trace; rep "C instrumented" $l 1 "$T"; sed 's/^/   trace: /' /tmp/tc5-trace; done
+for l in runner red terminal langc none allc; do rm -f /tmp/tc5-trace; rep "C instrumented" $l 1 "$T"; sed 's/^/   trace: /' /tmp/tc5-trace; done
 cp /tmp/hook.orig "$H"
 echo "--- D. released 2.27.1 untouched, then the new test without the fix, then with it"
-for l in terminal runner langc none; do rep "D released" $l 5 "$T"; done
+for l in red terminal runner langc none; do rep "D released" $l 5 "$T"; done
