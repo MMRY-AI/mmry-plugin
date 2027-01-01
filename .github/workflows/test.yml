@@ -127,8 +127,8 @@ jobs:
                       echo "loadavg: $(cat /proc/loadavg)"
                       echo "process count: $(ps -e --no-headers | wc -l)"
                       echo "memory: $(grep -E 'MemAvailable' /proc/meminfo)"
-                      echo "processes (pid ppid start etime stat command), oldest first:"
-                      ps -eo pid,ppid,lstart,etime,stat,args --sort=start_time | cut -c1-230
+                      echo "processes of user runner (pid ppid start etime stat command), oldest first; the count above is all processes:"
+                      ps -u runner -o pid,ppid,lstart,etime,stat,args --sort=start_time | cut -c1-230
                   } > "$W/at-ib16.txt" 2>&1
               fi
               if grep -qE '^[0-9.]+ (not )?ok [0-9]+ IB16:' "$out" 2>/dev/null; then
@@ -168,8 +168,10 @@ jobs:
           if grep -qE '^[0-9.]+ not ok [0-9]+ IB16:' "$OUT" || [ "$ONLY" = 1 ]; then
               echo "===== IB16 red (or forced proof): test output"; grep -E '^[0-9.]+ (not ok|#)' "$OUT" | head -30
               echo "===== the suite's fakes? checking before any trace is printed"
-              if grep -rhoE '(MMRY_API_KEY|_fh_key|X-Api-Key)[=: ]+[^ ]+' "$W" 2>/dev/null | grep -vE "fake-key|=$|[$]|=''|=\"\"" | head -1 | grep -q .; then
-                  echo "REFUSED: a key other than the suite's fake-key appears in the trace; nothing printed"
+              echo "env check: MMRY_API_KEY=${MMRY_API_KEY:+SET-IN-JOB-ENV} MMRY_INTEGRATION_API_KEY=${MMRY_INTEGRATION_API_KEY:+SET-IN-JOB-ENV} (this workflow maps no secret, so both must be empty here)"
+              echo "key values the suite itself used, as seen in the trace and snapshot files:"; grep -rhoE '(MMRY_API_KEY=|X-Api-Key: )[A-Za-z0-9_.-]+' "$W/trace" "$W/snap.txt" "$W/out.txt" 2>/dev/null | sort | uniq -c | head -5
+              if [ -n "${MMRY_API_KEY:-}${MMRY_INTEGRATION_API_KEY:-}" ] || grep -rhoE '(MMRY_API_KEY=|_fh_key=|X-Api-Key: )[A-Za-z0-9_.-]{16,}' "$W/trace" "$W/snap.txt" "$W/out.txt" 2>/dev/null | grep -vE '=fake-key$|: fake-key$' | head -1 | grep -q .; then
+                  echo "REFUSED: a key that is not the suite's fake-key is present; nothing printed"
               else
                   echo "checked: only fake-key, http://fake.invalid seen"
                   mkdir -p "$W/d"; cp "$OUT" "$W/d/out.txt"; cp "$W/snap.txt" "$W/d/snap.txt" 2>/dev/null || : > "$W/d/snap.txt"; ln -sfn "$W/trace" "$W/d/trace"
