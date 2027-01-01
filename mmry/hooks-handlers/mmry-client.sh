@@ -911,7 +911,9 @@ mmry_write_foundation_cache() {
 mmry_foundation_restore_nul() {
     local LC_ALL=C
     if [[ "$1" == *$'\xff'* ]]; then
-        printf '%s' "$1" | tr '\377' '\000'
+        # NAMED ON THE COMMAND: the local above reaches a child only when LC_ALL was exported already,
+        # which a Mac's Terminal does not do. Its tr then refuses 0xFF as no UTF-8 character.
+        printf '%s' "$1" | LC_ALL=C tr '\377' '\000'
     else
         printf '%s' "$1"
     fi
