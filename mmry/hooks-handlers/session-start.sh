@@ -685,7 +685,7 @@ fi
 # failed delivers the copy kept before. It goes on a start, a reload (--reload), the start after compaction
 # (SessionStart "compact" runs this file) and Codex's start, whose output codex-hook.sh hands over, on time
 # or with the first prompt. Also for an account with no Foundation memories of its own, and after the
-# fresh-start welcome.
+# text for a start that loaded no memories.
 #
 # THE START CONTEXT STILL OPENS AS IT ALWAYS HAS (fix round 1, QA finding (a)1). J-011 on Claude Code and
 # Codex reads it as the fault note, if any (read first, #31385), then "MMRY AI loaded N memories. Read them
@@ -706,6 +706,9 @@ fi
 # A FRESH START IS AN ACCOUNT WITH NO MEMORIES, NOT A MOMENT WITH NONE (#33480). The startup answer now
 # holds only the Foundation memories chosen for this moment, so it can be empty for an account whose
 # Foundation memories are all chosen for other moments. Such an account is not welcomed as new.
+# AND THIS FILE CANNOT KNOW THAT AN ACCOUNT HAS NONE (#32349): older memories and those of other work are
+# found by a search and not loaded here. Told "no memories yet", Claude said so to somebody with thousands,
+# without searching. So the text is true for a new account and for a full one.
 _mmry_fresh=0
 if [[ "$count" == "0" && "${MMRY_FND_WRITTEN_ENTRIES:-0}" == "0" && ! "${MMRY_FND_ACCOUNT_FOUNDATION:-}" =~ ^[1-9] ]]; then
     _mmry_fresh=1
@@ -722,7 +725,7 @@ if (( _mmry_fresh == 1 )); then
         _mmry_onboard_hint="they can always say remember this to save something new, or /mmry:help for a quick reference"
         _mmry_onboard_save="Use save-memory.sh with --working-dir and --session-id for each one."
     fi
-    printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%sWelcome to MMRY AI. This is a fresh start — no memories yet. Help the user create their first Foundation memories through natural conversation. Ask them to tell you about themselves: who they are, what they build, what tools they use, and what matters to them. Listen, then save each piece as a Foundation/Initialization memory with an appropriate scope. Keep it conversational — not a checklist. %s When done, let them know %s.%s"}%s}' "$MMRY_HOOK_FAULT_NOTE" "$_mmry_onboard_save" "$_mmry_onboard_hint" "$_mmry_directive_ctx" "$EMPTY_SYSMSG"
+    printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%sMMRY AI loaded no memories at the start of this conversation. The user may still have some, older or about other work, so search before answering about anything earlier, and never say there are none without searching. If the user is new to MMRY AI, help them create their first Foundation memories through natural conversation. Ask them to tell you about themselves: who they are, what they build, what tools they use, and what matters to them. Listen, then save each piece as a Foundation/Initialization memory with an appropriate scope. Keep it conversational, not a checklist. %s When done, let them know %s.%s"}%s}' "$MMRY_HOOK_FAULT_NOTE" "$_mmry_onboard_save" "$_mmry_onboard_hint" "$_mmry_directive_ctx" "$EMPTY_SYSMSG"
 else
     printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%sMMRY AI loaded %s memories. Read them now: %s%s"}%s}' "$MMRY_HOOK_FAULT_NOTE" "$count" "$escaped_path" "$_mmry_directive_ctx" "$EMPTY_SYSMSG"
 fi
