@@ -499,18 +499,6 @@ RENEWING_33716="MMRY AI is renewing your credits right now. Try your request aga
     [[ "$(text_of 3373)" == *"${RENEWING_33716} Formation 77 was not closed out."* ]] || { echo "debrief: $(text_of 3373)"; return 1; }
 }
 
-@test "35419 codex: a save and a search refused while the account is being set up show the approved sentence" {
-    local setting_up="We're still setting up your MMRY AI account, so we couldn't complete this request yet. Try it again shortly. If you keep seeing this message, email info@mmryai.com."
-    export FAKE_402_BODY="{\"error\":\"${setting_up}\",\"code\":\"account_setup_unfinished\"}"
-    mcp "$(call 3541 memory_save '{"content":"We chose UPC as the key."}' '{"sessionId":"conv-A"}')" \
-        "$(call 3542 memory_search '{"query":"refund"}' '{"sessionId":"conv-A"}')"
-    [ "$(is_error 3541)" = "true" ] || { echo "save: $(text_of 3541)"; return 1; }
-    [[ "$(text_of 3541)" == *"$setting_up"* ]] || { echo "save: $(text_of 3541)"; return 1; }
-    [[ "$(text_of 3541)" != *"Memory sent to MMRY AI"* && "$(text_of 3541)" != *"Stored"* ]] || { echo "save: $(text_of 3541)"; return 1; }
-    [[ "$(text_of 3542)" == *"$setting_up"* ]] || { echo "search: $(text_of 3542)"; return 1; }
-    [[ "$(text_of 3542)" != *"Credits exhausted"* ]] || { echo "search: $(text_of 3542)"; return 1; }
-}
-
 @test "33716 codex: with an empty 402 body the same three tools keep today's fixed text" {
     printf '77\n' > "$TMPDIR/.mmry-formation-conv-A"
     export FAKE_402_BODY=""

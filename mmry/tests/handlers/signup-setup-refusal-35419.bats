@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # #35419: while a new account's setup is still being finished, the service answers 402 with one
 # approved sentence. A save and a search in Claude Code must show that sentence as it is, and a save
-# must never read as done. The same two through the tools Codex calls are in mcp-server.bats.
+# must never read as done. The same two through the tools Codex calls are in mcp-server-setup-35419.bats.
 
 load '../helpers/test-helper'
 load '../helpers/mock-config'
