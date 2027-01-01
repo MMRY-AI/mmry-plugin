@@ -1,0 +1,13 @@
+name: 32349 each plugin rule broken once
+on: {push: {branches: [32349/mutant-runs]}}
+permissions: {contents: read}
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: ec7a12b9fdf07d287a10907281b7509b2343fe02, submodules: recursive, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - run: python3 -I runs/plugin-mutants.py
