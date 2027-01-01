@@ -32,7 +32,6 @@ jobs:
           [ "$RUNNER_OS" = Windows ] && export LC_ALL=C.UTF-8
           bash --version | head -1; jq --version
           cd mmry/tests; chmod +x libs/bats-core/bin/bats
-          source helpers/isolate-home.bash; mmry_isolate_home
           F=handlers/mcp-server-long-answers.bats
           echo "== GREEN, the runner's jq"
           ./libs/bats-core/bin/bats $F; g1=$?
