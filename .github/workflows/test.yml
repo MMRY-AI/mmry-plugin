@@ -14,7 +14,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {job: P, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-proof, now: 1, only: 1}
+          - {job: 1, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
+          - {job: 2, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
+          - {job: 3, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
+          - {job: 4, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 0, label: ours-untraced, now: 0, only: 0}
+          - {job: 5, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
+          - {job: 6, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
+          - {job: 7, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
+          - {job: 8, ref: 2417a99d2dd600fb84a41bd6a8baa237932dbb33, traced: 1, label: ours-traced, now: 0, only: 0}
+          - {job: 9, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
+          - {job: 10, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
+          - {job: 11, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
+          - {job: 12, ref: f363472de156d66e12809daf0ab3f8a8718181fb, traced: 0, label: develop-f363472, now: 0, only: 0}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     defaults:
