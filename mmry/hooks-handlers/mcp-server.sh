@@ -175,7 +175,7 @@ MMRY_MCP_TOOLS='[
   {
     "name": "memory_search",
     "title": "Search memories",
-    "description": "Search MMRY AI memories by meaning or words, even those not loaded at session start. Pass the request as the user said it, with any name and time in it. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.",
+    "description": "Search MMRY AI memories by meaning or words, even those not loaded at session start. Pass the request in the user'"'"'s own words, with any person, time or kind of memory they name. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.",
     "inputSchema": {
       "type": "object",
       "properties": {

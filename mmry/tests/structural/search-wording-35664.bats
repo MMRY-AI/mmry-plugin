@@ -45,7 +45,7 @@ _memory_search() {
 @test "35664 E2: memory_search is described by the cleared words, then the unchanged last sentence" {
     local got
     got="$(_memory_search .description)"
-    [ "$got" = 'Search MMRY AI memories by meaning or words, even those not loaded at session start. Pass the request as the user said it, with any name and time in it. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.' ] || { echo "$got"; return 1; }
+    [ "$got" = 'Search MMRY AI memories by meaning or words, even those not loaded at session start. Pass the request in the user'"'"'s own words, with any person, time or kind of memory they name. Some matches may be loose. Each is printed with its id, scope and topic, then content. Use the id with memory_retire, or memory_save and supersedes; do not show ids to the customer unless they ask.' ] || { echo "$got"; return 1; }
 }
 
 @test "35664 E3: the query argument says a question or words and names the limit" {
@@ -125,7 +125,7 @@ _memory_search() {
 
 @test "35664 E12: the skill Search section" {
     _has skills/memory-system/SKILL.md \
-        'Search finds memories by meaning or by the words in their topic and content, including memories that were not loaded at session start. Pass a short question or a few words, up to 200 characters, and keep any exact word, number or code. Pass the request as the user said it, with any name and time in it. Some results may be only loosely related, so use the ones that answer the question.'
+        'Search finds memories by meaning or by the words in their topic and content, including memories that were not loaded at session start. Pass a short question or a few words, up to 200 characters, and keep any exact word, number or code. Pass the request in the user'"'"'s own words, with any person, time or kind of memory they name. Some results may be only loosely related, so use the ones that answer the question.'
     _lacks skills/memory-system/SKILL.md 'Search finds memories by keyword'
 }
 
@@ -139,8 +139,9 @@ _memory_search() {
     _has skills-codex/memory-system/SKILL.md \
         'Call `memory_search` with a short question or a few words as `query`, up to 200 characters, and' \
         'optionally a `scope` such as `backend`. Keep any exact word, number or code.' \
-        'Pass the request as the user said it, with any name and time in it. Each match is printed' \
-        'with its id, tier, scope and topic, and who saved it and when if that is known, then its content.' \
+        'Pass the request in the user'"'"'s own words, with any person, time or kind of memory they name.' \
+        'Each match is printed with its id, tier, scope and topic, then its content.' \
+        'When the request names whose memories it wants, a match that person saved can also show their name and when it was saved.' \
         'Search finds memories by meaning or by their words, including memories that were not loaded at' \
         'session start. Some results may be only loosely related, so use the ones that answer the question.'
     _lacks skills-codex/memory-system/SKILL.md 'with keywords as `query`'
