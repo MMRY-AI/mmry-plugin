@@ -18,7 +18,7 @@ jobs:
         run: git config --global core.symlinks false
       - uses: actions/checkout@v4
         with:
-          ref: 2d620ae79e6caa34785edc102189d004465235bd
+          ref: e606100d50a40cf4006769521c1c31473a15ec44
           submodules: recursive
           fetch-depth: 0
           persist-credentials: false
@@ -71,7 +71,7 @@ jobs:
         run: git config --global core.symlinks false
       - uses: actions/checkout@v4
         with:
-          ref: 2d620ae79e6caa34785edc102189d004465235bd
+          ref: e606100d50a40cf4006769521c1c31473a15ec44
           submodules: recursive
           persist-credentials: false
       - if: matrix.os == 'macos-latest'
