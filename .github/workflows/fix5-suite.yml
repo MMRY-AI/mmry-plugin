@@ -1,29 +1,33 @@
-name: fix5 new tests on bash 3.2 in a container
+name: fix5 how long a start takes on bash 3.2
 on:
   push:
-    branches: [32349/fix5-b32]
+    branches: [32349/fix5-start]
 permissions:
   contents: read
 jobs:
-  b32:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  start:
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, macos-latest]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with: {ref: cb72b34ee9534bd1dc0c83e055914a1c59ae665c, submodules: recursive, fetch-depth: 0, persist-credentials: false}
-      - run: |
-          cat > run.sh <<'S'
-          apk add -q jq coreutils grep sed findutils procps ncurses git gawk perl
-          git config --global --add safe.directory /w
-          bash --version | head -1; jq --version
-          cd /w/mmry/tests; chmod +x libs/bats-core/bin/bats
-          F=handlers/mcp-server-long-answers.bats
-          echo "== $1"
-          timeout 240 ./libs/bats-core/bin/bats $F > out.txt 2>&1 & 
-          sleep 1; for i in $(seq 200); do kill -0 $! 2>/dev/null || break; sleep 1; done
-          if kill -0 $! 2>/dev/null; then echo HUNG; ps -eo pid,ppid,etime,time,args | cut -c1-220; fi
-          cut -c1-400 out.txt | head -60
+        with: {path: runs, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: cb72b34ee9534bd1dc0c83e055914a1c59ae665c, path: w, submodules: recursive, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: f363472d, path: old, persist-credentials: false}
+        continue-on-error: true
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          cat > go.sh <<'S'
+          apk add -q jq coreutils grep sed findutils procps ncurses git gawk perl diffutils
+          bash --version | head -1; cd /x
+          bash runs/time-start.sh /x/w codex; cd /x; bash runs/time-start.sh /x/w claude-code; cd /x; [ -d old/mmry ] && { echo "2.27.1:"; bash runs/time-start.sh /x/old codex; }
+          cd /x; cp runs/new-tests.bats w/mmry/tests/handlers/mcp-server-long-answers.bats; cd w/mmry/tests; chmod +x libs/bats-core/bin/bats
+          ./libs/bats-core/bin/bats -f 'memories of (1|3),000 characters reach|byte for byte|control char|one line|nothing|method|when jq|8,000|list of tools' handlers/mcp-server-long-answers.bats
           S
-          docker run --rm -v "$PWD:/w" bash:3.2 bash /w/run.sh "the fix at this head" || true
-          git show e606100d50a40cf4006769521c1c31473a15ec44:mmry/hooks-handlers/mcp-server.sh > mmry/hooks-handlers/mcp-server.sh
-          docker run --rm -v "$PWD:/w" bash:3.2 bash /w/run.sh "the server of e606100" || true
+          docker run --rm -v "$PWD:/x" bash:3.2 bash /x/go.sh
+      - if: matrix.os == 'macos-latest'
+        run: |
+          /bin/bash --version | head -1; mkdir -p "$HOME/sb"; ln -sf /bin/bash "$HOME/sb/bash"; printf '#!/bin/sh\nexec perl -e "alarm shift; exec @ARGV" "$@"\n' > "$HOME/sb/timeout"; chmod +x "$HOME/sb/timeout"; export PATH="$HOME/sb:$PATH"
+          bash runs/time-start.sh "$PWD/w" codex; bash runs/time-start.sh "$PWD/w" claude-code
