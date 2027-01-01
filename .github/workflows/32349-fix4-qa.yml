@@ -73,3 +73,21 @@ jobs:
           unset LC_ALL; cd new/mmry/tests; chmod +x libs/bats-core/bin/bats; source helpers/isolate-home.bash; mmry_isolate_home
           echo "WITH THE FIX"; ./libs/bats-core/bin/bats handlers/mcp-server-long-answers.bats
           cp ../../../old/mmry/hooks-handlers/mcp-server.sh ../hooks-handlers/mcp-server.sh; echo "WITHOUT THE FIX"; mkdir -p "$TMPDIR"; ./libs/bats-core/bin/bats handlers/mcp-server-long-answers.bats | grep -E '^(ok|not ok)' || true
+  macload:
+    if: contains(github.event.head_commit.message, '[macload]')
+    strategy: {fail-fast: false, matrix: {os: [ubuntu-latest, macos-latest]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.HEAD }}', persist-credentials: false, path: new}
+      - uses: actions/checkout@v4
+        with: {ref: c44c18229d1db3085c9b97e8d7119a0556d7671a, persist-credentials: false, path: old}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.BASE }}', persist-credentials: false, path: base}
+      - uses: actions/checkout@v4
+        with: {path: runs, persist-credentials: false}
+      - if: matrix.os == 'macos-latest'
+        run: mkdir -p "$HOME/stockbash"; ln -sf /bin/bash "$HOME/stockbash/bash"; ln -sf /bin/sh "$HOME/stockbash/sh"; echo "$HOME/stockbash" >> "$GITHUB_PATH"
+      - run: bash runs/qa/mac-load.sh "$PWD"
