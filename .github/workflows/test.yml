@@ -12,11 +12,30 @@ on:
 
 jobs:
   offline-tests:
+    # The name is written out so that adding `shell` to the matrix cannot change the check names
+    # (#31538): they stay "offline-tests (ubuntu-latest)" and so on.
+    name: offline-tests (${{ matrix.os }})
     strategy:
+      # fail-fast stays false (#31538): a failure on one system must not cancel the others.
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            shell: /bin/bash -e {0}
+          - os: macos-latest
+            shell: /bin/bash -e {0}
+          # GitHub's `bash` keyword: Git Bash on Windows (it adds -o pipefail and --noprofile
+          # --norc there only). Never a bare `bash -e {0}`, which can resolve to the WSL bash in
+          # System32.
+          - os: windows-latest
+            shell: bash
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        # /bin/bash explicitly on Linux and macOS, so the step's own shell is the stock one on macOS
+        # too. Named once here for every `run:` step in this job (#31538).
+        shell: ${{ matrix.shell }}
     steps:
       - name: Checkout with submodules
         uses: actions/checkout@v4
@@ -52,21 +71,18 @@ jobs:
       # rather than buried among the BATS results. The suite runs it again in
       # structural/public-text-check.bats.
       - name: Check customer-readable text for internal memory mechanics
-        shell: /bin/bash -e {0}
         run: bash scripts/check-public-text.sh
 
       # #32457 (DD-150 in the mmry repository): the AI database is called a database and its
       # items entries wherever customers and assistants read the plugin, and since #32957 (DD-164)
       # in every name too. The suite runs it again in structural/database-names-check.bats.
       - name: Check customer-readable text for the AI database names
-        shell: /bin/bash -e {0}
         run: bash scripts/check-database-names.sh
 
       # #32944 (MMRY feedback #43): customer-readable text must not name the storage technology
       # behind MMRY (SQL, Azure, stored procedures and the rest). Its own step so a refusal is named
       # in the job summary. The suite runs it again in structural/storage-wording-check.bats.
       - name: Check customer-readable text for storage technology wording
-        shell: /bin/bash -e {0}
         run: bash scripts/check-storage-wording.sh
 
       # #33618: no script or test may delete a folder whose path could be empty. On 2026-11-08 a test
@@ -74,7 +90,6 @@ jobs:
       # so a refusal is named in the job summary. The suite runs it again in
       # structural/folder-deletes-check.bats.
       - name: Check every folder delete is guarded against an empty path
-        shell: /bin/bash -e {0}
         run: bash scripts/check-folder-deletes.sh
 
       # #32957 fix round 3: round 1's substring rename damaged a Formation name
@@ -82,7 +97,6 @@ jobs:
       # name on develop must still exist, and no rename may join a letter onto database or entry.
       # The checkout is shallow, so develop is fetched first as the base to compare with.
       - name: Check a rename kept every Formation name and damaged no word
-        shell: /bin/bash -e {0}
         run: |
           git fetch --no-tags --depth=1 origin +refs/heads/develop:refs/remotes/origin/develop
           bash scripts/check-rename-damage.sh --base origin/develop
@@ -92,17 +106,31 @@ jobs:
       # step so a stale list is named in the job summary. The suite runs it again in
       # structural/release-files.bats.
       - name: Check the release file list matches the tree
-        shell: /bin/bash -e {0}
         run: bash scripts/build-release-files.sh --check
 
       - name: Run offline tests (structural + unit + handlers)
-        # /bin/bash explicitly, so the step's own shell is the stock one on macOS too.
-        shell: /bin/bash -e {0}
+        # Windows only: run the suite even after a failed check step, so the first Windows count
+        # always exists (#31538). Linux and macOS keep skipping it after a failed check. The job
+        # still ends red if any step failed.
+        if: ${{ !cancelled() && (success() || matrix.os == 'windows-latest') }}
         run: |
           cd mmry/tests
           chmod +x run-tests.sh
           chmod +x libs/bats-core/bin/bats
-          ./run-tests.sh offline
+          # The step ends with the suite's own exit code: a pipe takes the last command's code
+          # unless pipefail is set (#31538).
+          set -o pipefail
+          ./run-tests.sh offline 2>&1 | tee "$RUNNER_TEMP/offline.txt"
+
+      # The suite's output as a file, so the Windows count is read from a file and not from a
+      # scrolled log (#31538, requirement 4).
+      - name: Upload the suite output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-output-${{ matrix.os }}
+          path: ${{ runner.temp }}/offline.txt
+          if-no-files-found: warn
 
   integration-tests:
     runs-on: ubuntu-latest
