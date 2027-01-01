@@ -61,13 +61,9 @@ jobs:
               n=$((n+1))
               {
                   echo "## snapshot $n $(date +%s.%N)"
-                  for d in /tmp/tmp.* /tmp/tmp.*/tmp/tmp.*; do
-                      [ -d "$d" ] || continue
-                      for f in "$d"/.mmry-* "$d"/urls "$d"/bodies; do
-                          [ -e "$f" ] || continue
-                          if [ -d "$f" ]; then echo "DIR $f"; ls -la "$f" 2>&1; for g in "$f"/*; do [ -f "$g" ] && { echo "  FILE $g: $(head -c 300 "$g" 2>&1)"; }; done
-                          else echo "FILE $f: $(head -c 600 "$f" 2>&1)"; fi
-                      done
+                  find /tmp -maxdepth 6 \( -name '.mmry-helper*' -o -name urls -o -name bodies \) 2>/dev/null | sort | while IFS= read -r f; do
+                      if [ -d "$f" ]; then echo "DIR $f"; ls -la "$f" 2>&1; for g in "$f"/*; do [ -f "$g" ] && { echo "  FILE $g: $(head -c 300 "$g" 2>&1)"; }; done
+                      else echo "FILE $f: $(head -c 600 "$f" 2>&1)"; fi
                   done
               } >> "$out" 2>&1
               sleep 0.5
