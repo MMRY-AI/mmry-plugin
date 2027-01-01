@@ -14,7 +14,7 @@ index fc496b3..8fe52ef 100644
          printf '%s' "$1"
      fi
 diff --git a/mmry/tests/handlers/foundation-31597-edges.bats b/mmry/tests/handlers/foundation-31597-edges.bats
-index 20d7486..d970d98 100644
+index a698a13..9b78ee7 100644
 --- a/mmry/tests/handlers/foundation-31597-edges.bats
 +++ b/mmry/tests/handlers/foundation-31597-edges.bats
 @@ -304,7 +304,7 @@ _EMPTY_WORDS='this account has no Foundation directives'
