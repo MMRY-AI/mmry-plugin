@@ -213,3 +213,43 @@ search_is_answered_in_full() {
     [ "$(answer 7 | jq -r '.result.tools[0].title' | tr -d '\r')" = "$long" ] || { printf '%s\n' "${output:0:300}"; return 1; }
     [ -n "$(answer 99)" ]
 }
+
+# Runs the function $1 of the handler $2 in a bash of its own, where bats traces nothing, with the
+# timing code on stdin. ms_of COMMAND leaves its milliseconds in $ms.
+timed() {
+    {
+        sed -n "/^ *$1() {/,/^ *}\$/p" "$HANDLERS/$2"
+        printf '%s\n' 'ms_of() { local TIMEFORMAT=%3R t; t="$( { time "$@" >/dev/null 2>&1; } 2>&1 )"; t="${t//[!0-9]/}"; ms=$((10#$t)); }'
+        cat
+    } > "$TEST_TMPDIR/timed.sh"
+    run bash "$TEST_TMPDIR/timed.sh"
+    echo "$output"
+    [ "$status" -eq 0 ]
+}
+
+@test "32349: one control character in each memory hardly slows an answer" {
+    timed _mcp_json_v mcp-server.sh <<'T'
+memory="$(printf '%3990s' '' | tr ' ' a)"; plain=""; coloured=""
+for (( i = 0; i < 50; i++ )); do plain+="$memory"$'\n'; coloured+="$memory"$'\033\n'; done
+ms_of _mcp_json_v "$plain"; without=$ms
+ms_of _mcp_json_v "$coloured"
+echo "without $without ms, with $ms ms"
+(( ms <= 3 * without + 300 ))
+T
+}
+
+@test "32349: the Codex start counts a large set of memories quickly on any bash" {
+    timed _mmry_count_tier session-start.sh <<'T'
+one="{\"id\":1,\"memoryTier\":\"Operational\",\"content\":\"$(printf '%2000s' '' | sed 's/    /say \\"/g')\"},"
+# One replacement over the whole set is quickest on a new bash, and takes minutes on the Mac's 3.2.
+if (( BASH_VERSINFO[0] < 4 )); then n=20; else n=1000; fi
+MMRY_RESPONSE="["; for (( i = 0; i < n; i++ )); do MMRY_RESPONSE+="$one"; done
+_mmry_count_tier; echo "counted $count of $n"
+(( count == n )) || exit 1
+ms_of _mmry_count_tier; took=$ms
+if (( BASH_VERSINFO[0] < 4 )); then echo "$took ms"; (( took <= 5000 )); exit; fi
+one_line() { local LC_ALL=C; local r="${MMRY_RESPONSE//\"memoryTier\":/}"; }
+ms_of one_line; echo "$took ms, one line $ms ms"
+(( took <= 2 * ms + 300 ))
+T
+}
