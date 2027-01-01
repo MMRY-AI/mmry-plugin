@@ -117,20 +117,9 @@ jobs:
           cd mmry/tests
           chmod +x run-tests.sh
           chmod +x libs/bats-core/bin/bats
-          # The step ends with the suite's own exit code: a pipe takes the last command's code
-          # unless pipefail is set (#31538).
-          set -o pipefail
-          ./run-tests.sh offline 2>&1 | tee "$RUNNER_TEMP/offline.txt"
-
-      # The suite's output as a file, so the Windows count is read from a file and not from a
-      # scrolled log (#31538, requirement 4).
-      - name: Upload the suite output
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: offline-output-${{ matrix.os }}
-          path: ${{ runner.temp }}/offline.txt
-          if-no-files-found: warn
+          # Called directly, with its output straight to the runner (#31538, R69): a pipe through tee
+          # made handlers IB16 fail on Linux in 7 of 10 runs. Counts are read from the job log.
+          ./run-tests.sh offline
 
   integration-tests:
     runs-on: ubuntu-latest
