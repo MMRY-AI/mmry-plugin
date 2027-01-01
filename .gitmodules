@@ -1,9 +1,0 @@
-[submodule "mmry/tests/libs/bats-core"]
-	path = mmry/tests/libs/bats-core
-	url = https://github.com/bats-core/bats-core.git
-[submodule "mmry/tests/libs/bats-support"]
-	path = mmry/tests/libs/bats-support
-	url = https://github.com/bats-core/bats-support.git
-[submodule "mmry/tests/libs/bats-assert"]
-	path = mmry/tests/libs/bats-assert
-	url = https://github.com/bats-core/bats-assert.git

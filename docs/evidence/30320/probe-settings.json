@@ -1,1 +1,0 @@
-{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "bash E:/mmry-wt/probe-agent/probe-hook.sh" } ] } ] } }

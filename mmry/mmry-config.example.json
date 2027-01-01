@@ -1,7 +1,0 @@
-{
-  "apiUrl": "https://mmryai.com",
-  "authMethod": "apikey",
-  "apiKey": "",
-  "foundationReinject": true,
-  "foundationRefreshSeconds": 86400
-}

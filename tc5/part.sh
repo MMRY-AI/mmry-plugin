@@ -1,0 +1,4 @@
+. "$RUNS/tc5/lib.sh"
+cd "$PROD/mmry/tests"; list=()
+for f in structural/codex-formation-lead-docs structural/cross-platform structural/formation-assign structural/formation-delivery structural/formation-progress structural/formation-say structural/hooks-json-format structural/search-command unit/auth-header unit/lib-host handlers/codex-coordination handlers/codex-missing-tools handlers/coordination-delivery handlers/formation-free handlers/formation-upgrade-refusal handlers/foundation-31597-edges; do [ -f $f.bats ] && list+=("$f.bats") || echo "not at this commit: $f"; done
+for l in terminal runner; do ( use $l; ./libs/bats-core/bin/bats "${list[@]}" > /tmp/o 2>&1; echo "H in part | $l | $(loc) | ok $(grep -c '^ok' /tmp/o) not ok $(grep -c '^not ok' /tmp/o)"; grep 'by-reference copy holds' /tmp/o; grep -A3 '^not ok' /tmp/o | cut -c1-330 ) || true; done

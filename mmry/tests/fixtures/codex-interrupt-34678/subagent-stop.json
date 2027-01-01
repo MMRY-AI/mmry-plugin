@@ -1,6 +1,0 @@
-# CAPTURED LIVE by H 597 on Eric's Mac (Codex CLI 0.173.0, 2026-12-02 11:45 PT; R:/Intranet/ClaudeAI/plans/MMRY/v1.39.1/probe-35034-mac-H.md),
-# with tests/tools/codex-hook-contract/probe.sh in a scratch CODEX_HOME holding only logging hooks (no MMRY). Codex 0.173.0's exec
-# skips hooks it has not trusted, so the run used --dangerously-bypass-hook-trust in that scratch home (#35034).
-# Unchanged from the capture except: encrypted message bodies are shortened and the home folder is /Users/tester.
-# Main-thread payloads carry NO agent_id; a helper's carry agent_id and agent_type. Lines starting with # are dropped.
-{"session_id":"01a2384a-1ae2-7f12-aff9-4cfd4556b1bd","turn_id":"01a2384a-5bed-7140-90c5-7fafdc529b64","transcript_path":"/Users/tester/mmry-probe-35034/home/sessions/2026/12/02/rollout-2026-12-02T11-45-10-01a2384a-1ae2-7f12-aff9-4cfd4556b1bd.jsonl","agent_transcript_path":"/Users/tester/mmry-probe-35034/home/sessions/2026/12/02/rollout-2026-12-02T11-45-15-01a2384a-2ece-7571-872c-26e8d298e2bb.jsonl","cwd":"/Users/tester/mmry-probe-35034","hook_event_name":"SubagentStop","model":"gpt-6.2-sol","permission_mode":"bypassPermissions","stop_hook_active":false,"agent_id":"01a2384a-2ece-7571-872c-26e8d298e2bb","agent_type":"default","last_assistant_message":"stopped"}
