@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: {ref: e606100d50a40cf4006769521c1c31473a15ec44, submodules: recursive, fetch-depth: 0, persist-credentials: false}
+        with: {ref: cb72b34ee9534bd1dc0c83e055914a1c59ae665c, submodules: recursive, fetch-depth: 0, persist-credentials: false}
       - run: |
           cat > run.sh <<'S'
           apk add -q jq coreutils grep sed findutils procps ncurses git gawk perl
