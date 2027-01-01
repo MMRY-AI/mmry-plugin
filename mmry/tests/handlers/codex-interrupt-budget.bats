@@ -45,9 +45,7 @@
 #   IB14 a live holder of the helpers lock: the spawn's hook takes no lock, returns inside its registration, and
 #        records the name link (Seat D's F3: 21 s measured with the lock held)
 #   IB15 the same for SubagentStart: the hook returns at once and a deferred copy sets the mark once the lock is free
-#   IB16 the same for the interrupt: the hook returns at once and a deferred copy clears once the lock is free.
-#        A lost clear that arrives when the case re-runs on a copy with a write-then-rename state writer is the
-#        known state-file race and is skipped naming it (#31538, R93); a loss there too fails
+#   IB16 the same for the interrupt: the hook returns at once and a deferred copy clears once the lock is free
 #   IB17 the clear the hook cannot finish is sent from the helper already running (a forked subshell with the
 #        member id it holds), never by a new bash process
 #   IB18 the member-id cache: another Formation's entry leads to a roster read; a stale id refused (403) stays
@@ -309,22 +307,18 @@ load '../helpers/codex-interrupt-budget'
 }
 
 @test "IB16: with the helpers lock held, the interrupt's hook returns at once and a deferred copy clears when the lock frees" {
-    # Red if: any step fails, or the clear is lost and the same case ALSO loses it against a scratch copy whose state
-    # writer writes then renames. Skipped, naming the known fault, only when the clear is lost with the product's
-    # writer and arrives with the repaired one (#31538, lead ruling R93; cause in 31538/ib16-cause.md): the deferred
-    # copy reads the Formation state file while formation-check.sh rewrites it in place, finds it empty and exits.
-    # The day the writer is repaired, the first run passes and the re-run never happens.
-    local rc=0 rr=0
-    _ib16_case || rc=$?
-    (( rc == 0 )) && return 0
-    (( rc == 3 )) || return 1
-    echo "IB16: the clear was lost; running the same case against a scratch copy with the state writer repaired"
-    _ib16_repaired_rerun || rr=$?
-    case "$rr" in
-        0) skip "the deferred clear was lost, and arrived when the same case ran with the state writer repaired (write then rename): the known state-file race, #32105 and #TICKET_IB16" ;;
-        2) echo "IB16 fails: the scratch copy's state writer could not be replaced, so the loss is not shown to be the known fault"; return 1 ;;
-        *) echo "IB16 fails: the clear is lost with the state writer repaired too, so this is not (only) the known state-file race"; return 1 ;;
-    esac
+    _spawned_and_started
+    _hold_lock
+    local t0; t0=$(date +%s)
+    _codex_event PostToolUse "$(_fixture interrupt-post)"
+    local took=$(( $(date +%s) - t0 ))
+    (( took < 15 )) || { _release_lock; echo "the interrupt's hook took ${took}s with the lock held"; return 1; }
+    [[ -f "$SVC/mark" ]] || { _release_lock; echo "the mark was cleared while another held the lock"; return 1; }
+    _release_lock
+    [ "$(_await_clears 60 1)" -eq 1 ] || { echo "the deferred interrupt never cleared: $(cat "$URLS")"; return 1; }
+    _await_unlocked 30 || true
+    [[ -z "$(_running)" ]] || { echo "the interrupted helper is still listed: [$(_file)]"; return 1; }
+    [[ ! -f "$SVC/mark" ]] || { echo "the service still holds the mark"; return 1; }
 }
 
 @test "IB17: the clear the hook cannot finish is sent from the helper already running: no new bash, still after the hook" {
@@ -437,10 +431,8 @@ SHIM
     ( _codex_event PostToolUse "$(_fixture spawn-post)" ) &
     local bg=$!
     sleep 2
-    ! grep -q 'tick_loop' <(_names_file) || { rm -f "$NL/at"; rmdir "$NL" 2>/dev/null || true; wait "$bg"; echo "the spawn wrote while the lock was held: [$(_names_file)]"; return 1; }
-    # Released as _release_lock does (#31538, lead ruling R93): the spawn, polling every 0.2 s, may take the lock
-    # between the two steps (its stamp in the folder, or the folder already gone), and that is its right.
-    rm -f "$NL/at"; rmdir "$NL" 2>/dev/null || true
+    ! grep -q 'tick_loop' <(_names_file) || { rm -f "$NL/at"; rmdir "$NL"; wait "$bg"; echo "the spawn wrote while the lock was held: [$(_names_file)]"; return 1; }
+    rm -f "$NL/at"; rmdir "$NL"
     wait "$bg"
     grep -qx 'spawn:tick_loop' <(_names_file) || { echo "no name link once the lock was free: [$(_names_file)]"; return 1; }
     [[ ! -d "$NL" ]] || { echo "the names-file lock was left behind"; return 1; }
