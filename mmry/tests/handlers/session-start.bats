@@ -43,7 +43,7 @@ setup() {
     export MOCK_CURL_HTTP_CODE="200"
     run bash "$PLUGIN_ROOT/hooks-handlers/session-start.sh"
     [[ "$status" -eq 0 ]] || return 1
-    [[ "$output" == *'Welcome to MMRY AI'* ]] || [[ "$output" == *'fresh start'* ]]
+    [[ "$output" == *'MMRY AI loaded no memories at the start of this conversation.'* ]]
 }
 
 @test "session-start: handles API error gracefully (exits 0)" {
@@ -268,7 +268,7 @@ _start_refused_with_36577() {
 # test, so position does not matter and appending avoids disturbing the block above.
 _plugin_with_failing_writer() {
     FAILING_ROOT="$TEST_TMPDIR/plugin"
-    cp -R "$PLUGIN_ROOT" "$FAILING_ROOT"
+    mmry_copy_plugin "$FAILING_ROOT"
     local client="$FAILING_ROOT/hooks-handlers/mmry-client.sh"
     # Force the documented failure contract: return non-zero, write nothing.
     awk '{ print } /^mmry_write_foundation_cache\(\) \{$/ { print "    return 1" }' "$client" > "$client.tmp"

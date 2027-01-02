@@ -101,17 +101,29 @@ _session_start() {
 
 @test "session start: an empty Codex account is told to save with memory_save, not save-memory.sh" {
     local ctx; ctx="$(_session_start codex)"
-    [[ "$ctx" == *"fresh start"* ]] || { echo "not the empty-account branch: $ctx"; return 1; }
+    [[ "$ctx" == *"MMRY AI loaded no memories at the start of this conversation."* ]] || { echo "not the empty-account branch: $ctx"; return 1; }
     [[ "$ctx" == *"Use the mmry_plugin memory_save tool for each one"* ]] || { echo "$ctx"; return 1; }
     _assert_no_tool_covered_script "$ctx"
     _assert_names_real_tools "$ctx"
 }
 
-@test "session start: req4 - on Claude Code the empty-account welcome is unchanged" {
+@test "session start: req4 - on Claude Code an empty start names the script and no tool" {
     local ctx; ctx="$(_session_start claude)"
-    [[ "$ctx" == *"fresh start"* ]] || { echo "not the empty-account branch: $ctx"; return 1; }
-    [[ "$ctx" == *"Keep it conversational — not a checklist. Use save-memory.sh with --working-dir and --session-id for each one. When done, let them know they can always say remember this to save something new, or /mmry:help for a quick reference."* ]] || { echo "$ctx"; return 1; }
+    [[ "$ctx" == *"MMRY AI loaded no memories at the start of this conversation."* ]] || { echo "not the empty-account branch: $ctx"; return 1; }
+    [[ "$ctx" == *"Keep it conversational, not a checklist. Use save-memory.sh with --working-dir and --session-id for each one. When done, let them know they can always say remember this to save something new, or /mmry:help for a quick reference."* ]] || { echo "$ctx"; return 1; }
     [[ "$ctx" != *"mmry_plugin"* ]]
+}
+
+# Found live on 2027-01-01 (#32349): told "a fresh start, no memories yet", Claude told somebody with thousands
+# of memories that his account had none, without a search. The plugin cannot know whether an account is empty:
+# what it says is true both ways. The words are cmo-mmry's.
+@test "#32349 an empty start says that older memories can exist and to search before saying there are none, on both hosts" {
+    local host ctx
+    for host in claude codex; do
+        ctx="$(_session_start "$host")"
+        [[ "$ctx" == "MMRY AI loaded no memories at the start of this conversation. The user may still have some, older or about other work, so search before answering about anything earlier, and never say there are none without searching. If the user is new to MMRY AI, help them create their first Foundation memories through natural conversation. Ask them to tell you about themselves: "* ]] || { echo "$host: $ctx"; return 1; }
+        [[ "$ctx" != *"fresh start"* && "$ctx" != *"no memories yet"* && "$ctx" != *"Welcome"* ]] || { echo "$host: $ctx"; return 1; }
+    done
 }
 
 @test "memory_load: what the tool returns on an empty account names the tool, not the script" {
@@ -121,7 +133,7 @@ _session_start() {
         '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_load","arguments":{"working_dir":"'"$TEST_TMPDIR/proj"'"},"_meta":{"sessionId":"conv-load-1"}}}' \
         | env MMRY_HOST=codex CODEX_HOME="$CODEX_DIR" bash "$SERVER" 2>/dev/null)"
     text="$(printf '%s\n' "$out" | jq -r 'select(.id == 2) | .result.content[0].text')"
-    [[ "$text" == *"fresh start"* ]] || { echo "not the empty-account answer: $out"; return 1; }
+    [[ "$text" == *"MMRY AI loaded no memories at the start of this conversation."* ]] || { echo "not the empty-account answer: $out"; return 1; }
     _assert_no_tool_covered_script "$text"
     _assert_names_real_tools "$text"
 }
