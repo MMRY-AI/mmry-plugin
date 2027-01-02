@@ -207,6 +207,7 @@ tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
 tests/handlers/mcp-server-claims.bats
 tests/handlers/mcp-server-long-answers.bats
+tests/handlers/mcp-server-setup-35419.bats
 tests/handlers/mcp-server-waiting-limit.bats
 tests/handlers/mcp-server.bats
 tests/handlers/perspectives-36125.bats
@@ -232,6 +233,7 @@ tests/handlers/session-start-macos.bats
 tests/handlers/session-start-reload.bats
 tests/handlers/session-start.bats
 tests/handlers/setup_suite.bash
+tests/handlers/signup-setup-refusal-35419.bats
 tests/handlers/stop-check-reminder-35312.bats
 tests/handlers/stop-check.bats
 tests/handlers/tmp-selfcheck.bats
