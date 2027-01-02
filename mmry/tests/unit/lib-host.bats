@@ -237,7 +237,7 @@ _eval_installed() {
     fi
     run env -u MMRY_HOST -u MMRY_CONFIG_FILE HOME="$TEST_TMPDIR/win" CODEX_HOME="$windows" \
         bash -c "source '$lib'; mmry_host"
-    assert_output "codex"
+    assert_output "planted-36545-not-codex"
 }
 
 @test "req4: a Claude install is NOT captured by a CODEX_HOME pointing somewhere else" {
