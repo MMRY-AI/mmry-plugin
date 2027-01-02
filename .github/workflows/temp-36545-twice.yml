@@ -9,6 +9,8 @@ name: TEMP 36545 twice
 # codex-first-prompt in ms, and whether .mmry-stop-checked was written), the five counted quiet rounds
 # and their median when it gets that far. This file replaces the over-50 workflow that was here. Never
 # merged; the branch is deleted at close-out. No workflow-level concurrency.
+# Second try: in run 53244488649 25 workers gave only 484 to 766 ms per process start, so nothing was
+# measured. This one starts at 58 workers and accepts 1,400 to 1,900 ms, the same on both sides.
 on:
   push:
     branches: [36545/plugin-windows-twice]
@@ -65,7 +67,7 @@ jobs:
           : > "$R/run-$n.started"
           cd mmry/tests || exit 2
           chmod +x libs/bats-core/bin/bats
-          MMRY_TEST_LOAD=1 ./libs/bats-core/bin/bats --filter '^33967 load windows: at the live proof' \
+          MMRY_TEST_LOAD=1 MMRY_TEST_LOAD_WORKERS=58 MMRY_TEST_LOAD_LOW=1400 MMRY_TEST_LOAD_HIGH=1900 ./libs/bats-core/bin/bats --filter '^33967 load windows: at the live proof' \
               structural/codex-per-message-in-time.bats 2>&1 | tee "$R/run-$n.log"
           rc="${PIPESTATUS[0]}"
           echo "$rc" > "$R/run-$n.rc"
