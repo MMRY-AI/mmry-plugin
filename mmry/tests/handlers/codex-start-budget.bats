@@ -251,17 +251,24 @@ _context() { printf '%s' "$JSON" | jq -r '.hookSpecificOutput.additionalContext 
 # so nothing it starts escapes it.
 # #35718: 48 until 9b1335e (#34434), which cleans the computer's name at registration, then 60 on every run;
 # 38 since #35718. A jq that is a launcher (Chocolatey's) adds one for each jq. The ceiling stays 50. This case
-# is skipped on Linux and macOS, so .github/workflows/codex-start-windows.yml runs it on Windows for every pull request.
+# is skipped on Linux and macOS, so the Windows leg of .github/workflows/test.yml is where it runs for every
+# pull request (#36545).
+#
+# The plugin's own jq goes first on the counted start's PATH. A Chocolatey jq is a launcher that starts a
+# second jq.exe for every call, which is that machine's cost and not the plugin's work.
 @test "R1 (Windows): the Codex session start creates at most 50 processes from its start to the session's registration (77 on 4f0e4c6)" {
     case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) skip "Windows only: counts processes with a Windows job object" ;; esac
     command -v powershell.exe >/dev/null 2>&1 || skip "no powershell.exe"
     # No update check runs here (session-init.sh is not started), so teardown has none to wait for.
     : > "$TEST_TMPDIR/su-finished"
     printf '{"session_id":"count-1","hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' "$TEST_TMPDIR" > "$TEST_TMPDIR/payload.json"
+    mkdir -p "$TEST_TMPDIR/own-jq"
+    cp "$PLUGIN_ROOT/vendor/jq/jq-windows-amd64.exe" "$TEST_TMPDIR/own-jq/jq.exe" || return 1
     # The environment codex-hook.sh gives session-start.sh: the host, the plugin root, the payload on stdin.
     cat > "$TEST_TMPDIR/ss.sh" <<EOF
-export PATH="$TEST_TMPDIR/mock-bin:\$PATH" TEST_TMPDIR="$TEST_TMPDIR" TMPDIR="$TMPDIR" HOME="$HOME" CODEX_HOME="$CX" MMRY_HOST=codex CLAUDE_PLUGIN_ROOT="$ROOT"
+export PATH="$TEST_TMPDIR/own-jq:$TEST_TMPDIR/mock-bin:\$PATH" TEST_TMPDIR="$TEST_TMPDIR" TMPDIR="$TMPDIR" HOME="$HOME" CODEX_HOME="$CX" MMRY_HOST=codex CLAUDE_PLUGIN_ROOT="$ROOT"
 unset MMRY_CONFIG_FILE MMRY_NO_SELF_UPDATE
+command -v jq > "$TEST_TMPDIR/jq-used"
 cd "$TEST_TMPDIR" && bash "$ROOT/hooks-handlers/session-start.sh" < "$TEST_TMPDIR/payload.json" > "$TEST_TMPDIR/ss.out" 2> "$TEST_TMPDIR/ss.err"
 EOF
     local counter wb n
@@ -276,7 +283,8 @@ EOF
     run jq -r '.hookSpecificOutput.additionalContext' "$TEST_TMPDIR/ss.out"
     assert_output --regexp '^MMRY AI loaded 1 memories\. Read them now: '
     grep -q 'POST .*/api/sessions.*count-1' "$TEST_TMPDIR/curl-log.txt" || { echo "the session was not registered"; return 1; }
-    (( n <= 50 )) || { echo "session-start.sh on Codex created $n processes; at most 50"; return 1; }
+    [[ "$(cat "$TEST_TMPDIR/jq-used")" == "$TEST_TMPDIR"/own-jq/jq* ]] || { echo "the counted start used another jq: $(cat "$TEST_TMPDIR/jq-used")"; return 1; }
+    (( n <= 50 )) || { echo "session-start.sh on Codex created $n processes; at most 50 (38 since #35718)"; return 1; }
 }
 
 # THE REQUESTS' TEMPORARY FILES GO IN ONE rm, AFTER THE MEMORIES ARE OUT (#35718). Each rm is two processes

@@ -279,6 +279,21 @@ _assert_path_was_empty() {
     }
 }
 
+# THE WRITER HAS WRITTEN BEFORE THE READER STARTS (#36545, plugin run 53225422434, Windows test 1534).
+# A test that pipes `{ write; sleep N; }` into the probe races two programs starting at once: on a busy
+# machine the writer (above all an external `cat`) could still be starting when the reader's budget
+# began, so the test measured how fast the machine starts programs, not what the reader keeps. The
+# budget is counted in whole seconds (lib-hookread.sh, `deadline=$(( SECONDS + budget ))`), so a budget
+# of 1 can leave a later read of the same payload 0 seconds once the clock ticks. Here the writer leaves
+# a mark after its last byte and the reader side waits for the mark (at most 20 s) before it starts, so
+# every byte is already in the pipe when the deadline starts, and the pipe stays open for $2 seconds
+# more, so the read still ends by the deadline. A real hook is the same shape: Claude Code has written
+# the event before the handler's reader starts its clock.
+_pipe_after_write() {
+    local ready="${BATS_TEST_TMPDIR}/written.${RANDOM}${RANDOM}"
+    run bash -c "{ $1; : > '${ready}'; sleep $2; } | { n=0; until [ -e '${ready}' ] || [ \$n -ge 200 ]; do sleep 0.1; n=\$(( n + 1 )); done; $3; }"
+}
+
 @test "timeout: a stream that never closes ends the read rather than hanging the session" {
     # The 2s cap in the old line was there for a reason and the replacement must keep it. The budget
     # is a whole-payload deadline, not a per-line one: a stream emitting a line just inside a
@@ -289,8 +304,8 @@ _assert_path_was_empty() {
     # outside also times the writer's `sleep 6`, so it reads about six seconds however quickly the
     # reader gave up - a measurement that can only ever report failure. It was watched doing exactly
     # that before this was corrected.
-    run bash -c "{ printf 'first
-'; sleep 6; } | bash '${PROBE}' 1"
+    _pipe_after_write "printf 'first
+'" 6 "bash '${PROBE}' 1"
 
     [ "$status" -eq 0 ]
     _assert_path_was_empty "$output"
@@ -380,7 +395,7 @@ _write_bash32_probe() {
     local probe32="${BATS_TEST_TMPDIR}/probe32.sh"
     _write_bash32_probe "$probe32" "$LIB"
 
-    run bash -c "{ printf 'first\n'; sleep 6; } | bash '${probe32}' 1"
+    _pipe_after_write "printf 'first\n'" 6 "bash '${probe32}' 1"
     [ "$status" -eq 0 ]
     _assert_path_was_empty "$output"
     # The simulation must actually be in force, or this test is just the bash-5 case again.
@@ -416,7 +431,7 @@ _write_bash32_probe() {
     local probe32="${BATS_TEST_TMPDIR}/probe32-mutant.sh"
     _write_bash32_probe "$probe32" "$mutlib"
 
-    run bash -c "{ printf 'first\n'; sleep 6; } | bash '${probe32}' 1"
+    _pipe_after_write "printf 'first\n'" 6 "bash '${probe32}' 1"
     [ "$status" -eq 0 ]
     [[ "$output" == *"SHIM=function"* ]]
     [[ "$output" == *"status=timeout"* ]] && {
@@ -430,7 +445,7 @@ _write_bash32_probe() {
 }
 
 @test "timeout: whatever DID arrive before the deadline is still handed back" {
-    run bash -c "{ printf 'first\n'; sleep 6; } | bash '${PROBE}' 1"
+    _pipe_after_write "printf 'first\n'" 6 "bash '${PROBE}' 1"
     # Carrying the same markers as every other probe test. Without them this passed on a run where
     # the PATH was never emptied and where the read had not actually timed out - "payload=[first]"
     # is also what a plain successful read of one line looks like, so on its own it does not say
@@ -475,7 +490,9 @@ _write_bash32_discard_probe() {
     body='{"session_id":"s-1","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":'
     body="${body}$(printf 'r%.0s' $(seq 1 3000))"
     printf '%s' "$body" > "${BATS_TEST_TMPDIR}/cut"
-    run bash -c "{ cat '${BATS_TEST_TMPDIR}/cut'; sleep 3; } | bash '${probe32}' 1"
+    # A budget of 2, not 1 (#36545): the 3,084 characters take three reads, and with whole seconds a
+    # budget of 1 can end between them. 2 leaves at least one full second; the writer holds the pipe 6.
+    _pipe_after_write "cat '${BATS_TEST_TMPDIR}/cut'" 6 "bash '${probe32}' 2"
     [[ "$output" == *"SHIM=function"* ]] || { echo "the bash 3.2 simulation was not in effect: ${output}"; return 1; }
     [[ "$output" == *"rc=3"* ]] || { echo "expected a timeout: ${output}"; return 1; }
     [[ "$output" == *'head=[{"session_id":"s-1","hook_event_name":"P]'* ]] || {
@@ -485,7 +502,7 @@ _write_bash32_discard_probe() {
     # And a short payload that ends in a newline, on a pipe the writer holds open, is kept whole: the
     # newline ends that read before the deadline. A reader that waited for a full piece lost it on 3.2
     # (macOS CI job 154185356491, "whatever DID arrive"), which this simulation did not cover at first.
-    run bash -c "{ printf 'first\n'; sleep 3; } | bash '${probe32}' 1"
+    _pipe_after_write "printf 'first\n'" 6 "bash '${probe32}' 2"
     [[ "$output" == *"rc=3"* && "$output" == *"head=[first]"* ]] || {
         echo "a whole line before the deadline was lost on bash 3.2: ${output}"; return 1; }
 }

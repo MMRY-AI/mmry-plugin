@@ -58,7 +58,7 @@ _macos_shim_dir() {
 _mutant_plugin() {
     local dir="${TEST_TMPDIR}/mutant-plugin"
     rm -rf "${dir:?}"
-    cp -r "$PLUGIN_ROOT" "$dir"
+    mmry_copy_plugin "$dir" || return 1
     local f="${dir}/hooks-handlers/session-start.sh"
 
     perl -0777 -pi -e 's{mmry_read_hook_payload[^\n]*\n[^\n]*HOOK_READ_STATUS="\$\{MMRY_HOOK_READ_STATUS:-empty\}"\n[^\n]*HOOK_PAYLOAD="\$\{MMRY_HOOK_PAYLOAD:-\}"}{HOOK_PAYLOAD="\$( { timeout 2 cat 2>/dev/null || true; } )"}' "$f"

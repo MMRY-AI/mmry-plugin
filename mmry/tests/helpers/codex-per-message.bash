@@ -89,6 +89,15 @@ _install_codex_copy() {
     WROOT="$(cygpath -w "$root")"
 }
 
+# _load_opt_in REASON KNOWN - the load tests run only with MMRY_TEST_LOAD=1. On a GitHub-hosted machine they
+# are a known failure (#32105, #36545), and the skip gives KNOWN, what was measured there; anywhere else
+# it gives REASON. RUNNER_ENVIRONMENT is GitHub's own variable; a self-hosted runner says self-hosted.
+_load_opt_in() {
+    [[ "${MMRY_TEST_LOAD:-}" == 1 ]] && return 0
+    [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] && skip "known failure on GitHub's Windows machine (#32105): $2"
+    skip "$1"
+}
+
 # The live proof's measure: the median of 5 timed `cmd /d /c exit 0` starts, in ms.
 _load_sample() {
     local i s e v=()

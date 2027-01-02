@@ -82,7 +82,7 @@ setup() {
     [ "$status" -eq 1 ]
 }
 
-@test "resolve: idempotent — re-resolving keeps the same working jq" {
+@test "resolve: idempotent, re-resolving keeps the same working jq" {
     export MMRY_JQ_SKIP_SYSTEM=1
     export MMRY_JQ_VENDOR_DIR="$VENDOR"
     mmry_resolve_jq

@@ -76,6 +76,18 @@ teardown() {
     mmry_teardown_tmp "$TEST_TMPDIR"
 }
 
+# mmry_copy_plugin DEST - the plugin at DEST, whole but for its tests, for a test that changes one of its
+# files (#36545). Never `cp -R "$PLUGIN_ROOT"`: tests/libs holds bats-core, whose own fixtures include a
+# symbolic link Git Bash on Windows cannot create, so that copy fails there. No handler reads tests/.
+mmry_copy_plugin() {
+    local entry
+    mkdir -p "${1:?}" || return 1
+    for entry in "$PLUGIN_ROOT"/* "$PLUGIN_ROOT"/.[!.]*; do
+        [[ -e "$entry" && "${entry##*/}" != tests ]] || continue
+        cp -R "$entry" "$1/" || return 1
+    done
+}
+
 # Whole seconds now, into the variable named $1: the printf builtin on bash 4.2 and later, date on bash 3.2
 # (the bash a Mac ships, which has no printf %(...)T), as the product's _fh_epoch_v reads it (#35032).
 mmry_test_epoch_v() {

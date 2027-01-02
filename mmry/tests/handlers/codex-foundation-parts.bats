@@ -193,7 +193,7 @@ _msg() { jq -j '.systemMessage // ""' | tr -d '\r'; }
 @test "codex parts: a Foundation store failure at session start gives the Codex assistant the reload tool" {
     setup_mock_curl
     local root="$TEST_TMPDIR/plugin" client
-    cp -R "$PLUGIN_ROOT" "$root"
+    mmry_copy_plugin "$root"
     client="$root/hooks-handlers/mmry-client.sh"
     awk '{ print } /^mmry_write_foundation_cache\(\) \{$/ { print "    return 1" }' "$client" > "$client.tmp"
     mv "$client.tmp" "$client"
