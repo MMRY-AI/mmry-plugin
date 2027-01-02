@@ -120,3 +120,95 @@ _sent_machine_name() {
     mmry_register_session "sess-1" "claude-code" "" ""
     [[ "$(_sent_machine_name)" == "ABSENT" ]] || { echo "body: $SENT_BODY"; return 1; }
 }
+
+# ---------------------------------------------------------------------------------------------
+# #35718: AN ORDINARY NAME COSTS NO PROCESS, AND NO NAME CHANGES BY A BYTE
+# ---------------------------------------------------------------------------------------------
+# The cleaning above is two jq runs, ten processes on Windows at every Codex session start, and most
+# computer names need none of it. The name sent must still be the one it always was, so the cleaning as
+# #34434 wrote it is kept here, frozen, and every name below is compared with it.
+_frozen_machine_name() {
+    local raw="${COMPUTERNAME:-}" name=""
+    [[ -n "$raw" ]] || raw="${HOSTNAME:-}"
+    [[ -n "$raw" ]] || return 0
+    name="$(mmry_text_clean_line "$raw" 4000)"
+    name="${name#"${name%%[! ]*}"}"
+    name="${name%"${name##*[! ]}"}"
+    [[ -n "$name" ]] || return 0
+    name="$(mmry_text_clean_line "$name" 64)"
+    name="${name%"${name##*[! ]}"}"
+    printf '%s' "$name"
+}
+
+_same_name_as_before() {
+    local want
+    COMPUTERNAME="$1"; HOSTNAME="the-other-name"
+    want="$(_frozen_machine_name)"
+    mmry_register_session "sess-1" "codex" "/c/work" ""
+    local want_body='{"sessionId":"sess-1","clientName":"codex","workingDirectory":"/c/work"'
+    [[ -n "$want" ]] && want_body+=",\"machineName\":\"$(_mmry_json_escape "$want")\""
+    want_body+='}'
+    [[ "$SENT_BODY" == "$want_body" ]] || {
+        printf 'name:  %q\nwant:  %q\nsent:  %q\n' "$1" "$want_body" "$SENT_BODY"; return 1; }
+}
+
+@test "session register (#35718): every name, odd ones included, is sent exactly as the cleaning sends it" {
+    local n a63 a64
+    a64="$(printf 'a%.0s' {1..64})"; a63="${a64%a}"
+    local -a names=(
+        "RICODEV13" "eb-laptop_07.local" "-" "7" "Bob's PC" 'The "Big" PC' 'back\slash\n' '$HOME `x` $(x) %PATH% & | <>'
+        "  two  spaces  " "     " "~tilde!" "a/b:c*d?[e]{f}" "@file" "-n" "-e x"
+        "José" "MÜLLER-PC" "Ерик-ПК" "東京オフィス" "PC 💻 desk" "💻" $'e\xcc\x81-combining' $'\xc2\xa0nbsp\xc2\xa0'
+        $'zero\xe2\x80\x8bwidth' $'bad\xff\xfebyte' $'cut\xc3' $'tab\tname' $'line\nbreak' $'cr\r\nlf' $'\x7fdel' $'\x01\x02' $'esc\e[31m'
+        "$a63" "$a64" "${a64}b" "${a64}${a64}" "${a63} b" "${a63}  " " ${a64}" "  ${a63} bcd"
+        "${a63%a}é" "${a63%a}é " "${a63%aaa}💻" "${a63%aa}💻" "${a63%a}💻" "${a63}é" "${a63}💻" "${a63}éé" "${a64}é" "$(printf 'x%.0s' {1..3999}) y" "$(printf ' %.0s' {1..3999})ab" "$(printf ' %.0s' {1..4100})ab"
+    )
+    for n in "${names[@]}"; do _same_name_as_before "$n"; done
+}
+
+@test "session register (#35718): an empty COMPUTERNAME still falls back to HOSTNAME, and both empty sends none" {
+    COMPUTERNAME="" HOSTNAME="mac mini"
+    mmry_register_session "s" "codex" "" ""
+    [[ "$SENT_BODY" == '{"sessionId":"s","clientName":"codex","machineName":"mac mini"}' ]] || { echo "body: $SENT_BODY"; return 1; }
+    COMPUTERNAME="" HOSTNAME=""
+    mmry_register_session "s" "codex" "" ""
+    [[ "$SENT_BODY" == '{"sessionId":"s","clientName":"codex"}' ]] || { echo "body: $SENT_BODY"; return 1; }
+}
+
+@test "session register (#35718): with no jq to clean it, no name is sent, as before" {
+    COMPUTERNAME="RICODEV13" HOSTNAME="RICODEV13" MMRY_JQ=""
+    mmry_register_session "s" "codex" "" ""
+    [[ "$SENT_BODY" == '{"sessionId":"s","clientName":"codex"}' ]] || { echo "body: $SENT_BODY"; return 1; }
+}
+
+@test "session register (#35718): a short accented name is cleaned by one jq, not two" {
+    printf '#!/usr/bin/env bash\necho run >> "%s/jq-runs"\nexec "%s" "$@"\n' "$TEST_TMPDIR" "$(command -v "$MMRY_JQ")" > "$TEST_TMPDIR/jq-seen"
+    chmod +x "$TEST_TMPDIR/jq-seen"
+    MMRY_JQ="$TEST_TMPDIR/jq-seen" COMPUTERNAME="JOSÉ PC"
+    mmry_register_session "s" "codex" "" ""
+    [[ "$SENT_BODY" == '{"sessionId":"s","clientName":"codex","machineName":"JOSÉ PC"}' ]] || { echo "body: $SENT_BODY"; return 1; }
+    [[ "$(grep -c run "$TEST_TMPDIR/jq-runs")" == 1 ]] || { echo "jq runs: $(grep -c run "$TEST_TMPDIR/jq-runs")"; return 1; }
+}
+
+@test "session register (#35718): the body of an ordinary name is built with no process at all" {
+    # Both are looked for: a jq run leaves a file, and a command that runs in any subshell has another
+    # BASHPID. bash 3.2 (macOS) has no BASHPID, so there only jq is looked for; Windows is where it counts.
+    # In a subshell of its own, because bats has a DEBUG trap of its own.
+    printf '#!/usr/bin/env bash\n: > "%s/jq-ran"\n' "$TEST_TMPDIR" > "$TEST_TMPDIR/jq-seen"
+    chmod +x "$TEST_TMPDIR/jq-seen"
+    (
+        set +e
+        MMRY_JQ="$TEST_TMPDIR/jq-seen"; bad=0; me="${BASHPID:-}"
+        set -T
+        trap '[[ "${BASHPID:-}" == "$me" ]] || : > "$TEST_TMPDIR/forked"' DEBUG
+        for n in "RICODEV13" "Bob's PC" " spaced " "a234567890123456789012345678901234567890123456789012345678901234567890"; do
+            COMPUTERNAME="$n"
+            mmry_register_session "sess-1" "codex" "/c/work dir" "42"
+            [[ -e "$TEST_TMPDIR/forked" ]] && { bad=1; echo "registering [$n] started a subshell"; }
+            [[ -e "$TEST_TMPDIR/jq-ran" ]] && { bad=1; echo "registering [$n] ran jq"; }
+            [[ "$bad" == 0 ]] || break
+        done
+        trap - DEBUG
+        exit "$bad"
+    )
+}

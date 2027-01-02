@@ -1,4 +1,4 @@
-# mmry release files 2.27.1
+# mmry release files 2.28.0
 .claude-plugin/icon.png
 .claude-plugin/plugin.json
 .codex-plugin/plugin.json
@@ -206,6 +206,7 @@ tests/handlers/list-groups.bats
 tests/handlers/lock-take-35032.bats
 tests/handlers/make-private.bats
 tests/handlers/mcp-server-claims.bats
+tests/handlers/mcp-server-long-answers.bats
 tests/handlers/mcp-server-setup-35419.bats
 tests/handlers/mcp-server-waiting-limit.bats
 tests/handlers/mcp-server.bats
@@ -222,6 +223,7 @@ tests/handlers/save-memory.bats
 tests/handlers/save-supersede.bats
 tests/handlers/search-agent-name-32107.bats
 tests/handlers/search-memories.bats
+tests/handlers/search-who-when-32349.bats
 tests/handlers/self-update-cleanup.bats
 tests/handlers/self-update-finish.bats
 tests/handlers/self-update-record.bats
