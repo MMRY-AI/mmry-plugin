@@ -16,6 +16,7 @@ time you want to confirm what MMRY AI already knows about a topic before acting 
 1. Take the user's input from `$ARGUMENTS` and split it into two parts:
    - **query** - the question or keywords to search for, in the user's own words, up to 200
      characters. If it is longer, shorten it and keep every exact word, number and code.
+     Pass the request in the user's own words, with any person, time or kind of memory they name.
    - **scope** - an optional single trailing token that narrows results to one area of
      work (for example a project or directory name). If the user did not clearly ask to
      narrow to a scope, leave scope empty and treat the entire input as the query.
@@ -33,8 +34,10 @@ time you want to confirm what MMRY AI already knows about a topic before acting 
    bash "$HOOK" "QUERY" "SCOPE"
    ```
 
-3. Present the results the hook returns. Each match is formatted as
-   `tier | scope | topic` followed by its content. Show them as a readable list and lead
+3. Present the results the hook returns. Lines right under the count say how the request was
+   read; use them in your answer. Each match is formatted as `tier | scope | topic`, followed by its
+   content. When the request names whose memories it wants, a match that person saved can also show
+   their name and when it was saved. Show them as a readable list and lead
    with the count line the hook prints (for example, "Found 3 memories").
 
 ## Result Handling

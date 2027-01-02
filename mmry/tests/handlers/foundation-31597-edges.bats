@@ -185,9 +185,9 @@ _EMPTY_WORDS='this account has no Foundation directives'
     _start tc4b
     run jq -r '.systemMessage // empty' "$TEST_TMPDIR/start-tc4b.json"
     [[ "$output" == *"$_EMPTY_WORDS"* ]] || { echo "SessionStart said: $(cat "$TEST_TMPDIR/start-tc4b.json")"; return 1; }
-    # The welcome is still there for the assistant.
+    # What a start with no memories says is still there for the assistant.
     run jq -r '.hookSpecificOutput.additionalContext' "$TEST_TMPDIR/start-tc4b.json"
-    [[ "$output" == *'Welcome to MMRY AI'* ]]
+    [[ "$output" == *'MMRY AI loaded no memories at the start of this conversation.'* ]]
 }
 
 @test "#31597 TC4: a set with directives says nothing about being empty at SessionStart" {
@@ -304,7 +304,7 @@ _EMPTY_WORDS='this account has no Foundation directives'
 
 # By reference: a set larger than six parts. Written by the writer itself, from a response held in a
 # file, because a response this size cannot travel in an environment variable on Windows.
-@test "#31597 TC5: the by-reference copy holds the NUL and the trailing newlines, byte for byte" {
+_byref_bytes() {
     local w i
     w="$(printf 'r%.0s' $(seq 1 7900))"
     { printf '['
@@ -316,15 +316,39 @@ _EMPTY_WORDS='this account has no Foundation directives'
     bash -c 'source "$1/hooks-handlers/mmry-client.sh" >/dev/null 2>&1; mmry_write_foundation_cache "$(cat "$2")" "$3"' \
         _ "$PLUGIN_ROOT" "$TEST_TMPDIR/resp.json" "$SET" || { echo "the writer failed"; return 1; }
 
-    _prompt tc5d
+    _prompt "$1"
     local out id copy
     out="$(cat "$TEST_TMPDIR/prompt.json")"
     [[ "$out" == *'too large to show here'* ]] || { echo "control: not delivered by reference: ${out:0:300}"; return 1; }
     id="$(fnd_set_record "$SET")"; id="${id##*cksum=}"; id="${id%% *}"
-    copy="$(fnd_byref_file tc5d)"
+    copy="$(fnd_byref_file "$1")"
     [ -f "$copy" ] || { echo "no copy at $copy"; ls -a "$TEST_TMPDIR"; return 1; }
     { cat "$TEST_TMPDIR/want.bin"; printf '\n\nEND OF FOUNDATION SET %s\n' "$id"; } > "$TEST_TMPDIR/want-copy.bin"
     cmp "$TEST_TMPDIR/want-copy.bin" "$copy" || { _show "$TEST_TMPDIR/want-copy.bin" "$copy"; return 1; }
+}
+
+@test "#31597 TC5: the by-reference copy holds the NUL and the trailing newlines, byte for byte" {
+    _byref_bytes tc5d
+}
+
+# A Mac's Terminal exports LANG=en_US.UTF-8 and no LC_ALL. A "local LC_ALL=C" does not reach a child
+# process then, and the Mac's tr answers "Illegal byte sequence" to the 0xFF that stands for the NUL,
+# so the customer's turn ran without the set. The stand-in tr refuses as the Mac's does, so this holds
+# on every platform; on a Mac the real tr refuses too.
+@test "#31597 TC5: the by-reference copy is written when LC_ALL is not exported, as in a Mac's Terminal" {
+    local real
+    real="$(command -v tr)"
+    mkdir -p "$TEST_TMPDIR/trbin"
+    cat > "$TEST_TMPDIR/trbin/tr" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = '\\377' ] && [ "\${LC_ALL:-}" != C ]; then echo 'tr: Illegal byte sequence' >&2; exit 1; fi
+exec "$real" "\$@"
+EOF
+    chmod +x "$TEST_TMPDIR/trbin/tr"
+    export PATH="$TEST_TMPDIR/trbin:$PATH" LANG=en_US.UTF-8
+    unset LC_ALL
+    ! printf '\377' | tr '\377' '\000' >/dev/null 2>&1 || { echo "control: the stand-in tr did not refuse"; return 1; }
+    _byref_bytes tc5e
 }
 
 # ============================================================================

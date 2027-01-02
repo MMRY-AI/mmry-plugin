@@ -142,10 +142,14 @@ _mmry_codex=0
 # only place this is said, so two prompts later it is not said again. #33628 (degrade quietly, and
 # record why, in the other hooks) builds on exactly this shape: one check, before the first write.
 _mmry_tmpcheck_file=""
+# On Codex it also removes, in the same rm, the temporary files of the requests made before the memories
+# were handed over (#35718; _mmry_request_files_done in the client), and ends the holding of them.
 _mmry_tmpcheck_cleanup() {
-    [[ -n "$_mmry_tmpcheck_file" ]] || return 0
-    rm -f "$_mmry_tmpcheck_file" 2>/dev/null || true
+    _MMRY_REQ_FILES_HELD=0
+    [[ -n "$_mmry_tmpcheck_file" || -n "${_MMRY_REQ_FILES[*]:-}" ]] || return 0
+    rm -f ${_mmry_tmpcheck_file:+"$_mmry_tmpcheck_file"} ${_MMRY_REQ_FILES[@]+"${_MMRY_REQ_FILES[@]}"} 2>/dev/null || true
     _mmry_tmpcheck_file=""
+    _MMRY_REQ_FILES=()
 }
 # 0 when a marker can be written in $1 and read back as written. Sets _mmry_tmpcheck_why when not.
 _mmry_tmp_takes_a_write() {
@@ -421,6 +425,8 @@ _mmry_fnd_sweep() {
 # 0.5 to 2.4 s of the start's budget, measured. The EXIT trap closes stdout first, so the hand-over is
 # not held for it, and it runs on every way out of this file, as it ran before every one of them.
 if (( _mmry_codex == 1 )); then
+    # From here the trap removes the requests' temporary files, so the requests need not (#35718).
+    _MMRY_REQ_FILES_HELD=1
     trap 'exec >/dev/null; _mmry_tmpcheck_cleanup; _mmry_fnd_sweep; mmry_foundation_private_v "$MMRY_TMPDIR"' EXIT
 else
     _mmry_fnd_sweep
@@ -546,7 +552,20 @@ mmry_foundation_writable_name "$_mmry_mem_out" || _mmry_mem_out=/dev/null
 # answer that is not an array, or where that finds none but the array is not empty, is counted by jq.
 if (( _mmry_codex == 1 )); then
     # In bytes (LC_ALL=C): a multibyte locale makes the same work far slower on a large answer.
-    _mmry_count_tier() { local LC_ALL=C; local r="${MMRY_RESPONSE//\"memoryTier\":/}"; count=$(( (${#MMRY_RESPONSE} - ${#r}) / 13 )); }
+    # One replacement on bash 4 and later. In pieces on the Mac's bash 3.2 (#32349), which takes minutes to
+    # replace inside one large answer. Each piece runs 12 bytes into the next, one less than the 13 of the
+    # key, so every key is whole in exactly one.
+    _mmry_count_tier() {
+        local LC_ALL=C; local piece r i; count=0
+        if (( BASH_VERSINFO[0] >= 4 )); then
+            r="${MMRY_RESPONSE//\"memoryTier\":/}"; count=$(( (${#MMRY_RESPONSE} - ${#r}) / 13 ))
+            return 0
+        fi
+        for (( i = 0; i < ${#MMRY_RESPONSE}; i += 4096 )); do
+            piece="${MMRY_RESPONSE:i:4108}"; r="${piece//\"memoryTier\":/}"
+            count=$(( count + (${#piece} - ${#r}) / 13 ))
+        done
+    }
     _mmry_count_tier
     if [[ "$MMRY_RESPONSE" != \[* ]] || { (( count == 0 )) && [[ ! "$MMRY_RESPONSE" =~ ^\[[[:space:]]*\]$ ]]; }; then
         count="$("$MMRY_JQ" 'length' <<<"$MMRY_RESPONSE" 2>/dev/null || echo 0)"
@@ -679,7 +698,7 @@ fi
 # failed delivers the copy kept before. It goes on a start, a reload (--reload), the start after compaction
 # (SessionStart "compact" runs this file) and Codex's start, whose output codex-hook.sh hands over, on time
 # or with the first prompt. Also for an account with no Foundation memories of its own, and after the
-# fresh-start welcome.
+# text for a start that loaded no memories.
 #
 # THE START CONTEXT STILL OPENS AS IT ALWAYS HAS (fix round 1, QA finding (a)1). J-011 on Claude Code and
 # Codex reads it as the fault note, if any (read first, #31385), then "MMRY AI loaded N memories. Read them
@@ -700,6 +719,9 @@ fi
 # A FRESH START IS AN ACCOUNT WITH NO MEMORIES, NOT A MOMENT WITH NONE (#33480). The startup answer now
 # holds only the Foundation memories chosen for this moment, so it can be empty for an account whose
 # Foundation memories are all chosen for other moments. Such an account is not welcomed as new.
+# AND THIS FILE CANNOT KNOW THAT AN ACCOUNT HAS NONE (#32349): older memories and those of other work are
+# found by a search and not loaded here. Told "no memories yet", Claude said so to somebody with thousands,
+# without searching. So the text is true for a new account and for a full one.
 _mmry_fresh=0
 if [[ "$count" == "0" && "${MMRY_FND_WRITTEN_ENTRIES:-0}" == "0" && ! "${MMRY_FND_ACCOUNT_FOUNDATION:-}" =~ ^[1-9] ]]; then
     _mmry_fresh=1
@@ -716,7 +738,7 @@ if (( _mmry_fresh == 1 )); then
         _mmry_onboard_hint="they can always say remember this to save something new, or /mmry:help for a quick reference"
         _mmry_onboard_save="Use save-memory.sh with --working-dir and --session-id for each one."
     fi
-    printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%sWelcome to MMRY AI. This is a fresh start — no memories yet. Help the user create their first Foundation memories through natural conversation. Ask them to tell you about themselves: who they are, what they build, what tools they use, and what matters to them. Listen, then save each piece as a Foundation/Initialization memory with an appropriate scope. Keep it conversational — not a checklist. %s When done, let them know %s.%s"}%s}' "$MMRY_HOOK_FAULT_NOTE" "$_mmry_onboard_save" "$_mmry_onboard_hint" "$_mmry_directive_ctx" "$EMPTY_SYSMSG"
+    printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%sMMRY AI loaded no memories at the start of this conversation. The user may still have some, older or about other work, so search before answering about anything earlier, and never say there are none without searching. If the user is new to MMRY AI, help them create their first Foundation memories through natural conversation. Ask them to tell you about themselves: who they are, what they build, what tools they use, and what matters to them. Listen, then save each piece as a Foundation/Initialization memory with an appropriate scope. Keep it conversational, not a checklist. %s When done, let them know %s.%s"}%s}' "$MMRY_HOOK_FAULT_NOTE" "$_mmry_onboard_save" "$_mmry_onboard_hint" "$_mmry_directive_ctx" "$EMPTY_SYSMSG"
 else
     printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%sMMRY AI loaded %s memories. Read them now: %s%s"}%s}' "$MMRY_HOOK_FAULT_NOTE" "$count" "$escaped_path" "$_mmry_directive_ctx" "$EMPTY_SYSMSG"
 fi
@@ -727,8 +749,10 @@ fi
 # same call Claude Code makes above, with the same id and directory; it only happens later.
 if (( _mmry_codex == 1 )); then
     exec >/dev/null
-    # The #33468 marker goes first, before the registration's request: on a start that ends here it is the
-    # only thing left to remove, and it is removed by this line, not by the exit trap alone.
+    # The #33468 marker, and with it the two requests' files (#35718), go first, before the registration's
+    # request: on a start that ends here they are the only things left to remove, and they are removed by
+    # this line, not by the exit trap alone.
     _mmry_tmpcheck_cleanup
-    mmry_register_session "$SESSION_ID" "$(mmry_host_client_name)" "$WORK_DIR" "" 2>/dev/null || true
+    # The client's name from the resolver's own variable, as mmry_host_client_name prints it (#35718).
+    mmry_register_session "$SESSION_ID" "$_MMRY_HOST_CLIENT_V" "$WORK_DIR" "" 2>/dev/null || true
 fi
