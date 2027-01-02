@@ -1,12 +1,7 @@
-name: TEMP 36545 payload deadline
+name: TEMP 36545 two new test files on Windows
 
-# TEMPORARY (#36545, work 12362): Windows test 1534 of plugin run 53225422434 (ee46ba7a) kept 1024 of
-# 3084 characters in unit/hook-payload-read.bats. The test file of the commit below changes its six
-# timed pipelines so the reader starts only after the writer has written. Wanted here, on
-# windows-latest under processor load: the affected tests 30 times with the old file (ee46ba7a's, a
-# count only, red allowed), 30 times with the new file (every pass green), then two mutated readers,
-# each of which must turn the long-line test red. Never merged; the branch is deleted at close-out.
-# Pattern: 36545/reds-883/step7-temp-36545-twice.yml. No workflow-level concurrency.
+# TEMPORARY (#36545): plugin PR 258's two new test files, on windows-latest, before develop has a
+# Windows leg. Never merged; the branch is deleted at close-out.
 on:
   push:
     branches: [36545/plugin-windows-payload]
@@ -14,92 +9,10 @@ on:
 permissions:
   contents: read
 
-env:
-  # The five tests that hold the six changed pipelines, by name (bats -f is a regex on the name).
-  AFFECTED: '^(timeout: a stream that never closes|bash 3\.2: a timeout is still called a timeout|control: classifying by return code alone|timeout: whatever DID arrive|bash 3\.2: a long line cut off at the deadline)'
-  LONGLINE: '^bash 3\.2: a long line cut off at the deadline'
-  PASSES: '30'
-
 jobs:
-  old-and-new:
-    name: old-and-new (${{ matrix.file }})
-    strategy:
-      fail-fast: false
-      matrix:
-        file: [old, new]
+  two-files:
     runs-on: windows-latest
-    # No measured run yet: one pass of the five tests is about 30 s (old) and 36 s (new) of writer
-    # sleeps, so 30 passes are 15 to 18 minutes before load. 35 is about twice that; lower it from
-    # the first measured run.
-    timeout-minutes: 35
-    defaults:
-      run:
-        # GitHub's bash keyword: Git Bash on Windows, never the WSL bash in System32.
-        shell: bash
-    steps:
-      - name: Check out this commit with submodules
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Put ee46ba7a's test file beside the new one (old only)
-        if: matrix.file == 'old'
-        run: |
-          git fetch --no-tags --depth=1 origin ee46ba7af1b3f66487b55285de72028dc97e1ed9
-          git show ee46ba7af1b3f66487b55285de72028dc97e1ed9:mmry/tests/unit/hook-payload-read.bats > mmry/tests/unit/hook-payload-read-old.bats
-          grep -c '_pipe_after_write' mmry/tests/unit/hook-payload-read-old.bats && { echo "the old file already has the change"; exit 1; } || true
-
-      - name: Show what is under test
-        run: |
-          echo "runner.os      = ${{ runner.os }}"
-          echo "bash --version = $(bash --version | head -1)"
-          echo "nproc          = $(nproc)"
-          echo "HEAD           = $(git rev-parse HEAD)"
-          git fetch --no-tags --depth=1 origin ee46ba7af1b3f66487b55285de72028dc97e1ed9
-          git diff --quiet ee46ba7af1b3f66487b55285de72028dc97e1ed9 HEAD -- mmry ':(exclude)mmry/tests/unit/hook-payload-read.bats'
-          echo "every other mmry/ file equals ee46ba7a"
-
-      - name: Start processor load (one busy loop per processor)
-        run: |
-          : > "$RUNNER_TEMP/load.pids"
-          for i in $(seq 1 "$(nproc)"); do
-            ( while :; do :; done ) &
-            echo $! >> "$RUNNER_TEMP/load.pids"
-          done
-          echo "load loops: $(tr '\n' ' ' < "$RUNNER_TEMP/load.pids")"
-
-      - name: Run the affected tests ${{ env.PASSES }} times (${{ matrix.file }})
-        run: |
-          cd mmry/tests
-          chmod +x libs/bats-core/bin/bats
-          f=unit/hook-payload-read.bats
-          [ "${{ matrix.file }}" = old ] && f=unit/hook-payload-read-old.bats
-          ok=0; red=0
-          for i in $(seq 1 "$PASSES"); do
-            if ./libs/bats-core/bin/bats -f "$AFFECTED" "$f" > "$RUNNER_TEMP/pass-$i.log" 2>&1; then
-              ok=$((ok+1)); echo "pass $i: green ($(grep -c '^ok ' "$RUNNER_TEMP/pass-$i.log") ok)"
-            else
-              red=$((red+1)); echo "pass $i: RED"; grep -E '^not ok|only [0-9]+ characters|expected|lost' "$RUNNER_TEMP/pass-$i.log" | head -8
-            fi
-            n=$(grep -c -E '^(ok|not ok) ' "$RUNNER_TEMP/pass-$i.log" || true)
-            [ "$n" -eq 5 ] || { echo "pass $i ran $n tests, not 5: the filter is wrong"; cat "$RUNNER_TEMP/pass-$i.log"; exit 1; }
-          done
-          echo "${{ matrix.file }}: ${ok} green, ${red} red of ${PASSES}" | tee -a "$GITHUB_STEP_SUMMARY"
-          # The old file's reds are what is being counted; the new file must be green every time.
-          if [ "${{ matrix.file }}" = new ] && [ "$red" -ne 0 ]; then exit 1; fi
-
-      - name: Stop the load loops this job started
-        if: always()
-        run: |
-          [ -f "$RUNNER_TEMP/load.pids" ] && while read -r p; do kill "$p" 2>/dev/null || true; done < "$RUNNER_TEMP/load.pids"
-          echo stopped
-
-  mutants:
-    name: mutants (wanted red)
-    needs: old-and-new
-    runs-on: windows-latest
-    # Two runs of one test of about 12 s, plus checkout: minutes. 10 is ample.
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -108,30 +21,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - name: Each mutated reader turns the long-line test red
+      - name: Run the two files
         run: |
           cd mmry/tests
           chmod +x libs/bats-core/bin/bats
-          lib=../hooks-handlers/lib-hookread.sh
-          cp "$lib" "$RUNNER_TEMP/lib-hookread.orig"
-          orig='        MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD}${chunk}"'
-          m_nothing='        MMRY_HOOK_PAYLOAD="${MMRY_HOOK_PAYLOAD}"'
-          m_first='        [ -n "$MMRY_HOOK_PAYLOAD" ] || MMRY_HOOK_PAYLOAD="${chunk}"'
-          fail=0
-          for m in nothing first; do
-            eval "new=\$m_$m"
-            awk -v o="$orig" -v n="$new" '$0==o{print n; c++; next} {print} END{if(c!=1) exit 3}' "$RUNNER_TEMP/lib-hookread.orig" > "$lib" || { echo "mutation $m did not apply once"; exit 1; }
-            bash -n "$lib" || { echo "mutation $m is not valid bash"; exit 1; }
-            git diff --stat -- "$lib"
-            if ./libs/bats-core/bin/bats -f "$LONGLINE" unit/hook-payload-read.bats > "$RUNNER_TEMP/mut-$m.log" 2>&1; then
-              echo "mutation $m: GREEN, so the test does not refuse it"; fail=1
-            else
-              echo "mutation $m: red, as wanted"; grep -E '^not ok|only [0-9]+ characters|lost' "$RUNNER_TEMP/mut-$m.log" | head -4
-            fi
-            n=$(grep -c -E '^(ok|not ok) ' "$RUNNER_TEMP/mut-$m.log" || true)
-            [ "$n" -eq 1 ] || { echo "mutation $m ran $n tests, not 1"; cat "$RUNNER_TEMP/mut-$m.log"; exit 1; }
-          done
-          cp "$RUNNER_TEMP/lib-hookread.orig" "$lib"
-          git diff --quiet -- "$lib" && echo "library restored"
-          exit "$fail"
+          ./libs/bats-core/bin/bats handlers/mcp-server-setup-35419.bats handlers/signup-setup-refusal-35419.bats structural/release-files.bats 2>&1 | tee "$RUNNER_TEMP/two.log" || fail=1
+          echo "ok $(grep -c '^ok ' "$RUNNER_TEMP/two.log"), not ok $(grep -c '^not ok ' "$RUNNER_TEMP/two.log" || true), plan $(grep -m1 '^1\.\.' "$RUNNER_TEMP/two.log")"
+          exit "${fail:-0}"
